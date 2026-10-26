@@ -88,9 +88,8 @@ function duration(c: CandidateView) {
             {{ duration(c) }} · {{ c.width }}×{{ c.height }}<span v-if="!c.paused" class="text-primary"> · playing</span>
           </div>
         </div>
-        <Button size="sm" @click="add(c)">
+        <Button size="sm" :title="actionLabel" @click="add(c)">
           <Plus />
-          {{ actionLabel }}
         </Button>
       </div>
       <button
