@@ -1,0 +1,101 @@
+export type Role = 'anchor' | 'follower'
+
+export type Phase = 'paused' | 'playing' | 'buffering'
+
+/** Status shown to the user, derived from participant state. */
+export type ParticipantStatus =
+  | 'disconnected'
+  | 'awaiting-offset'
+  | 'interrupted'
+  | 'blocked'
+  | 'buffering'
+  | 'out-of-range'
+  | 'synced'
+
+/** A video element found by a content script. */
+export interface Candidate {
+  /** Unique within its frame for the lifetime of the content script. */
+  id: string
+  width: number
+  height: number
+  visible: boolean
+  duration: number
+  currentTime: number
+  paused: boolean
+  readyState: number
+}
+
+/** Periodic playback snapshot sent by a bound content script. */
+export interface PlaybackReport {
+  /** Wall clock (Date.now()) when the snapshot was taken. */
+  at: number
+  time: number
+  paused: boolean
+  rate: number
+  readyState: number
+  seeking: boolean
+  /** The element is waiting for data while it should be playing. */
+  waiting: boolean
+  duration: number
+  /** Non-content playback detected (e.g. an ad). */
+  interrupted: boolean
+  /** Last play() attempt was rejected by the autoplay policy. */
+  blocked: boolean
+  ended: boolean
+  /** The site resets playbackRate, so drift can only be corrected by seeking. */
+  rateLocked: boolean
+}
+
+export type UserEventKind = 'play' | 'started' | 'pause' | 'seek' | 'rate'
+
+/** A playback change initiated by the user (or the site), not by Unison. */
+export interface UserEvent {
+  kind: UserEventKind
+  at: number
+  time: number
+  rate: number
+}
+
+/** Instruction for a content script to bring its video to a state. */
+export interface ApplyCommand {
+  /** Local media time at `at`. When playing, the content script extrapolates. */
+  time?: number
+  at: number
+  paused?: boolean
+  rate?: number
+  /** Timeline rate without drift correction. */
+  baseRate?: number
+  /** Minimal difference that justifies a seek, seconds. */
+  seekThreshold?: number
+}
+
+/** Persisted part of a participant. */
+export interface ParticipantRecord {
+  id: string
+  role: Role
+  /** Tab the participant lives in, null when unknown (e.g. after a browser restart). */
+  tabId: number | null
+  frameId: number
+  candidateId: string | null
+  urlKey: string
+  url: string
+  title: string
+  favIconUrl?: string
+  /** Content duration captured when added, used to recognise the same video. */
+  duration: number
+  /** followerTime = timeline - offset. Null while awaiting setup. Anchor is always 0. */
+  offset: number | null
+}
+
+export interface Clock {
+  /** Timeline position (anchor time domain) at `wall`. */
+  time: number
+  wall: number
+  rate: number
+}
+
+export interface SessionRecord {
+  participants: ParticipantRecord[]
+  phase: Phase
+  clock: Clock
+}

@@ -1,0 +1,150 @@
+<script setup lang="ts">
+import { computed, watchEffect } from 'vue'
+import { usePreferredDark } from '@vueuse/core'
+import { Loader2, Pause, PanelRight, Play, Trash2 } from 'lucide-vue-next'
+import { browser } from 'wxt/browser'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog'
+import { Button } from '@/components/ui/button'
+import type { CandidateView } from '@/core/protocol'
+import { formatTime } from '@/lib/time'
+import { cn } from '@/lib/utils'
+import CurrentTab from './CurrentTab.vue'
+import ParticipantCard from './ParticipantCard.vue'
+import { useUnison } from './useUnison'
+
+const props = defineProps<{ mode: 'popup' | 'sidepanel' }>()
+
+const dark = usePreferredDark()
+watchEffect(() => document.documentElement.classList.toggle('dark', dark.value))
+const { state, send, windowId } = useUnison()
+
+const anchor = computed(() => state.value?.participants.find((p) => p.role === 'anchor') ?? null)
+const followers = computed(() => state.value?.participants.filter((p) => p.role === 'follower') ?? [])
+const phase = computed(() => state.value?.phase ?? 'paused')
+
+function add(c: CandidateView) {
+  send({ type: 'add', tabId: c.tabId, frameId: c.frameId, candidateId: c.candidateId })
+}
+
+function highlight(c: CandidateView | null) {
+  const tab = state.value?.activeTab
+  if (!tab) return
+  if (c) send({ type: 'highlight', tabId: c.tabId, frameId: c.frameId, candidateId: c.candidateId })
+  else send({ type: 'highlight', tabId: tab.tabId, frameId: 0, candidateId: null })
+}
+
+/** Must run synchronously inside the click handler: both APIs require a user gesture. */
+function openSidePanel() {
+  const api = browser as unknown as {
+    sidePanel?: { open(options: { windowId: number }): Promise<void> }
+    sidebarAction?: { open(): Promise<void> }
+  }
+  const opened =
+    api.sidePanel && windowId.value !== null ? api.sidePanel.open({ windowId: windowId.value }) : api.sidebarAction?.open()
+  void opened?.then(() => window.close())
+}
+</script>
+
+<template>
+  <div
+    :class="
+      cn('bg-background text-foreground flex flex-col', props.mode === 'popup' ? 'max-h-[600px] w-[380px]' : 'min-h-screen')
+    "
+  >
+    <header class="flex items-center gap-2 border-b px-4 py-3">
+      <div class="flex items-center gap-2">
+        <img src="/icon/32.png" alt="" class="size-5" />
+        <span class="font-semibold tracking-tight">Unison</span>
+      </div>
+      <div v-if="anchor" class="text-muted-foreground ml-1 flex items-center gap-1.5 font-mono text-xs tabular-nums">
+        <Loader2 v-if="phase === 'buffering'" class="size-3 animate-spin" />
+        {{ formatTime(state?.timeline) }}
+      </div>
+      <div class="ml-auto flex items-center gap-1">
+        <Button
+          v-if="anchor"
+          size="icon-sm"
+          variant="ghost"
+          :title="phase === 'paused' ? 'Play all' : 'Pause all'"
+          @click="send({ type: phase === 'paused' ? 'play' : 'pause' })"
+        >
+          <Play v-if="phase === 'paused'" />
+          <Pause v-else />
+        </Button>
+        <AlertDialog v-if="anchor">
+          <AlertDialogTrigger as-child>
+            <Button size="icon-sm" variant="ghost" title="Remove all videos">
+              <Trash2 />
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Stop syncing?</AlertDialogTitle>
+              <AlertDialogDescription>All videos are removed from Unison.</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction @click="send({ type: 'reset' })">Remove all</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+        <Button v-if="mode === 'popup'" size="icon-sm" variant="ghost" title="Open in side panel" @click="openSidePanel">
+          <PanelRight />
+        </Button>
+      </div>
+    </header>
+
+    <main v-if="state" class="flex-1 space-y-5 overflow-y-auto p-4">
+      <CurrentTab v-if="state.activeTab" :tab="state.activeTab" :has-anchor="!!anchor" @add="add" @highlight="highlight" />
+
+      <section class="space-y-2">
+        <h2 class="text-muted-foreground text-xs font-medium tracking-wide uppercase">Main video</h2>
+        <ParticipantCard
+          v-if="anchor"
+          :participant="anchor"
+          :anchor-connected="anchor.status !== 'disconnected'"
+          :followers="followers.length"
+          @remove="send({ type: 'remove', participantId: anchor.id })"
+          @focus="send({ type: 'focus', participantId: anchor.id })"
+          @reopen="send({ type: 'reopen', participantId: anchor.id })"
+        />
+        <p v-else class="text-muted-foreground rounded-lg border border-dashed p-3 text-sm leading-relaxed">
+          Open a tab with a video and add it as the main video. Other videos are then synced to it.
+        </p>
+      </section>
+
+      <section v-if="anchor" class="space-y-2">
+        <h2 class="text-muted-foreground text-xs font-medium tracking-wide uppercase">Synced videos</h2>
+        <ParticipantCard
+          v-for="f in followers"
+          :key="f.id"
+          :participant="f"
+          :anchor-connected="anchor.status !== 'disconnected'"
+          :followers="0"
+          @remove="send({ type: 'remove', participantId: f.id })"
+          @focus="send({ type: 'focus', participantId: f.id })"
+          @reopen="send({ type: 'reopen', participantId: f.id })"
+          @set-offset="send({ type: 'set-offset', participantId: f.id, offset: $event })"
+          @nudge="send({ type: 'nudge', participantId: f.id, delta: $event })"
+          @capture="send({ type: 'capture-offset', participantId: f.id })"
+        />
+        <p v-if="!followers.length" class="text-muted-foreground rounded-lg border border-dashed p-3 text-sm leading-relaxed">
+          Open another video in a different tab, then add it here to sync it with the main video.
+        </p>
+      </section>
+    </main>
+    <div v-else class="text-muted-foreground flex items-center justify-center gap-2 p-8 text-sm">
+      <Loader2 class="size-4 animate-spin" /> Connecting…
+    </div>
+  </div>
+</template>

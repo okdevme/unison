@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Fixture video</title>
+    <style>
+      body { margin: 0; background: #111; display: flex; align-items: center; justify-content: center; height: 100vh; }
+    </style>
+  </head>
+  <body>
+    <video id="v" src="/clock.webm" width="640" height="360" controls preload="auto" muted></video>
+    <script>
+      const name = new URLSearchParams(location.search).get('name') ?? 'video'
+      document.title = `Fixture ${name}`
+      if (new URLSearchParams(location.search).has('slow')) document.querySelector('video').src = '/clock.webm?slow=1'
+    </script>
+  </body>
+</html>

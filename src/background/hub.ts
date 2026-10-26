@@ -1,0 +1,565 @@
+import { browser, type Browser } from 'wxt/browser'
+import { matchesDuration, score, sortCandidates } from '@/core/candidates'
+import { SyncEngine } from '@/core/engine'
+import type {
+  ActiveTabView,
+  BackgroundMessage,
+  BackgroundUiMessage,
+  BindResponse,
+  CandidateView,
+  ContentMessage,
+  PollResponse,
+  UiMessage,
+  ViewState,
+} from '@/core/protocol'
+import type { ApplyCommand, Candidate, ParticipantRecord, PlaybackReport, SessionRecord } from '@/core/types'
+import { urlKey } from '@/core/url-key'
+import { saveSession } from './storage'
+
+const TICK_MS = 250
+/** Poll a participant when its last report is older than this, ms. */
+const POLL_AFTER_MS = 900
+const POLL_AFTER_PAUSED_MS = 3000
+const BIND_RETRY_MS = 2000
+const PERSIST_PLAYING_MS = 2000
+const RESCAN_MS = 5000
+
+interface TabInfo {
+  url: string
+  title: string
+  favIconUrl?: string
+}
+
+interface UiClient {
+  port: Browser.runtime.Port
+  windowId: number | null
+}
+
+type Sender = Browser.runtime.MessageSender
+
+/** Background coordinator: owns the session, talks to content scripts and UI clients. */
+export class Hub {
+  readonly engine: SyncEngine
+  /** Candidates per tab and frame. */
+  private frames = new Map<number, Map<number, Candidate[]>>()
+  private tabs = new Map<number, TabInfo>()
+  private activeTabs = new Map<number, number>()
+  private clients = new Set<UiClient>()
+  private binding = new Set<string>()
+  private polling = new Set<string>()
+  private timer: ReturnType<typeof setInterval> | null = null
+  private lastBindAttempt = 0
+  private rescanned = new Map<number, number>()
+  private lastPersist = 0
+  private persistTimer: ReturnType<typeof setTimeout> | null = null
+  private pushTimer: ReturnType<typeof setTimeout> | null = null
+
+  constructor(session: SessionRecord) {
+    this.engine = new SyncEngine(session, {
+      now: () => Date.now(),
+      apply: (p, command) => this.sendApply(p, command),
+      changed: () => this.schedulePersist(),
+    })
+    this.updateTimer()
+    this.tryBindAll()
+  }
+
+  // ---------------------------------------------------------------- content
+
+  onContentMessage(message: ContentMessage, sender: Sender): void {
+    const tabId = sender.tab?.id
+    if (tabId === undefined) return
+    const frameId = sender.frameId ?? 0
+    if (sender.tab) this.rememberTab(sender.tab)
+
+    switch (message.type) {
+      case 'candidates': {
+        let byFrame = this.frames.get(tabId)
+        if (!byFrame) this.frames.set(tabId, (byFrame = new Map()))
+        byFrame.set(frameId, message.candidates)
+        if (message.bound) this.reattach(message.bound.participantId, tabId, frameId, null)
+        else this.dropStaleBinding(tabId, frameId)
+        this.tryBindAll()
+        this.schedulePush()
+        break
+      }
+      case 'report':
+        if (this.reattach(message.participantId, tabId, frameId, message.report)) {
+          this.engine.onReport(message.participantId, message.report)
+        }
+        break
+      case 'event':
+        if (this.reattach(message.participantId, tabId, frameId, message.report)) {
+          this.engine.onEvent(message.participantId, message.event)
+          this.engine.onReport(message.participantId, message.report)
+          this.schedulePush()
+        }
+        break
+      case 'unbound':
+        if (this.isBoundTo(message.participantId, tabId, frameId)) this.disconnect(message.participantId)
+        break
+      case 'bye':
+        this.frames.get(tabId)?.delete(frameId)
+        for (const p of this.engine.participants) {
+          if (this.isBoundTo(p.id, tabId, frameId)) this.disconnect(p.id)
+        }
+        this.schedulePush()
+        break
+    }
+  }
+
+  private isBoundTo(id: string, tabId: number, frameId: number): boolean {
+    const p = this.engine.get(id)
+    return !!p && p.tabId === tabId && p.frameId === frameId
+  }
+
+  /**
+   * Accept messages from a content script that still holds a binding the background does not consider connected
+   * (service worker restart, page restored from bfcache). Returns whether the participant is connected.
+   */
+  private reattach(id: string, tabId: number, frameId: number, report: PlaybackReport | null): boolean {
+    const p = this.engine.get(id)
+    if (!p) {
+      this.sendToFrame(tabId, frameId, { type: 'unbind', participantId: id })
+      return false
+    }
+    if (this.engine.isConnected(id)) return this.isBoundTo(id, tabId, frameId)
+    const tab = this.tabs.get(tabId)
+    if (!tab || urlKey(tab.url) !== p.urlKey || this.tabHostsOther(tabId, id)) {
+      this.sendToFrame(tabId, frameId, { type: 'unbind', participantId: id })
+      return false
+    }
+    this.engine.update(id, { tabId, frameId })
+    this.engine.connect(id, report, { align: false })
+    this.updateTimer()
+    this.schedulePush()
+    return true
+  }
+
+  /** A frame reported no binding although a participant is believed connected to it (frame was reloaded). */
+  private dropStaleBinding(tabId: number, frameId: number): void {
+    for (const p of this.engine.participants) {
+      if (this.isBoundTo(p.id, tabId, frameId) && this.engine.isConnected(p.id)) this.disconnect(p.id)
+    }
+  }
+
+  private disconnect(id: string): void {
+    this.engine.disconnect(id)
+    this.schedulePush()
+    this.tryBindAll()
+  }
+
+  private tabHostsOther(tabId: number, id: string): boolean {
+    return this.engine.participants.some((p) => p.id !== id && p.tabId === tabId && this.engine.isConnected(p.id))
+  }
+
+  private sendToFrame(tabId: number, frameId: number, message: BackgroundMessage): Promise<unknown> {
+    return browser.tabs.sendMessage(tabId, message, { frameId }).catch(() => undefined)
+  }
+
+  private sendApply(p: ParticipantRecord, command: ApplyCommand): void {
+    if (p.tabId === null) return
+    browser.tabs
+      .sendMessage(p.tabId, { type: 'apply', participantId: p.id, command } satisfies BackgroundMessage, { frameId: p.frameId })
+      .then((response) => {
+        if (!(response as { ok?: boolean } | undefined)?.ok) this.disconnect(p.id)
+      })
+      .catch(() => this.disconnect(p.id))
+  }
+
+  private poll(p: ParticipantRecord): void {
+    if (p.tabId === null || this.polling.has(p.id)) return
+    this.polling.add(p.id)
+    browser.tabs
+      .sendMessage(p.tabId, { type: 'poll', participantId: p.id } satisfies BackgroundMessage, { frameId: p.frameId })
+      .then((response) => {
+        const r = response as PollResponse | undefined
+        if (r?.ok) this.engine.onReport(p.id, r.report)
+        else this.disconnect(p.id)
+      })
+      .catch(() => this.disconnect(p.id))
+      .finally(() => this.polling.delete(p.id))
+  }
+
+  // ---------------------------------------------------------------- binding
+
+  /** Try to (re)connect every disconnected participant to a matching video. */
+  tryBindAll(): void {
+    const now = Date.now()
+    this.lastBindAttempt = now
+    for (const p of this.engine.participants) {
+      if (this.engine.isConnected(p.id) || this.binding.has(p.id)) continue
+      // Unknown frames (e.g. after a service worker restart): ask the tab to report its videos again.
+      if (p.tabId !== null && !this.frames.has(p.tabId) && now - (this.rescanned.get(p.tabId) ?? 0) > RESCAN_MS) {
+        this.rescanned.set(p.tabId, now)
+        void this.rescan(p.tabId)
+      }
+      void this.tryBind(p)
+    }
+  }
+
+  private bindableTabs(p: ParticipantRecord): number[] {
+    const home = p.tabId !== null ? this.tabs.get(p.tabId) : undefined
+    if (p.tabId !== null && home && urlKey(home.url) === p.urlKey) return [p.tabId]
+    const result: number[] = []
+    for (const [tabId, info] of this.tabs) {
+      if (urlKey(info.url) === p.urlKey && !this.tabHostsOther(tabId, p.id)) result.push(tabId)
+    }
+    return result
+  }
+
+  private async tryBind(p: ParticipantRecord): Promise<void> {
+    this.binding.add(p.id)
+    try {
+      for (const tabId of this.bindableTabs(p)) {
+        const options: { frameId: number; candidate: Candidate }[] = []
+        for (const [frameId, candidates] of this.frames.get(tabId) ?? []) {
+          for (const candidate of candidates) {
+            if (candidate.readyState >= 1 && matchesDuration(candidate.duration, p.duration)) {
+              options.push({ frameId, candidate })
+            }
+          }
+        }
+        options.sort((a, b) => score(b.candidate) - score(a.candidate))
+        for (const { frameId, candidate } of options) {
+          const response = (await this.sendToFrame(tabId, frameId, {
+            type: 'bind',
+            participantId: p.id,
+            candidateId: candidate.id,
+          })) as BindResponse | undefined
+          if (!this.engine.get(p.id) || this.engine.isConnected(p.id)) return
+          if (!response?.ok) continue
+          const tab = this.tabs.get(tabId)
+          this.engine.update(p.id, {
+            tabId,
+            frameId,
+            candidateId: candidate.id,
+            url: tab?.url ?? p.url,
+            title: tab?.title || p.title,
+            favIconUrl: tab?.favIconUrl ?? p.favIconUrl,
+          })
+          this.engine.connect(p.id, response.report)
+          this.updateTimer()
+          this.schedulePush()
+          return
+        }
+      }
+    } finally {
+      this.binding.delete(p.id)
+    }
+  }
+
+  // ------------------------------------------------------------------- tabs
+
+  rememberTab(tab: Browser.tabs.Tab): void {
+    if (tab.id === undefined) return
+    const prev = this.tabs.get(tab.id)
+    const info: TabInfo = {
+      url: tab.url ?? prev?.url ?? '',
+      title: tab.title ?? prev?.title ?? '',
+      favIconUrl: tab.favIconUrl ?? prev?.favIconUrl,
+    }
+    this.tabs.set(tab.id, info)
+    if (tab.active && tab.windowId !== undefined) this.activeTabs.set(tab.windowId, tab.id)
+  }
+
+  onTabUpdated(tabId: number, change: Browser.tabs.OnUpdatedInfo, tab: Browser.tabs.Tab): void {
+    this.rememberTab(tab)
+    if (change.url) {
+      const key = urlKey(change.url)
+      for (const p of this.engine.participants) {
+        if (p.tabId !== tabId || p.urlKey === key) continue
+        if (this.engine.isConnected(p.id)) {
+          this.sendToFrame(tabId, p.frameId, { type: 'unbind', participantId: p.id })
+          this.engine.disconnect(p.id)
+        }
+      }
+      this.tryBindAll()
+    }
+    if (change.title || change.favIconUrl) {
+      for (const p of this.engine.participants) {
+        if (p.tabId === tabId && this.engine.isConnected(p.id)) {
+          this.engine.update(p.id, { title: tab.title || p.title, favIconUrl: tab.favIconUrl ?? p.favIconUrl })
+        }
+      }
+    }
+    this.schedulePush()
+  }
+
+  onTabRemoved(tabId: number, info: { isWindowClosing: boolean }): void {
+    this.tabs.delete(tabId)
+    this.frames.delete(tabId)
+    for (const p of [...this.engine.participants]) {
+      if (p.tabId !== tabId) continue
+      if (info.isWindowClosing) {
+        // Possibly the browser shutting down: keep the participant, it is restored with the session.
+        this.engine.disconnect(p.id)
+        this.engine.update(p.id, { tabId: null })
+      } else {
+        this.removeParticipant(p.id)
+      }
+    }
+    this.schedulePush()
+  }
+
+  onTabReplaced(added: number, removed: number): void {
+    const info = this.tabs.get(removed)
+    if (info) this.tabs.set(added, info)
+    this.tabs.delete(removed)
+    this.frames.delete(removed)
+    for (const p of this.engine.participants) {
+      if (p.tabId === removed) {
+        this.engine.update(p.id, { tabId: added })
+        this.engine.disconnect(p.id)
+      }
+    }
+    void this.rescan(added)
+    this.tryBindAll()
+  }
+
+  onTabActivated(tabId: number, windowId: number): void {
+    this.activeTabs.set(windowId, tabId)
+    if (this.clients.size) void this.rescan(tabId)
+    this.schedulePush()
+  }
+
+  async rescan(tabId: number): Promise<void> {
+    try {
+      const tab = await browser.tabs.get(tabId)
+      this.rememberTab(tab)
+      await browser.tabs.sendMessage(tabId, { type: 'rescan' } satisfies BackgroundMessage)
+    } catch {
+      // Tab without content script (restricted page, still loading).
+    }
+    this.schedulePush()
+  }
+
+  // --------------------------------------------------------------------- UI
+
+  onUiConnect(port: Browser.runtime.Port): void {
+    const client: UiClient = { port, windowId: null }
+    this.clients.add(client)
+    port.onDisconnect.addListener(() => {
+      this.clients.delete(client)
+      this.clearHighlights()
+    })
+    port.onMessage.addListener((message) => void this.onUiMessage(client, message as UiMessage))
+  }
+
+  private highlighted: { tabId: number; frameId: number } | null = null
+
+  private clearHighlights(): void {
+    if (!this.highlighted) return
+    this.sendToFrame(this.highlighted.tabId, this.highlighted.frameId, { type: 'highlight', candidateId: null })
+    this.highlighted = null
+  }
+
+  private async onUiMessage(client: UiClient, message: UiMessage): Promise<void> {
+    switch (message.type) {
+      case 'subscribe': {
+        client.windowId = message.windowId
+        const [tab] = await browser.tabs.query({ active: true, windowId: message.windowId })
+        if (tab?.id !== undefined) {
+          this.rememberTab(tab)
+          this.activeTabs.set(message.windowId, tab.id)
+          await this.rescan(tab.id)
+        }
+        this.push(client)
+        break
+      }
+      case 'add':
+        await this.add(message.tabId, message.frameId, message.candidateId)
+        break
+      case 'remove':
+        this.removeParticipant(message.participantId)
+        break
+      case 'reset':
+        this.reset()
+        break
+      case 'set-offset':
+        this.engine.setOffset(message.participantId, message.offset)
+        break
+      case 'nudge':
+        this.engine.nudge(message.participantId, message.delta)
+        break
+      case 'capture-offset':
+        this.engine.captureOffset(message.participantId)
+        break
+      case 'highlight':
+        this.clearHighlights()
+        if (message.candidateId) {
+          this.highlighted = { tabId: message.tabId, frameId: message.frameId }
+          this.sendToFrame(message.tabId, message.frameId, { type: 'highlight', candidateId: message.candidateId })
+        }
+        break
+      case 'focus': {
+        const p = this.engine.get(message.participantId)
+        if (p?.tabId != null) {
+          const tab = await browser.tabs.update(p.tabId, { active: true }).catch(() => undefined)
+          if (tab?.windowId !== undefined) await browser.windows.update(tab.windowId, { focused: true }).catch(() => {})
+        }
+        break
+      }
+      case 'reopen': {
+        const p = this.engine.get(message.participantId)
+        if (!p) break
+        const tab = await browser.tabs.create({ url: p.url })
+        if (tab.id !== undefined) {
+          this.engine.update(p.id, { tabId: tab.id })
+          this.rememberTab(tab)
+        }
+        break
+      }
+      case 'play':
+        this.engine.play()
+        break
+      case 'pause':
+        this.engine.pause()
+        break
+    }
+    this.updateTimer()
+    this.schedulePush()
+  }
+
+  private async add(tabId: number, frameId: number, candidateId: string): Promise<void> {
+    const candidate = this.frames.get(tabId)?.get(frameId)?.find((c) => c.id === candidateId)
+    if (!candidate) return
+    if (this.engine.participants.some((p) => p.tabId === tabId)) return
+    const tab = await browser.tabs.get(tabId)
+    this.rememberTab(tab)
+    const id = crypto.randomUUID()
+    const response = (await this.sendToFrame(tabId, frameId, { type: 'bind', participantId: id, candidateId })) as
+      | BindResponse
+      | undefined
+    if (!response?.ok) return
+    const record = {
+      id,
+      tabId,
+      frameId,
+      candidateId,
+      urlKey: urlKey(tab.url),
+      url: tab.url ?? '',
+      title: tab.title ?? '',
+      favIconUrl: tab.favIconUrl,
+      duration: candidate.duration,
+    }
+    if (!this.engine.anchor) {
+      this.engine.setAnchor(record, { time: response.report.time, paused: response.report.paused })
+    } else {
+      this.engine.addFollower(record)
+    }
+    this.engine.connect(id, response.report, { align: false })
+  }
+
+  private removeParticipant(id: string): void {
+    for (const p of this.engine.remove(id)) this.unbind(p)
+    this.updateTimer()
+    this.schedulePush()
+  }
+
+  private reset(): void {
+    for (const p of this.engine.reset()) this.unbind(p)
+    this.updateTimer()
+    this.schedulePush()
+  }
+
+  private unbind(p: ParticipantRecord): void {
+    if (p.tabId !== null) this.sendToFrame(p.tabId, p.frameId, { type: 'unbind', participantId: p.id })
+  }
+
+  private view(windowId: number | null): ViewState {
+    const engine = this.engine
+    const now = Date.now()
+    const participants = engine.snapshot().map(({ record, status, time, duration }) => ({
+      id: record.id,
+      role: record.role,
+      title: record.title,
+      url: record.url,
+      favIconUrl: record.favIconUrl,
+      tabId: record.tabId,
+      status,
+      offset: record.offset,
+      time,
+      duration: duration ?? (record.duration > 0 ? record.duration : null),
+    }))
+
+    let activeTab: ActiveTabView | null = null
+    const tabId = windowId !== null ? this.activeTabs.get(windowId) : undefined
+    if (tabId !== undefined) {
+      const tab = this.tabs.get(tabId)
+      const url = tab?.url ?? ''
+      const host = engine.participants.find((p) => p.tabId === tabId)
+      const candidates: CandidateView[] = []
+      for (const [frameId, list] of this.frames.get(tabId) ?? []) {
+        for (const c of list) candidates.push({ ...c, tabId, frameId, candidateId: c.id })
+      }
+      activeTab = {
+        tabId,
+        title: tab?.title ?? '',
+        favIconUrl: tab?.favIconUrl,
+        participantId: host?.id ?? null,
+        candidates: sortCandidates(candidates),
+        restricted: !!url && !/^(https?|file):/.test(url),
+      }
+    }
+    return { phase: engine.phase, timeline: engine.timelineAt(now), participants, activeTab }
+  }
+
+  private push(client: UiClient): void {
+    const message: BackgroundUiMessage = { type: 'state', state: this.view(client.windowId) }
+    try {
+      client.port.postMessage(message)
+    } catch {
+      this.clients.delete(client)
+    }
+  }
+
+  schedulePush(): void {
+    if (!this.clients.size || this.pushTimer) return
+    this.pushTimer = setTimeout(() => {
+      this.pushTimer = null
+      for (const client of this.clients) this.push(client)
+    }, 50)
+  }
+
+  // ------------------------------------------------------------ persistence
+
+  private schedulePersist(): void {
+    if (this.persistTimer) return
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = null
+      this.persistNow()
+    }, 300)
+  }
+
+  private persistNow(): void {
+    this.lastPersist = Date.now()
+    void saveSession(this.engine.session)
+  }
+
+  // ------------------------------------------------------------------- tick
+
+  private updateTimer(): void {
+    const needed = this.engine.participants.length > 0
+    if (needed && !this.timer) this.timer = setInterval(() => this.tick(), TICK_MS)
+    else if (!needed && this.timer) {
+      clearInterval(this.timer)
+      this.timer = null
+    }
+  }
+
+  private tick(): void {
+    const now = Date.now()
+    this.engine.tick()
+    const pollAfter = this.engine.phase === 'paused' ? POLL_AFTER_PAUSED_MS : POLL_AFTER_MS
+    for (const p of this.engine.participants) {
+      if (!this.engine.isConnected(p.id)) continue
+      const last = this.engine.lastReport(p.id)
+      if (!last || now - last.at > pollAfter) this.poll(p)
+    }
+    if (now - this.lastBindAttempt > BIND_RETRY_MS) this.tryBindAll()
+    if (this.engine.phase === 'playing' && now - this.lastPersist > PERSIST_PLAYING_MS) this.persistNow()
+    if (this.clients.size) for (const client of this.clients) this.push(client)
+    this.updateTimer()
+  }
+}
