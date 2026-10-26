@@ -31,6 +31,8 @@ const { state, send, windowId } = useUnison()
 const anchor = computed(() => state.value?.participants.find((p) => p.role === 'anchor') ?? null)
 const followers = computed(() => state.value?.participants.filter((p) => p.role === 'follower') ?? [])
 const phase = computed(() => state.value?.phase ?? 'paused')
+/** Hide the add slot once videos are synced and this tab has nothing left to add. */
+const showAddSlot = computed(() => !followers.value.length || !state.value?.activeTab?.participantId)
 
 function add(c: CandidateView) {
   send({ type: 'add', tabId: c.tabId, frameId: c.frameId, candidateId: c.candidateId })
@@ -104,8 +106,6 @@ function openSidePanel() {
     </header>
 
     <main v-if="state" class="flex-1 space-y-5 overflow-y-auto p-4">
-      <CurrentTab v-if="state.activeTab" :tab="state.activeTab" :has-anchor="!!anchor" @add="add" @highlight="highlight" />
-
       <section class="space-y-2">
         <h2 class="text-muted-foreground text-xs font-medium tracking-wide uppercase">Main video</h2>
         <ParticipantCard
@@ -117,9 +117,14 @@ function openSidePanel() {
           @focus="send({ type: 'focus', participantId: anchor.id })"
           @reopen="send({ type: 'reopen', participantId: anchor.id })"
         />
-        <p v-else class="text-muted-foreground rounded-lg border border-dashed p-3 text-sm leading-relaxed">
-          Open a tab with a video and add it as the main video. Other videos are then synced to it.
-        </p>
+        <CurrentTab
+          v-else
+          :tab="state.activeTab"
+          :has-anchor="false"
+          hint="Open a tab with a video and add it as the main video. Other videos are then synced to it."
+          @add="add"
+          @highlight="highlight"
+        />
       </section>
 
       <section v-if="anchor" class="space-y-2">
@@ -137,9 +142,14 @@ function openSidePanel() {
           @nudge="send({ type: 'nudge', participantId: f.id, delta: $event })"
           @capture="send({ type: 'capture-offset', participantId: f.id })"
         />
-        <p v-if="!followers.length" class="text-muted-foreground rounded-lg border border-dashed p-3 text-sm leading-relaxed">
-          Open another video in a different tab, then add it here to sync it with the main video.
-        </p>
+        <CurrentTab
+          v-if="showAddSlot"
+          :tab="state.activeTab"
+          :has-anchor="true"
+          hint="Open another video in a different tab, then add it here to sync it with the main video."
+          @add="add"
+          @highlight="highlight"
+        />
       </section>
     </main>
     <div v-else class="text-muted-foreground flex items-center justify-center gap-2 p-8 text-sm">
