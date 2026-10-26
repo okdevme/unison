@@ -11,7 +11,8 @@ reacts to. Works with any site that uses a regular `<video>` element; no per-sit
    - type it (`83.5`, `1:23.5`, `1:02:03`, negative values allowed),
    - press **Match current** to line up the current positions, or
    - just start the second video at the right moment while the main video plays.
-4. Fine-tune with the ±100 ms / ±1 s / ±5 s buttons.
+4. Fine-tune with the chevron buttons around the offset: left ones add 100 ms / 1 s (this video falls behind), right
+   ones subtract them (this video moves ahead). The **×** next to the offset clears it to set it again.
 
 After that, play / pause / seek / speed changes on **any** synced video are mirrored to all others. If a video
 buffers or shows an ad, the others pause and everything resumes together with the offsets intact.

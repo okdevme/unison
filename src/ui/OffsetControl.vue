@@ -1,14 +1,21 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { Crosshair } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Crosshair, X } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { formatTime, parseTime } from '@/lib/time'
 
 const props = defineProps<{ offset: number | null; canCapture: boolean }>()
-const emit = defineEmits<{ set: [offset: number]; nudge: [delta: number]; capture: [] }>()
+const emit = defineEmits<{ set: [offset: number]; clear: []; nudge: [delta: number]; capture: [] }>()
 
-const steps = [-5, -1, -0.1, 0.1, 1, 5]
+const before = [
+  { step: 1, icon: ChevronsLeft, class: 'rounded-r-none' },
+  { step: 0.1, icon: ChevronLeft, class: 'rounded-none' },
+]
+const after = [
+  { step: -0.1, icon: ChevronRight, class: 'rounded-none' },
+  { step: -1, icon: ChevronsRight, class: 'rounded-l-none' },
+]
 const text = ref('')
 const editing = ref(false)
 const invalid = ref(false)
@@ -38,32 +45,76 @@ function commit() {
   show(value)
 }
 
-function label(step: number) {
+function title(step: number) {
   const abs = Math.abs(step)
-  return `${step < 0 ? '−' : '+'}${abs < 1 ? `${abs * 1000}ms` : `${abs}s`}`
+  const amount = `${step < 0 ? '-' : '+'}${abs < 1 ? `${abs * 1000}ms` : `${abs}s`}`
+  return `${step > 0 ? 'Delay video' : 'Advance video'}: offset ${amount}`
 }
 </script>
 
 <template>
   <div class="space-y-2">
     <div class="flex items-center gap-2">
-      <label class="flex-1">
-        <span class="sr-only">Offset</span>
-        <Input
-          v-model="text"
-          :aria-invalid="invalid || undefined"
-          placeholder="e.g. 1:23.5"
-          class="h-8 font-mono text-sm tabular-nums"
-          @focus="editing = true"
-          @blur="commit"
-          @keydown.enter="($event.target as HTMLInputElement).blur()"
-          @keydown.esc="
-            editing = false;
-            show(offset)
-          "
-        />
-      </label>
+      <div class="flex min-w-0 flex-1 -space-x-px">
+        <template v-if="offset !== null">
+          <Button
+            v-for="b in before"
+            :key="b.step"
+            size="icon-sm"
+            variant="outline"
+            class="shadow-none focus-visible:z-10"
+            :class="b.class"
+            :title="title(b.step)"
+            @click="emit('nudge', b.step)"
+          >
+            <component :is="b.icon" />
+          </Button>
+        </template>
+        <label class="min-w-0 flex-1">
+          <span class="sr-only">Offset</span>
+          <Input
+            v-model="text"
+            :aria-invalid="invalid || undefined"
+            placeholder="e.g. 1:23.5"
+            title="Offset: main video position at which this video starts"
+            class="relative h-8 font-mono text-sm tabular-nums focus-visible:z-10"
+            :class="offset !== null && 'rounded-none text-center shadow-none'"
+            @focus="editing = true"
+            @blur="commit"
+            @keydown.enter="($event.target as HTMLInputElement).blur()"
+            @keydown.esc="
+              editing = false;
+              show(offset)
+            "
+          />
+        </label>
+        <template v-if="offset !== null">
+          <Button
+            v-for="b in after"
+            :key="b.step"
+            size="icon-sm"
+            variant="outline"
+            class="shadow-none focus-visible:z-10"
+            :class="b.class"
+            :title="title(b.step)"
+            @click="emit('nudge', b.step)"
+          >
+            <component :is="b.icon" />
+          </Button>
+        </template>
+      </div>
       <Button
+        v-if="offset !== null"
+        size="icon-sm"
+        variant="outline"
+        title="Clear the offset"
+        class="shadow-none focus-visible:z-10"
+        @click="emit('clear')"
+      >
+        <X />
+      </Button>
+      <Button
+        v-else
         size="sm"
         variant="secondary"
         :disabled="!canCapture"
@@ -74,25 +125,9 @@ function label(step: number) {
         Match current
       </Button>
     </div>
-    <div v-if="offset !== null" class="grid grid-cols-6 gap-1">
-      <Button
-        v-for="step in steps"
-        :key="step"
-        size="xs"
-        variant="outline"
-        class="font-mono tabular-nums"
-        :title="step > 0 ? `Delay this video by ${Math.abs(step)} s` : `Advance this video by ${Math.abs(step)} s`"
-        @click="emit('nudge', step)"
-      >
-        {{ label(step) }}
-      </Button>
-    </div>
-    <p class="text-muted-foreground text-[11px] leading-snug">
-      <template v-if="offset === null">
-        Enter the main video position where this video starts, press “Match current”, or simply start this video at
-        the right moment while the main video plays.
-      </template>
-      <template v-else>Main video position at which this video starts.</template>
+    <p v-if="offset === null" class="text-muted-foreground text-[11px] leading-snug">
+      Start this video at the right moment while the main video plays,
+      or manually enter the main video position where this video should start.
     </p>
   </div>
 </template>

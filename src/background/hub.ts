@@ -382,6 +382,9 @@ export class Hub {
       case 'set-offset':
         this.engine.setOffset(message.participantId, message.offset)
         break
+      case 'clear-offset':
+        this.engine.clearOffset(message.participantId)
+        break
       case 'nudge':
         this.engine.nudge(message.participantId, message.delta)
         break

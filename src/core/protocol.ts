@@ -69,6 +69,7 @@ export type UiMessage =
   | { type: 'remove'; participantId: string }
   | { type: 'reset' }
   | { type: 'set-offset'; participantId: string; offset: number }
+  | { type: 'clear-offset'; participantId: string }
   | { type: 'nudge'; participantId: string; delta: number }
   | { type: 'capture-offset'; participantId: string }
   | { type: 'highlight'; tabId: number; frameId: number; candidateId: string | null }

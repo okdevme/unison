@@ -139,6 +139,7 @@ function openSidePanel() {
           @focus="send({ type: 'focus', participantId: f.id })"
           @reopen="send({ type: 'reopen', participantId: f.id })"
           @set-offset="send({ type: 'set-offset', participantId: f.id, offset: $event })"
+          @clear-offset="send({ type: 'clear-offset', participantId: f.id })"
           @nudge="send({ type: 'nudge', participantId: f.id, delta: $event })"
           @capture="send({ type: 'capture-offset', participantId: f.id })"
         />

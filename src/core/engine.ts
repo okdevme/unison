@@ -247,6 +247,21 @@ export class SyncEngine {
     if (this.rt(id).connected) this.align(p)
   }
 
+  /** Detach a follower from the timeline until a new offset is set or captured. */
+  clearOffset(id: string): void {
+    const p = this.get(id)
+    if (!p || p.role === 'anchor' || p.offset === null) return
+    p.offset = null
+    const r = this.rt(id)
+    const corrected = r.correction !== 1
+    r.correction = 1
+    r.held = false
+    r.stallSince = null
+    r.mismatchSince = null
+    this.io.changed()
+    if (corrected && r.connected) this.send(p, { at: this.io.now(), rate: this.session.clock.rate })
+  }
+
   nudge(id: string, delta: number): void {
     const p = this.get(id)
     if (!p || p.offset === null) return

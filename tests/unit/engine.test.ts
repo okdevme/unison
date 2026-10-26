@@ -116,6 +116,15 @@ describe('offsets', () => {
     expect(last('f')!.time).toBeCloseTo(69.9)
   })
 
+  it('clearing the offset detaches the follower', () => {
+    const e = syncedPair()
+    e.clearOffset('f')
+    expect(e.get('f')!.offset).toBeNull()
+    expect(e.status(e.get('f')!)).toBe('awaiting-offset')
+    e.onEvent('a', { kind: 'play', at: now, time: 100, rate: 1 })
+    expect(sent.filter((s) => s.id === 'f')).toHaveLength(0)
+  })
+
   it('auto-captures when an awaiting follower is started while the timeline plays', () => {
     const e = makeEngine()
     e.setAnchor(record('a'), { time: 50, paused: false })

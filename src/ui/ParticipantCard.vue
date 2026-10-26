@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ArrowUpRight, Film, RotateCcw, X } from 'lucide-vue-next'
+import { Trash2, ArrowUpRight, Film, RotateCcw } from 'lucide-vue-next'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,6 +24,7 @@ const emit = defineEmits<{
   focus: []
   reopen: []
   setOffset: [offset: number]
+  clearOffset: []
   nudge: [delta: number]
   capture: []
 }>()
@@ -70,7 +71,7 @@ const host = computed(() => {
         <AlertDialog v-if="isAnchor && followers > 0">
           <AlertDialogTrigger as-child>
             <Button size="icon-sm" variant="ghost" title="Remove and stop syncing">
-              <X />
+              <Trash2 />
             </Button>
           </AlertDialogTrigger>
           <AlertDialogContent>
@@ -87,7 +88,7 @@ const host = computed(() => {
           </AlertDialogContent>
         </AlertDialog>
         <Button v-else size="icon-sm" variant="ghost" title="Remove from Unison" @click="emit('remove')">
-          <X />
+          <Trash2 />
         </Button>
       </div>
     </div>
@@ -98,6 +99,7 @@ const host = computed(() => {
       :offset="p.offset"
       :can-capture="anchorConnected && p.status !== 'disconnected'"
       @set="emit('setOffset', $event)"
+      @clear="emit('clearOffset')"
       @nudge="emit('nudge', $event)"
       @capture="emit('capture')"
     />
