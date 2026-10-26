@@ -216,3 +216,28 @@ test('highlight follows hover, disappears on add and never collapses into the co
   await driver.send({ type: 'add', tabId: c.tabId, frameId: c.frameId, candidateId: c.candidateId })
   await expect.poll(() => overlay(a)).toBeNull()
 })
+
+test('seeking a playing video into an unbuffered range moves everyone there', async ({ context, driver }) => {
+  const a = await openVideo(context, 'main')
+  const b = await context.newPage()
+  await b.goto(`${FIXTURE}?name=slow&slow=1`)
+  await b.waitForFunction(() => (document.querySelector('video') as HTMLVideoElement).readyState >= 1)
+  await driver.add(a)
+  const followerId = await driver.add(b)
+  await driver.send({ type: 'set-offset', participantId: followerId, offset: 5 })
+
+  await video.play(a)
+  await expectInSync(a, b, 5)
+
+  // The slow server answers seeks after 2.5 s: well past the buffering grace period.
+  await video.seek(b, 90)
+  await expect.poll(() => video.time(a), { timeout: 5000 }).toBeGreaterThan(94)
+  for (let i = 0; i < 10; i++) {
+    expect(await video.time(b)).toBeGreaterThan(89.5)
+    await new Promise((r) => setTimeout(r, 300))
+  }
+  await expect.poll(() => video.paused(b), { timeout: 15_000 }).toBe(false)
+  await expect.poll(() => video.paused(a)).toBe(false)
+  await expectInSync(a, b, 5)
+  expect(await video.time(b)).toBeGreaterThan(90)
+})

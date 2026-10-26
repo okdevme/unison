@@ -17,7 +17,6 @@ export class VideoController {
   private expect = { play: 0, pause: 0, seek: 0, rate: 0 }
   private expectedRate = 1
   private baseRate: number | null = null
-  private internalSeek = false
   /** Between 'seeking' and 'seeked'; timeupdate fires in between with the new position. */
   private inSeek = false
   private waiting = false
@@ -198,21 +197,26 @@ export class VideoController {
     this.emit('pause')
   }
 
+  /**
+   * User seeks are reported on 'seeking', not 'seeked': seeking into an unbuffered range delays 'seeked' until data
+   * arrives, and meanwhile the stall would be handled as buffering at the old position (seeking the video back).
+   */
   private onSeeking(): void {
-    this.internalSeek = this.consume('seek')
-    this.inSeek = true
-  }
-
-  private onSeeked(): void {
-    const internal = this.internalSeek
-    this.internalSeek = false
-    this.inSeek = false
+    const internal = this.consume('seek')
     const s = this.sample
     const predicted = s.paused ? s.time : s.time + ((Date.now() - s.at) / 1000) * s.rate
     const jump = Math.abs(this.video.currentTime - predicted)
-    this.takeSample()
+    this.inSeek = true
+    // Time does not advance while seeking: chained seeks (scrubbing) compare against this position.
+    this.sample = { time: this.video.currentTime, at: Date.now(), paused: true, rate: this.video.playbackRate }
     if (internal || jump < MIN_USER_SEEK) return this.sendReport()
     this.emit('seek')
+  }
+
+  private onSeeked(): void {
+    this.inSeek = false
+    this.takeSample()
+    this.sendReport()
   }
 
   private onRateChange(): void {
