@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Trash2, ArrowUpRight, Film, RotateCcw } from 'lucide-vue-next'
+import { Trash2, ArrowUpRight, Film, RotateCcw } from '@lucide/vue'
 import {
   AlertDialog,
   AlertDialogAction,

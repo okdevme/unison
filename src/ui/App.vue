@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, watchEffect } from 'vue'
 import { usePreferredDark } from '@vueuse/core'
-import { Loader2, Pause, PanelRight, Play, Trash2 } from 'lucide-vue-next'
+import { Loader2, Pause, PanelRight, Play, Trash2 } from '@lucide/vue'
 import { browser } from 'wxt/browser'
 import {
   AlertDialog,

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Loader2 } from 'lucide-vue-next'
+import { Loader2 } from '@lucide/vue'
 import type { ParticipantStatus } from '@/core/types'
 import { cn } from '@/lib/utils'
 

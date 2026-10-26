@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { Film, Plus, SearchX, ShieldOff } from 'lucide-vue-next'
+import { Film, PlayOff, Plus, ShieldOff } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import type { ActiveTabView, CandidateView } from '@/core/protocol'
 import { formatTime } from '@/lib/time'
@@ -19,7 +19,7 @@ const actionLabel = computed(() => (props.hasAnchor ? 'Add to sync' : 'Use as ma
 const reason = computed(() => {
   if (!props.tab || props.tab.participantId) return null
   if (props.tab.restricted) return { icon: ShieldOff, text: 'Unison can’t access videos on this page.' }
-  if (!props.tab.candidates.length) return { icon: SearchX, text: 'No videos found in this tab. If the page has a player, start playing it once.' }
+  if (!props.tab.candidates.length) return { icon: PlayOff, text: 'No videos found in this tab. If the page has a player, start playing it once.' }
   return null
 })
 
