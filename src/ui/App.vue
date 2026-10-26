@@ -37,10 +37,9 @@ function add(c: CandidateView) {
 }
 
 function highlight(c: CandidateView | null) {
-  const tab = state.value?.activeTab
-  if (!tab) return
   if (c) send({ type: 'highlight', tabId: c.tabId, frameId: c.frameId, candidateId: c.candidateId })
-  else send({ type: 'highlight', tabId: tab.tabId, frameId: 0, candidateId: null })
+  // The background clears whichever frame it highlighted; tab/frame are ignored.
+  else send({ type: 'highlight', tabId: -1, frameId: 0, candidateId: null })
 }
 
 /** Must run synchronously inside the click handler: both APIs require a user gesture. */

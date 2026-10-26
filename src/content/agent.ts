@@ -75,6 +75,7 @@ export class Agent {
   private bind(participantId: string, candidateId: string): BindResponse {
     const video = this.findVideo(candidateId)
     if (!video) return { ok: false }
+    this.highlighter.clear()
     if (this.binding) {
       if (this.binding.participantId === participantId && this.binding.candidateId === candidateId) {
         return { ok: true, report: this.binding.controller.snapshot() }

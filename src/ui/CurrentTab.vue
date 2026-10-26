@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Film, MonitorPlay, Plus, SearchX, ShieldOff } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import type { ActiveTabView, CandidateView } from '@/core/protocol'
@@ -11,6 +11,30 @@ const emit = defineEmits<{ add: [candidate: CandidateView]; highlight: [candidat
 const expanded = ref(false)
 const visible = computed(() => (expanded.value ? props.tab.candidates : props.tab.candidates.slice(0, 1)))
 const actionLabel = computed(() => (props.hasAnchor ? 'Add to sync' : 'Use as main video'))
+
+const key = (c: CandidateView) => `${c.tabId}:${c.frameId}:${c.candidateId}`
+const hovered = ref<string | null>(null)
+const listed = computed(() =>
+  props.tab.restricted || props.tab.participantId ? [] : visible.value.map(key),
+)
+
+function hover(c: CandidateView | null) {
+  hovered.value = c && key(c)
+  emit('highlight', c)
+}
+
+// A row can disappear under the cursor (video added, list changed, tab switched) without a mouseleave.
+watch(listed, (keys) => {
+  if (hovered.value && !keys.includes(hovered.value)) hover(null)
+})
+onBeforeUnmount(() => {
+  if (hovered.value) hover(null)
+})
+
+function add(c: CandidateView) {
+  hover(null)
+  emit('add', c)
+}
 
 function duration(c: CandidateView) {
   if (c.duration === -1) return 'Live'
@@ -47,10 +71,10 @@ function duration(c: CandidateView) {
     <template v-else>
       <div
         v-for="(c, index) in visible"
-        :key="`${c.frameId}:${c.candidateId}`"
+        :key="key(c)"
         class="hover:border-primary/50 flex items-center gap-3 rounded-lg border p-2.5 transition-colors"
-        @mouseenter="emit('highlight', c)"
-        @mouseleave="emit('highlight', null)"
+        @mouseenter="hover(c)"
+        @mouseleave="hover(null)"
       >
         <div class="bg-muted flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-md">
           <img v-if="tab.favIconUrl" :src="tab.favIconUrl" alt="" class="size-4" />
@@ -64,7 +88,7 @@ function duration(c: CandidateView) {
             {{ duration(c) }} · {{ c.width }}×{{ c.height }}<span v-if="!c.paused" class="text-primary"> · playing</span>
           </div>
         </div>
-        <Button size="sm" @click="emit('add', c)">
+        <Button size="sm" @click="add(c)">
           <Plus />
           {{ actionLabel }}
         </Button>

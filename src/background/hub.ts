@@ -287,6 +287,7 @@ export class Hub {
   }
 
   onTabRemoved(tabId: number, info: { isWindowClosing: boolean }): void {
+    if (this.highlighted?.tabId === tabId) this.highlighted = null
     this.tabs.delete(tabId)
     this.frames.delete(tabId)
     for (const p of [...this.engine.participants]) {
@@ -319,6 +320,7 @@ export class Hub {
 
   onTabActivated(tabId: number, windowId: number): void {
     this.activeTabs.set(windowId, tabId)
+    if (this.highlighted && this.highlighted.tabId !== tabId) this.clearHighlights()
     if (this.clients.size) void this.rescan(tabId)
     this.schedulePush()
   }
@@ -368,6 +370,7 @@ export class Hub {
         break
       }
       case 'add':
+        this.clearHighlights()
         await this.add(message.tabId, message.frameId, message.candidateId)
         break
       case 'remove':

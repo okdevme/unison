@@ -191,3 +191,28 @@ test('pauses the others while one video buffers', async ({ context, driver }) =>
   await expect.poll(() => video.paused(b)).toBe(false)
   await expectInSync(a, b, 0)
 })
+
+test('highlight follows hover, disappears on add and never collapses into the corner', async ({ context, driver }) => {
+  const a = await openVideo(context, 'main')
+  const overlay = (p: Page) =>
+    p.evaluate(() => {
+      const el = document.querySelector<HTMLElement>('[data-unison-highlight]')
+      return el ? { display: el.style.display, width: el.getBoundingClientRect().width } : null
+    })
+
+  await driver.subscribe(a)
+  await expect.poll(async () => (await driver.state())?.activeTab?.candidates.length ?? 0).toBeGreaterThan(0)
+  const c = (await driver.state())!.activeTab!.candidates[0]
+  await driver.send({ type: 'highlight', tabId: c.tabId, frameId: c.frameId, candidateId: c.candidateId })
+  await expect.poll(() => overlay(a)).toMatchObject({ display: 'block', width: 640 })
+
+  // Hidden target: no stray box at 0,0.
+  await a.evaluate(() => (document.querySelector('video')!.style.display = 'none'))
+  await expect.poll(async () => (await overlay(a))?.display).toBe('none')
+  await a.evaluate(() => (document.querySelector('video')!.style.display = ''))
+  await expect.poll(async () => (await overlay(a))?.display).toBe('block')
+
+  // Adding the hovered video clears the highlight even without a mouseleave.
+  await driver.send({ type: 'add', tabId: c.tabId, frameId: c.frameId, candidateId: c.candidateId })
+  await expect.poll(() => overlay(a)).toBeNull()
+})
