@@ -16,7 +16,7 @@
     "zip:firefox": "wxt zip -b firefox",
     "zip:edge": "wxt zip -b edge",
     "zip:all": "pnpm zip && pnpm zip:firefox && pnpm zip:edge",
-    "compile": "vue-tsc --noEmit",
+    "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "pnpm build:chrome && playwright test",

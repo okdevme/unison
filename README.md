@@ -57,7 +57,7 @@ pnpm dev              # Chrome with HMR
 pnpm dev:firefox      # Firefox
 pnpm test             # unit tests (Vitest)
 pnpm test:e2e         # builds Chrome and runs Playwright tests against fixture pages
-pnpm compile          # type check
+pnpm typecheck          # type check
 ```
 
 Builds and store archives:
