@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { CandidateView } from '@/core/protocol'
-import { Loader2, PanelRight, Pause, Play, Trash2 } from '@lucide/vue'
+import { Loader2, PanelRight, Pause, Play, Square } from '@lucide/vue'
 import { usePreferredDark } from '@vueuse/core'
 import { computed, watchEffect } from 'vue'
 import { browser } from 'wxt/browser'
@@ -108,17 +108,17 @@ function openSidePanel() {
             </Button>
           </Tip>
           <AlertDialog v-if="anchor">
-            <Tip text="Remove all videos">
+            <Tip text="Stop syncing">
               <AlertDialogTrigger as-child>
                 <Button size="icon-sm" variant="ghost">
-                  <Trash2 />
+                  <Square />
                 </Button>
               </AlertDialogTrigger>
             </Tip>
             <AlertDialogContent>
               <AlertDialogHeader>
                 <AlertDialogTitle>Stop syncing?</AlertDialogTitle>
-                <AlertDialogDescription>All videos are removed from Unison.</AlertDialogDescription>
+                <AlertDialogDescription>All videos will be removed from Unison.</AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
                 <AlertDialogCancel>Cancel</AlertDialogCancel>
@@ -155,7 +155,7 @@ function openSidePanel() {
             v-else
             :tab="state.activeTab"
             :has-anchor="false"
-            hint="Open a tab with a video and add it as the main video. Other videos are then synced to it."
+            hint="Open a tab with a video to sync other videos with."
             @add="add"
             @highlight="highlight"
           />
@@ -184,7 +184,7 @@ function openSidePanel() {
             v-if="showAddSlot"
             :tab="state.activeTab"
             :has-anchor="true"
-            hint="Open another video in a different tab, then add it here to sync it with the main video."
+            hint="Open a tab with another video to sync it with the main video."
             @add="add"
             @highlight="highlight"
           />
