@@ -3,7 +3,11 @@ import { defineConfig } from 'wxt'
 
 export default defineConfig({
   srcDir: 'src',
-  modules: ['@wxt-dev/module-vue'],
+  modules: ['@wxt-dev/module-vue', '@wxt-dev/auto-icons'],
+  autoIcons: {
+    baseIconPath: 'assets/icon.svg',
+    sizes: [128, 96, 48, 32, 16],
+  },
   vite: () => ({
     plugins: [
       tailwindcss(),
