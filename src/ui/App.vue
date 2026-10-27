@@ -196,3 +196,9 @@ function openSidePanel() {
     </div>
   </TooltipProvider>
 </template>
+
+<style>
+body {
+  user-select: none;
+}
+</style>
