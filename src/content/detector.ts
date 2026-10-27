@@ -34,7 +34,9 @@ export function findVideos(): HTMLVideoElement[] {
     lastDeepScan = now
     deepScanShadowRoots(document)
   }
-  const videos = [...document.getElementsByTagName('video')]
+  const videos = [
+    ...document.getElementsByTagName('video'),
+  ]
   for (const root of shadowRoots) {
     if (!root.host.isConnected) {
       shadowRoots.delete(root)
@@ -46,7 +48,8 @@ export function findVideos(): HTMLVideoElement[] {
 }
 
 function isVisible(video: HTMLVideoElement, rect: DOMRect): boolean {
-  if (rect.width < 2 || rect.height < 2) return false
+  if (rect.width < 2 || rect.height < 2)
+    return false
   const style = getComputedStyle(video)
   return style.visibility !== 'hidden' && style.display !== 'none' && Number(style.opacity) > 0.05
 }
@@ -58,7 +61,11 @@ export function describe(video: HTMLVideoElement): Candidate {
     width: Math.round(rect.width),
     height: Math.round(rect.height),
     visible: isVisible(video, rect),
-    duration: Number.isFinite(video.duration) ? video.duration : video.duration === Infinity ? -1 : 0,
+    duration: Number.isFinite(video.duration)
+      ? video.duration
+      : video.duration === Infinity
+        ? -1
+        : 0,
     currentTime: video.currentTime,
     paused: video.paused,
     readyState: video.readyState,
@@ -68,6 +75,14 @@ export function describe(video: HTMLVideoElement): Candidate {
 /** Signature that changes only when a candidate meaningfully changes. */
 export function signature(candidates: Candidate[]): string {
   return candidates
-    .map((c) => [c.id, c.width, c.height, c.visible, Math.round(c.duration), c.paused, c.readyState >= 1].join(':'))
+    .map(c => [
+      c.id,
+      c.width,
+      c.height,
+      c.visible,
+      Math.round(c.duration),
+      c.paused,
+      c.readyState >= 1,
+    ].join(':'))
     .join('|')
 }

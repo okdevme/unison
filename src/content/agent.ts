@@ -1,7 +1,7 @@
-import { browser } from 'wxt/browser'
 import type { ContentScriptContext } from 'wxt/utils/content-script-context'
 import type { BackgroundMessage, BindResponse, ContentMessage, PollResponse } from '@/core/protocol'
 import type { Candidate } from '@/core/types'
+import { browser } from 'wxt/browser'
 import { VideoController } from './controller'
 import { describe, findVideos, signature, videoId } from './detector'
 import { Highlighter } from './highlight'
@@ -30,12 +30,14 @@ export class Agent {
     }
     this.ctx.addEventListener(window, 'pagehide', () => this.send({ type: 'bye' }))
     this.ctx.addEventListener(window, 'pageshow', (e) => {
-      if ((e as PageTransitionEvent).persisted) this.scan(true)
+      if ((e as PageTransitionEvent).persisted)
+        this.scan(true)
     })
 
     const listener = (message: unknown, _sender: unknown, sendResponse: (response?: unknown) => void) => {
       const response = this.handle(message as BackgroundMessage)
-      if (response === undefined) return false
+      if (response === undefined)
+        return false
       sendResponse(response)
       return false
     }
@@ -54,17 +56,25 @@ export class Agent {
       case 'bind':
         return this.bind(message.participantId, message.candidateId)
       case 'unbind':
-        if (this.binding?.participantId === message.participantId) this.unbind()
+        if (this.binding?.participantId === message.participantId)
+          this.unbind()
         return { ok: true }
       case 'apply':
-        if (this.binding?.participantId !== message.participantId) return { ok: false }
+        if (this.binding?.participantId !== message.participantId)
+          return { ok: false }
         this.binding.controller.apply(message.command)
         return { ok: true }
       case 'poll':
-        if (this.binding?.participantId !== message.participantId) return { ok: false }
-        return { ok: true, report: this.binding.controller.snapshot() }
+        if (this.binding?.participantId !== message.participantId)
+          return { ok: false }
+        return {
+          ok: true,
+          report: this.binding.controller.snapshot(),
+        }
       case 'highlight':
-        this.highlighter.show(message.candidateId ? this.findVideo(message.candidateId) : null)
+        this.highlighter.show(message.candidateId
+          ? this.findVideo(message.candidateId)
+          : null)
         return { ok: true }
       case 'rescan':
         this.scan(true)
@@ -74,20 +84,32 @@ export class Agent {
 
   private bind(participantId: string, candidateId: string): BindResponse {
     const video = this.findVideo(candidateId)
-    if (!video) return { ok: false }
+    if (!video)
+      return { ok: false }
     this.highlighter.clear()
     if (this.binding) {
       if (this.binding.participantId === participantId && this.binding.candidateId === candidateId) {
-        return { ok: true, report: this.binding.controller.snapshot() }
+        return {
+          ok: true,
+          report: this.binding.controller.snapshot(),
+        }
       }
       this.unbind()
     }
     const controller = new VideoController(video, {
-      report: (report) => this.send({ type: 'report', participantId, report }),
-      event: (event, report) => this.send({ type: 'event', participantId, event, report }),
+      report: report => this.send({ type: 'report', participantId, report }),
+      event: (event, report) => this.send({
+        type: 'event',
+        participantId,
+        event,
+        report,
+      }),
     })
     this.binding = { participantId, candidateId, controller }
-    return { ok: true, report: controller.snapshot() }
+    return {
+      ok: true,
+      report: controller.snapshot(),
+    }
   }
 
   private unbind(): void {
@@ -96,11 +118,12 @@ export class Agent {
   }
 
   private findVideo(candidateId: string): HTMLVideoElement | null {
-    return findVideos().find((v) => videoId(v) === candidateId) ?? null
+    return findVideos().find(v => videoId(v) === candidateId) ?? null
   }
 
   private scheduleScan(): void {
-    if (this.scanTimer !== null) return
+    if (this.scanTimer !== null)
+      return
     this.scanTimer = this.ctx.setTimeout(() => {
       this.scanTimer = null
       this.scan()
@@ -108,7 +131,8 @@ export class Agent {
   }
 
   private scan(force = false): void {
-    if (this.ctx.isInvalid) return
+    if (this.ctx.isInvalid)
+      return
     const videos = findVideos()
     if (this.binding && !this.binding.controller.video.isConnected) {
       const { participantId } = this.binding
@@ -116,19 +140,26 @@ export class Agent {
       this.send({ type: 'unbound', participantId })
     }
     const candidates: Candidate[] = videos.map(describe)
-    const sig = signature(candidates) + (this.binding ? `#${this.binding.participantId}` : '')
-    if (!force && sig === this.lastSignature) return
-    if (!force && !this.lastSignature && !candidates.length) return
+    const sig = signature(candidates) + (this.binding
+      ? `#${this.binding.participantId}`
+      : '')
+    if (!force && sig === this.lastSignature)
+      return
+    if (!force && !this.lastSignature && !candidates.length)
+      return
     this.lastSignature = sig
     this.send({
       type: 'candidates',
       candidates,
-      bound: this.binding ? { participantId: this.binding.participantId, candidateId: this.binding.candidateId } : null,
+      bound: this.binding
+        ? { participantId: this.binding.participantId, candidateId: this.binding.candidateId }
+        : null,
     })
   }
 
   private send(message: ContentMessage): void {
-    if (this.ctx.isInvalid) return
+    if (this.ctx.isInvalid)
+      return
     browser.runtime.sendMessage(message).catch(() => {})
   }
 }

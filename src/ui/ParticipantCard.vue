@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import type { ParticipantView } from '@/core/protocol'
+import { ArrowUpRight, Film, RotateCcw, Trash2 } from '@lucide/vue'
 import { computed } from 'vue'
-import { Trash2, ArrowUpRight, Film, RotateCcw } from '@lucide/vue'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,7 +14,6 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import type { ParticipantView } from '@/core/protocol'
 import { formatTime } from '@/lib/time'
 import OffsetControl from './OffsetControl.vue'
 import StatusBadge from './StatusBadge.vue'
@@ -40,7 +40,8 @@ const isAnchor = computed(() => p.value.role === 'anchor')
 const host = computed(() => {
   try {
     return new URL(p.value.url).hostname.replace(/^www\./, '')
-  } catch {
+  }
+  catch {
     return ''
   }
 })
@@ -50,11 +51,13 @@ const host = computed(() => {
   <div class="bg-card rounded-lg border p-3 shadow-xs" :class="active && 'border-primary/40'">
     <div class="flex items-start gap-2.5">
       <div class="bg-muted mt-0.5 flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-md">
-        <img v-if="p.favIconUrl" :src="p.favIconUrl" alt="" class="size-4" />
+        <img v-if="p.favIconUrl" :src="p.favIconUrl" alt="" class="size-4">
         <Film v-else class="text-muted-foreground size-4" />
       </div>
       <div class="min-w-0 flex-1">
-        <div class="truncate text-sm leading-tight font-medium" :title="p.title">{{ p.title || host || 'Video' }}</div>
+        <div class="truncate text-sm leading-tight font-medium" :title="p.title">
+          {{ p.title || host || 'Video' }}
+        </div>
         <div class="text-muted-foreground mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
           <span>{{ host }}</span>
           <span class="font-mono tabular-nums">{{ formatTime(p.time) }} / {{ formatTime(p.duration) }}</span>
@@ -89,7 +92,9 @@ const host = computed(() => {
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction @click="emit('remove')">Remove all</AlertDialogAction>
+              <AlertDialogAction @click="emit('remove')">
+                Remove all
+              </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>

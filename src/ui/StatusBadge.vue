@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { Loader2 } from '@lucide/vue'
 import type { ParticipantStatus } from '@/core/types'
+import { Loader2 } from '@lucide/vue'
+import { computed } from 'vue'
 import { cn } from '@/lib/utils'
 
 const props = defineProps<{ status: ParticipantStatus }>()
 
-const meta: Record<ParticipantStatus, { label: string; tone: string; spin?: boolean; hint: string }> = {
+const meta: Record<ParticipantStatus, { label: string, tone: string, spin?: boolean, hint: string }> = {
   'synced': { label: 'Synced', tone: 'bg-success/15 text-success', hint: 'Playing in sync' },
   'awaiting-offset': {
     label: 'Awaiting offset',
@@ -19,7 +19,12 @@ const meta: Record<ParticipantStatus, { label: string; tone: string; spin?: bool
     spin: true,
     hint: 'Waiting for the video to become available again',
   },
-  'buffering': { label: 'Buffering', tone: 'bg-warning/15 text-warning', spin: true, hint: 'Waiting for data' },
+  'buffering': {
+    label: 'Buffering',
+    tone: 'bg-warning/15 text-warning',
+    spin: true,
+    hint: 'Waiting for data',
+  },
   'interrupted': {
     label: 'Interrupted',
     tone: 'bg-warning/15 text-warning',

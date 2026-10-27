@@ -1,6 +1,6 @@
+import type { Candidate } from '@/core/types'
 import { describe, expect, it } from 'vitest'
 import { matchesDuration, sortCandidates } from '@/core/candidates'
-import type { Candidate } from '@/core/types'
 import { urlKey } from '@/core/url-key'
 import { formatTime, parseTime } from '@/lib/time'
 
@@ -72,11 +72,23 @@ describe('candidates', () => {
 
   it('drops tiny videos and ranks playing, large ones first', () => {
     const sorted = sortCandidates([
-      { ...base, id: 'tiny', width: 10, height: 10, visible: false, readyState: 0 },
+      {
+        ...base,
+        id: 'tiny',
+        width: 10,
+        height: 10,
+        visible: false,
+        readyState: 0,
+      },
       { ...base, id: 'small' },
-      { ...base, id: 'big', width: 1280, height: 720 },
+      {
+        ...base,
+        id: 'big',
+        width: 1280,
+        height: 720,
+      },
       { ...base, id: 'playing', paused: false },
     ])
-    expect(sorted.map((c) => c.id)).toEqual(['big', 'playing', 'small'])
+    expect(sorted.map(c => c.id)).toEqual(['big', 'playing', 'small'])
   })
 })

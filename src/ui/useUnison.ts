@@ -1,6 +1,8 @@
+import type { Browser } from 'wxt/browser'
+import type { BackgroundUiMessage, UiMessage, ViewState } from '@/core/protocol'
 import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import { browser, type Browser } from 'wxt/browser'
-import { UI_PORT, type BackgroundUiMessage, type UiMessage, type ViewState } from '@/core/protocol'
+import { browser } from 'wxt/browser'
+import { UI_PORT } from '@/core/protocol'
 
 /** Live connection to the background: exposes the view state and a command sender. */
 export function useUnison() {
@@ -12,18 +14,21 @@ export function useUnison() {
   let retry: ReturnType<typeof setTimeout> | null = null
 
   function connect() {
-    if (disposed || windowId.value === null) return
+    if (disposed || windowId.value === null)
+      return
     port = browser.runtime.connect({ name: UI_PORT })
     connected.value = true
     port.onMessage.addListener((message) => {
       const m = message as BackgroundUiMessage
-      if (m.type === 'state') state.value = m.state
+      if (m.type === 'state')
+        state.value = m.state
     })
     port.onDisconnect.addListener(() => {
       port = null
       connected.value = false
       // The service worker was restarted: connect again.
-      if (!disposed) retry = setTimeout(connect, 300)
+      if (!disposed)
+        retry = setTimeout(connect, 300)
     })
     port.postMessage({ type: 'subscribe', windowId: windowId.value } satisfies UiMessage)
   }
@@ -40,7 +45,8 @@ export function useUnison() {
 
   onBeforeUnmount(() => {
     disposed = true
-    if (retry) clearTimeout(retry)
+    if (retry)
+      clearTimeout(retry)
     port?.disconnect()
   })
 

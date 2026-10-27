@@ -9,7 +9,8 @@ export class Highlighter {
   }
 
   show(video: HTMLVideoElement | null): void {
-    if (!video || !video.isConnected) return this.clear()
+    if (!video || !video.isConnected)
+      return this.clear()
     this.target = video
     if (!this.overlay) {
       const el = document.createElement('div')
@@ -31,13 +32,16 @@ export class Highlighter {
     }
     cancelAnimationFrame(this.frame)
     const follow = () => {
-      if (!this.target || !this.overlay) return
-      if (!this.target.isConnected) return this.clear()
+      if (!this.target || !this.overlay)
+        return
+      if (!this.target.isConnected)
+        return this.clear()
       const r = this.target.getBoundingClientRect()
       // Hidden or collapsed elements report an empty rect at 0,0: don't draw a stray box in the corner.
       if (r.width < 4 || r.height < 4) {
         this.overlay.style.display = 'none'
-      } else {
+      }
+      else {
         Object.assign(this.overlay.style, {
           display: 'block',
           left: `${r.left}px`,

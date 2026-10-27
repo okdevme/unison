@@ -5,12 +5,21 @@ export default defineConfig({
   srcDir: 'src',
   modules: ['@wxt-dev/module-vue'],
   vite: () => ({
-    plugins: [tailwindcss()],
+    plugins: [
+      tailwindcss(),
+    ],
   }),
   manifest: ({ browser }) => ({
     name: 'Unison',
     description: 'Sync playback of videos across browser tabs',
-    permissions: ['storage', 'tabs', 'scripting', ...(browser === 'firefox' ? [] : ['sidePanel'])],
+    permissions: [
+      'storage',
+      'tabs',
+      'scripting',
+      ...(browser === 'firefox'
+        ? []
+        : ['sidePanel']),
+    ],
     host_permissions: ['<all_urls>'],
     action: { default_title: 'Unison' },
     ...(browser === 'firefox'
@@ -19,7 +28,9 @@ export default defineConfig({
             gecko: {
               id: 'unison@extension',
               strict_min_version: '115.0',
-              data_collection_permissions: { required: ['none'] },
+              data_collection_permissions: {
+                required: ['none'],
+              },
             },
           },
         }

@@ -8,8 +8,8 @@ const MIN_USER_SEEK = 0.5
 const REPORT_INTERVAL_MS = 500
 
 export interface ControllerHost {
-  report(report: PlaybackReport): void
-  event(event: UserEvent, report: PlaybackReport): void
+  report: (report: PlaybackReport) => void
+  event: (event: UserEvent, report: PlaybackReport) => void
 }
 
 /** Drives one bound video element: reports its state, applies commands, tells user actions apart. */
@@ -25,7 +25,13 @@ export class VideoController {
   private rateLocked = false
   private lastRateSetAt = 0
   private lastReportAt = 0
-  private sample = { time: 0, at: 0, paused: true, rate: 1 }
+  private sample = {
+    time: 0,
+    at: 0,
+    paused: true,
+    rate: 1,
+  }
+
   private expectedDuration: number
   private readonly abort = new AbortController()
 
@@ -33,7 +39,9 @@ export class VideoController {
     readonly video: HTMLVideoElement,
     private host: ControllerHost,
   ) {
-    this.expectedDuration = Number.isFinite(video.duration) ? video.duration : 0
+    this.expectedDuration = Number.isFinite(video.duration)
+      ? video.duration
+      : 0
     this.takeSample()
     const on = (type: string, fn: () => void) => video.addEventListener(type, fn, { signal: this.abort.signal })
     on('play', () => this.onPlay())
@@ -47,12 +55,22 @@ export class VideoController {
       this.sendReport()
     })
     on('timeupdate', () => {
-      if (!this.inSeek) this.takeSample()
-      if (Date.now() - this.lastReportAt >= REPORT_INTERVAL_MS) this.sendReport()
+      if (!this.inSeek)
+        this.takeSample()
+      if (Date.now() - this.lastReportAt >= REPORT_INTERVAL_MS)
+        this.sendReport()
     })
-    for (const type of ['canplay', 'canplaythrough', 'durationchange', 'ended', 'emptied', 'loadedmetadata']) {
+    for (const type of [
+      'canplay',
+      'canplaythrough',
+      'durationchange',
+      'ended',
+      'emptied',
+      'loadedmetadata',
+    ]) {
       on(type, () => {
-        if (type === 'durationchange' || type === 'loadedmetadata') this.learnDuration()
+        if (type === 'durationchange' || type === 'loadedmetadata')
+          this.learnDuration()
         this.sendReport()
       })
     }
@@ -76,7 +94,11 @@ export class VideoController {
       readyState: v.readyState,
       seeking: v.seeking,
       waiting: !v.paused && (this.waiting || v.readyState < 3),
-      duration: Number.isFinite(v.duration) ? v.duration : v.duration === Infinity ? -1 : 0,
+      duration: Number.isFinite(v.duration)
+        ? v.duration
+        : v.duration === Infinity
+          ? -1
+          : 0,
       interrupted: this.interrupted(),
       blocked: this.blocked,
       ended: v.ended,
@@ -86,23 +108,29 @@ export class VideoController {
 
   apply(cmd: ApplyCommand): void {
     const v = this.video
-    if (this.interrupted()) return
+    if (this.interrupted())
+      return
     const now = Date.now()
-    if (cmd.baseRate !== undefined) this.baseRate = cmd.baseRate
+    if (cmd.baseRate !== undefined)
+      this.baseRate = cmd.baseRate
 
     if (cmd.rate !== undefined && !this.rateLocked && Math.abs(v.playbackRate - cmd.rate) > 1e-3) {
       this.expect.rate = now + EXPECT_MS
       this.expectedRate = cmd.rate
       this.lastRateSetAt = now
       v.playbackRate = cmd.rate
-    } else if (cmd.rate !== undefined) {
+    }
+    else if (cmd.rate !== undefined) {
       this.expectedRate = cmd.rate
     }
 
     if (cmd.time !== undefined) {
       const rate = cmd.rate ?? v.playbackRate
-      let target = cmd.paused === false ? cmd.time + ((now - cmd.at) / 1000) * rate : cmd.time
-      if (Number.isFinite(v.duration)) target = Math.min(target, Math.max(0, v.duration - 0.05))
+      let target = cmd.paused === false
+        ? cmd.time + ((now - cmd.at) / 1000) * rate
+        : cmd.time
+      if (Number.isFinite(v.duration))
+        target = Math.min(target, Math.max(0, v.duration - 0.05))
       target = Math.max(0, target)
       if (Math.abs(v.currentTime - target) > (cmd.seekThreshold ?? 0.1)) {
         this.expect.seek = now + EXPECT_MS
@@ -114,7 +142,8 @@ export class VideoController {
       this.expect.pause = now + EXPECT_MS
       this.awaitingStart = false
       v.pause()
-    } else if (cmd.paused === false && v.paused) {
+    }
+    else if (cmd.paused === false && v.paused) {
       this.expect.play = now + EXPECT_MS
       v.play().then(
         () => {
@@ -144,8 +173,10 @@ export class VideoController {
 
   private learnDuration(): void {
     const d = this.video.duration
-    if (!Number.isFinite(d) || d <= 0 || this.interrupted()) return
-    if (d > this.expectedDuration) this.expectedDuration = d
+    if (!Number.isFinite(d) || d <= 0 || this.interrupted())
+      return
+    if (d > this.expectedDuration)
+      this.expectedDuration = d
   }
 
   private consume(kind: keyof VideoController['expect']): boolean {
@@ -155,15 +186,26 @@ export class VideoController {
   }
 
   private emit(kind: UserEventKind): void {
-    if (this.interrupted()) return
+    if (this.interrupted())
+      return
     const report = this.snapshot()
-    this.host.event({ kind, at: report.at, time: report.time, rate: report.rate }, report)
+    this.host.event({
+      kind,
+      at: report.at,
+      time: report.time,
+      rate: report.rate,
+    }, report)
     this.lastReportAt = report.at
   }
 
   private takeSample(): void {
     const v = this.video
-    this.sample = { time: v.currentTime, at: Date.now(), paused: v.paused, rate: v.playbackRate }
+    this.sample = {
+      time: v.currentTime,
+      at: Date.now(),
+      paused: v.paused,
+      rate: v.playbackRate,
+    }
   }
 
   private onPlay(): void {
@@ -185,7 +227,10 @@ export class VideoController {
     if (this.awaitingStart) {
       this.awaitingStart = false
       this.emit('started')
-    } else this.sendReport()
+    }
+    else {
+      this.sendReport()
+    }
   }
 
   private onPause(): void {
@@ -193,7 +238,8 @@ export class VideoController {
     this.awaitingStart = false
     const ours = this.consume('pause')
     this.takeSample()
-    if (ours || this.video.ended) return this.sendReport()
+    if (ours || this.video.ended)
+      return this.sendReport()
     this.emit('pause')
   }
 
@@ -204,12 +250,20 @@ export class VideoController {
   private onSeeking(): void {
     const internal = this.consume('seek')
     const s = this.sample
-    const predicted = s.paused ? s.time : s.time + ((Date.now() - s.at) / 1000) * s.rate
+    const predicted = s.paused
+      ? s.time
+      : s.time + ((Date.now() - s.at) / 1000) * s.rate
     const jump = Math.abs(this.video.currentTime - predicted)
     this.inSeek = true
     // Time does not advance while seeking: chained seeks (scrubbing) compare against this position.
-    this.sample = { time: this.video.currentTime, at: Date.now(), paused: true, rate: this.video.playbackRate }
-    if (internal || jump < MIN_USER_SEEK) return this.sendReport()
+    this.sample = {
+      time: this.video.currentTime,
+      at: Date.now(),
+      paused: true,
+      rate: this.video.playbackRate,
+    }
+    if (internal || jump < MIN_USER_SEEK)
+      return this.sendReport()
     this.emit('seek')
   }
 

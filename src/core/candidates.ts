@@ -9,18 +9,25 @@ export function isRelevant(c: Candidate): boolean {
 
 export function score(c: Candidate): number {
   let s = c.width * c.height
-  if (!c.visible) s *= 0.1
-  if (!c.paused) s *= 2
-  if (c.duration > 60 || c.duration === -1) s *= 1.5
-  if (c.readyState >= 1) s *= 1.2
+  if (!c.visible)
+    s *= 0.1
+  if (!c.paused)
+    s *= 2
+  if (c.duration > 60 || c.duration === -1)
+    s *= 1.5
+  if (c.readyState >= 1)
+    s *= 1.2
   return s
 }
 
 /** Whether a candidate can be the same video as one with `expected` duration (0 = unknown, -1 = live). */
 export function matchesDuration(candidateDuration: number, expected: number): boolean {
-  if (expected === 0) return true
-  if (expected === -1) return candidateDuration === -1
-  if (candidateDuration <= 0) return false
+  if (expected === 0)
+    return true
+  if (expected === -1)
+    return candidateDuration === -1
+  if (candidateDuration <= 0)
+    return false
   return Math.abs(candidateDuration - expected) <= Math.max(3, expected * 0.02)
 }
 

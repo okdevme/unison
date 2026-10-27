@@ -1,8 +1,9 @@
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { test as base, chromium, expect, type BrowserContext, type Page } from '@playwright/test'
+import type { BrowserContext, Page } from '@playwright/test'
 import type { Browser, browser as ExtensionApi } from 'wxt/browser'
 import type { ViewState } from '../../src/core/protocol'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { test as base, chromium, expect } from '@playwright/test'
 
 /** Available inside extension pages evaluated by the driver. */
 declare const chrome: typeof ExtensionApi
@@ -10,7 +11,8 @@ declare const chrome: typeof ExtensionApi
 const extensionPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.output/chrome-mv3')
 const FIXTURE = 'http://localhost:4517/video.html'
 
-const test = base.extend<{ context: BrowserContext; extensionId: string; driver: Driver }>({
+const test = base.extend<{ context: BrowserContext, extensionId: string, driver: Driver }>({
+  // eslint-disable-next-line no-empty-pattern
   context: async ({}, use) => {
     const context = await chromium.launchPersistentContext('', {
       channel: 'chromium',
@@ -44,7 +46,7 @@ class Driver {
     const title = await windowOf.title()
     await this.page.evaluate(async (title) => {
       const [tab] = await chrome.tabs.query({ title })
-      const w = window as unknown as { port?: Browser.runtime.Port; state?: ViewState }
+      const w = window as unknown as { port?: Browser.runtime.Port, state?: ViewState }
       w.port?.disconnect()
       w.port = chrome.runtime.connect({ name: 'unison-ui' })
       w.port.onMessage.addListener((m: { state: ViewState }) => (w.state = m.state))
@@ -57,7 +59,7 @@ class Driver {
   }
 
   send(message: object) {
-    return this.page.evaluate((m) => (window as unknown as { port: Browser.runtime.Port }).port.postMessage(m), message)
+    return this.page.evaluate(m => (window as unknown as { port: Browser.runtime.Port }).port.postMessage(m), message)
   }
 
   /** Add the main video of the given page. */
@@ -67,12 +69,19 @@ class Driver {
     await expect
       .poll(async () => {
         const s = await this.state()
-        return s?.activeTab?.title === title ? s.activeTab.candidates.length : 0
+        return s?.activeTab?.title === title
+          ? s.activeTab.candidates.length
+          : 0
       })
       .toBeGreaterThan(0)
     const tab = (await this.state())!.activeTab!
     const c = tab.candidates[0]
-    await this.send({ type: 'add', tabId: c.tabId, frameId: c.frameId, candidateId: c.candidateId })
+    await this.send({
+      type: 'add',
+      tabId: c.tabId,
+      frameId: c.frameId,
+      candidateId: c.candidateId,
+    })
     await expect.poll(async () => (await this.state())?.activeTab?.participantId ?? null).not.toBeNull()
     return (await this.state())!.activeTab!.participantId!
   }
@@ -90,13 +99,16 @@ const video = {
   paused: (p: Page) => p.evaluate(() => document.querySelector('video')!.paused),
   play: (p: Page) => p.evaluate(() => document.querySelector('video')!.play()),
   pause: (p: Page) => p.evaluate(() => document.querySelector('video')!.pause()),
-  seek: (p: Page, t: number) => p.evaluate((t) => (document.querySelector('video')!.currentTime = t), t),
+  seek: (p: Page, t: number) => p.evaluate(t => (document.querySelector('video')!.currentTime = t), t),
 }
 
 async function expectInSync(a: Page, b: Page, offset: number, tolerance = 0.25) {
   await expect
     .poll(async () => {
-      const [ta, tb] = await Promise.all([video.time(a), video.time(b)])
+      const [ta, tb] = await Promise.all([
+        video.time(a),
+        video.time(b),
+      ])
       return Math.abs(ta - offset - tb)
     }, { timeout: 15_000 })
     .toBeLessThan(tolerance)
@@ -109,8 +121,8 @@ test('syncs playback between two tabs', async ({ context, driver }) => {
   const anchorId = await driver.add(a)
   const followerId = await driver.add(b)
   let state = (await driver.state())!
-  expect(state.participants.find((p) => p.id === anchorId)?.role).toBe('anchor')
-  expect(state.participants.find((p) => p.id === followerId)?.status).toBe('awaiting-offset')
+  expect(state.participants.find(p => p.id === anchorId)?.role).toBe('anchor')
+  expect(state.participants.find(p => p.id === followerId)?.status).toBe('awaiting-offset')
 
   await driver.send({ type: 'set-offset', participantId: followerId, offset: 10 })
   await video.seek(a, 30)
@@ -135,7 +147,7 @@ test('syncs playback between two tabs', async ({ context, driver }) => {
 
   // follower reload: reconnects and catches up
   await b.reload()
-  await expect.poll(async () => (await driver.state())?.participants.find((p) => p.id === followerId)?.status, { timeout: 20_000 }).toBe('synced')
+  await expect.poll(async () => (await driver.state())?.participants.find(p => p.id === followerId)?.status, { timeout: 20_000 }).toBe('synced')
   await expectInSync(a, b, 11, 0.4)
 
   // closing the main tab resets everything
@@ -153,14 +165,15 @@ test('captures the offset when the second video is started during playback', asy
 
   await video.seek(a, 40)
   await video.play(a)
-  await new Promise((r) => setTimeout(r, 1000))
+  await new Promise(r => setTimeout(r, 1000))
   await video.seek(b, 5)
   await video.play(b)
 
   await expect
-    .poll(async () => (await driver.state())?.participants.find((p) => p.id === followerId)?.offset ?? null)
-    .not.toBeNull()
-  const offset = (await driver.state())!.participants.find((p) => p.id === followerId)!.offset!
+    .poll(async () => (await driver.state())?.participants.find(p => p.id === followerId)?.offset ?? null)
+    .not
+    .toBeNull()
+  const offset = (await driver.state())!.participants.find(p => p.id === followerId)!.offset!
   expect(offset).toBeGreaterThan(35)
   expect(offset).toBeLessThan(37)
 
@@ -172,7 +185,7 @@ test('restores the last offset of a known pair until it is cleared', async ({ co
   const a = await openVideo(context, 'main')
   const b = await openVideo(context, 'second')
   await driver.add(a)
-  const offsetOf = async (id: string) => (await driver.state())?.participants.find((p) => p.id === id)?.offset ?? null
+  const offsetOf = async (id: string) => (await driver.state())?.participants.find(p => p.id === id)?.offset ?? null
 
   let followerId = await driver.add(b)
   await driver.send({ type: 'set-offset', participantId: followerId, offset: 10 })
@@ -192,7 +205,7 @@ test('restores the last offset of a known pair until it is cleared', async ({ co
   await expect.poll(async () => (await driver.state())?.participants.length).toBe(1)
 
   followerId = await driver.add(b)
-  expect((await driver.state())!.participants.find((p) => p.id === followerId)?.status).toBe('awaiting-offset')
+  expect((await driver.state())!.participants.find(p => p.id === followerId)?.status).toBe('awaiting-offset')
 })
 
 test('pauses the others while one video buffers', async ({ context, driver }) => {
@@ -224,13 +237,20 @@ test('highlight follows hover, disappears on add and never collapses into the co
   const overlay = (p: Page) =>
     p.evaluate(() => {
       const el = document.querySelector<HTMLElement>('[data-unison-highlight]')
-      return el ? { display: el.style.display, width: el.getBoundingClientRect().width } : null
+      return el
+        ? { display: el.style.display, width: el.getBoundingClientRect().width }
+        : null
     })
 
   await driver.subscribe(a)
   await expect.poll(async () => (await driver.state())?.activeTab?.candidates.length ?? 0).toBeGreaterThan(0)
   const c = (await driver.state())!.activeTab!.candidates[0]
-  await driver.send({ type: 'highlight', tabId: c.tabId, frameId: c.frameId, candidateId: c.candidateId })
+  await driver.send({
+    type: 'highlight',
+    tabId: c.tabId,
+    frameId: c.frameId,
+    candidateId: c.candidateId,
+  })
   await expect.poll(() => overlay(a)).toMatchObject({ display: 'block', width: 640 })
 
   // Hidden target: no stray box at 0,0.
@@ -240,7 +260,12 @@ test('highlight follows hover, disappears on add and never collapses into the co
   await expect.poll(async () => (await overlay(a))?.display).toBe('block')
 
   // Adding the hovered video clears the highlight even without a mouseleave.
-  await driver.send({ type: 'add', tabId: c.tabId, frameId: c.frameId, candidateId: c.candidateId })
+  await driver.send({
+    type: 'add',
+    tabId: c.tabId,
+    frameId: c.frameId,
+    candidateId: c.candidateId,
+  })
   await expect.poll(() => overlay(a)).toBeNull()
 })
 
@@ -261,7 +286,7 @@ test('seeking a playing video into an unbuffered range moves everyone there', as
   await expect.poll(() => video.time(a), { timeout: 5000 }).toBeGreaterThan(94)
   for (let i = 0; i < 10; i++) {
     expect(await video.time(b)).toBeGreaterThan(89.5)
-    await new Promise((r) => setTimeout(r, 300))
+    await new Promise(r => setTimeout(r, 300))
   }
   await expect.poll(() => video.paused(b), { timeout: 15_000 }).toBe(false)
   await expect.poll(() => video.paused(a)).toBe(false)

@@ -3,14 +3,14 @@ export type Role = 'anchor' | 'follower'
 export type Phase = 'paused' | 'playing' | 'buffering'
 
 /** Status shown to the user, derived from participant state. */
-export type ParticipantStatus =
-  | 'disconnected'
-  | 'awaiting-offset'
-  | 'interrupted'
-  | 'blocked'
-  | 'buffering'
-  | 'out-of-range'
-  | 'synced'
+export type ParticipantStatus
+  = | 'disconnected'
+    | 'awaiting-offset'
+    | 'interrupted'
+    | 'blocked'
+    | 'buffering'
+    | 'out-of-range'
+    | 'synced'
 
 /** A video element found by a content script. */
 export interface Candidate {

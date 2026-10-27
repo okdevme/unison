@@ -1,55 +1,69 @@
+import type { ContentMessage } from '@/core/protocol'
 import { browser } from 'wxt/browser'
 import { Hub } from '@/background/hub'
 import { loadOffsets, OffsetMemory } from '@/background/offsets'
 import { loadSession, restoreAfterRestart } from '@/background/storage'
-import { UI_PORT, type ContentMessage } from '@/core/protocol'
+import { UI_PORT } from '@/core/protocol'
 
 const ALIVE_KEY = 'unison:alive'
 
 export default defineBackground(() => {
-  const ready: Promise<Hub> = Promise.all([loadSession(), browser.storage.session.get(ALIVE_KEY), loadOffsets()]).then(
+  const ready: Promise<Hub> = Promise.all([
+    loadSession(),
+    browser.storage.session.get(ALIVE_KEY),
+    loadOffsets(),
+  ]).then(
     async ([stored, alive, offsets]) => {
       // storage.session is cleared when the browser closes: a fresh browser session has new tab ids,
       // while a service worker restart keeps everything as it was.
       const restarted = !alive[ALIVE_KEY] || !stored
-      if (restarted) await browser.storage.session.set({ [ALIVE_KEY]: true })
-      return new Hub(restarted ? restoreAfterRestart(stored) : stored.session, new OffsetMemory(offsets))
+      if (restarted)
+        await browser.storage.session.set({ [ALIVE_KEY]: true })
+      return new Hub(restarted
+        ? restoreAfterRestart(stored)
+        : stored.session, new OffsetMemory(offsets))
     },
   )
 
   // Exposed for debugging from the service worker console.
-  void ready.then((hub) => Object.assign(globalThis, { unison: hub }))
+  void ready.then(hub => Object.assign(globalThis, { unison: hub }))
   const withHub = (fn: (hub: Hub) => void) => void ready.then(fn)
 
   browser.runtime.onMessage.addListener((message, sender) => {
-    withHub((hub) => hub.onContentMessage(message as ContentMessage, sender))
+    withHub(hub => hub.onContentMessage(message as ContentMessage, sender))
     return false
   })
 
   browser.runtime.onConnect.addListener((port) => {
-    if (port.name !== UI_PORT) return
-    withHub((hub) => hub.onUiConnect(port))
+    if (port.name !== UI_PORT)
+      return
+    withHub(hub => hub.onUiConnect(port))
   })
 
-  browser.tabs.onUpdated.addListener((tabId, change, tab) => withHub((hub) => hub.onTabUpdated(tabId, change, tab)))
-  browser.tabs.onRemoved.addListener((tabId, info) => withHub((hub) => hub.onTabRemoved(tabId, info)))
-  browser.tabs.onReplaced.addListener((added, removed) => withHub((hub) => hub.onTabReplaced(added, removed)))
-  browser.tabs.onActivated.addListener(({ tabId, windowId }) => withHub((hub) => hub.onTabActivated(tabId, windowId)))
+  browser.tabs.onUpdated.addListener((tabId, change, tab) => withHub(hub => hub.onTabUpdated(tabId, change, tab)))
+  browser.tabs.onRemoved.addListener((tabId, info) => withHub(hub => hub.onTabRemoved(tabId, info)))
+  browser.tabs.onReplaced.addListener((added, removed) => withHub(hub => hub.onTabReplaced(added, removed)))
+  browser.tabs.onActivated.addListener(({ tabId, windowId }) => withHub(hub => hub.onTabActivated(tabId, windowId)))
 
   browser.runtime.onInstalled.addListener(() => {
-    void injectIntoOpenTabs().then(() => withHub((hub) => hub.tryBindAll()))
+    void injectIntoOpenTabs().then(() => withHub(hub => hub.tryBindAll()))
   })
 })
 
 /** Content scripts are not injected into tabs that were open before install/update. */
 async function injectIntoOpenTabs(): Promise<void> {
   const files = ['/content-scripts/content.js' as const]
-  const tabs = await browser.tabs.query({ url: ['http://*/*', 'https://*/*', 'file:///*'] })
+  const tabs = await browser.tabs.query({
+    url: ['http://*/*', 'https://*/*', 'file:///*'],
+  })
   await Promise.allSettled(
-    tabs.map((tab) =>
+    tabs.map(tab =>
       tab.id === undefined || tab.discarded
         ? undefined
-        : browser.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files }),
+        : browser.scripting.executeScript({
+            target: { tabId: tab.id, allFrames: true },
+            files,
+          }),
     ),
   )
 }

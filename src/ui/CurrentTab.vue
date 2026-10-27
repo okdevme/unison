@@ -1,25 +1,32 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { Film, PlayOff, Plus, ShieldOff } from '@lucide/vue'
-import { Button } from '@/components/ui/button'
 import type { ActiveTabView, CandidateView } from '@/core/protocol'
+import { Film, PlayOff, Plus, ShieldOff } from '@lucide/vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { Button } from '@/components/ui/button'
 import { formatTime } from '@/lib/time'
 
 /** Videos of the active tab that can be added, or a hint when there are none. */
-const props = defineProps<{ tab: ActiveTabView | null; hasAnchor: boolean; hint: string }>()
-const emit = defineEmits<{ add: [candidate: CandidateView]; highlight: [candidate: CandidateView | null] }>()
+const props = defineProps<{ tab: ActiveTabView | null, hasAnchor: boolean, hint: string }>()
+const emit = defineEmits<{ add: [candidate: CandidateView], highlight: [candidate: CandidateView | null] }>()
 
 const expanded = ref(false)
 const candidates = computed(() => {
   const tab = props.tab
-  return !tab || tab.restricted || tab.participantId ? [] : tab.candidates
+  return !tab || tab.restricted || tab.participantId
+    ? []
+    : tab.candidates
 })
-const visible = computed(() => (expanded.value ? candidates.value : candidates.value.slice(0, 1)))
+const visible = computed(() => (expanded.value
+  ? candidates.value
+  : candidates.value.slice(0, 1)))
 const actionLabel = computed(() => (props.hasAnchor ? 'Add to sync' : 'Use as main video'))
 const reason = computed(() => {
-  if (!props.tab || props.tab.participantId) return null
-  if (props.tab.restricted) return { icon: ShieldOff, text: 'Unison can’t access videos on this page.' }
-  if (!props.tab.candidates.length) return { icon: PlayOff, text: 'No videos found in this tab. If the page has a player, start playing it once.' }
+  if (!props.tab || props.tab.participantId)
+    return null
+  if (props.tab.restricted)
+    return { icon: ShieldOff, text: 'Unison can’t access videos on this page.' }
+  if (!props.tab.candidates.length)
+    return { icon: PlayOff, text: 'No videos found in this tab. If the page has a player, start playing it once.' }
   return null
 })
 
@@ -34,10 +41,12 @@ function hover(c: CandidateView | null) {
 
 // A row can disappear under the cursor (video added, list changed, tab switched) without a mouseleave.
 watch(listed, (keys) => {
-  if (hovered.value && !keys.includes(hovered.value)) hover(null)
+  if (hovered.value && !keys.includes(hovered.value))
+    hover(null)
 })
 onBeforeUnmount(() => {
-  if (hovered.value) hover(null)
+  if (hovered.value)
+    hover(null)
 })
 
 function add(c: CandidateView) {
@@ -46,8 +55,10 @@ function add(c: CandidateView) {
 }
 
 function duration(c: CandidateView) {
-  if (c.duration === -1) return 'Live'
-  if (c.duration > 0) return formatTime(c.duration)
+  if (c.duration === -1)
+    return 'Live'
+  if (c.duration > 0)
+    return formatTime(c.duration)
   return 'Loading…'
 }
 </script>
@@ -62,7 +73,7 @@ function duration(c: CandidateView) {
       @mouseleave="hover(null)"
     >
       <div class="bg-muted flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-md">
-        <img v-if="tab.favIconUrl" :src="tab.favIconUrl" alt="" class="size-4" />
+        <img v-if="tab.favIconUrl" :src="tab.favIconUrl" alt="" class="size-4">
         <Film v-else class="text-muted-foreground size-4" />
       </div>
       <div class="min-w-0 flex-1">

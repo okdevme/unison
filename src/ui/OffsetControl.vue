@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Crosshair, X } from '@lucide/vue'
+import { ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { formatTime, parseTime } from '@/lib/time'
 
-const props = defineProps<{ offset: number | null; canCapture: boolean }>()
-const emit = defineEmits<{ set: [offset: number]; clear: []; nudge: [delta: number]; capture: [] }>()
+const props = defineProps<{ offset: number | null, canCapture: boolean }>()
+const emit = defineEmits<{ set: [offset: number], clear: [], nudge: [delta: number], capture: [] }>()
 
 const before = [
   { step: 1, icon: ChevronsLeft, class: 'rounded-r-none' },
@@ -21,21 +21,25 @@ const editing = ref(false)
 const invalid = ref(false)
 
 function show(offset: number | null) {
-  text.value = offset === null ? '' : formatTime(offset, { millis: true })
+  text.value = offset === null
+    ? ''
+    : formatTime(offset, { millis: true })
   invalid.value = false
 }
 
 watch(
   () => props.offset,
   (offset) => {
-    if (!editing.value) show(offset)
+    if (!editing.value)
+      show(offset)
   },
   { immediate: true },
 )
 
 function commit() {
   editing.value = false
-  if (!text.value.trim()) return show(props.offset)
+  if (!text.value.trim())
+    return show(props.offset)
   const value = parseTime(text.value)
   if (value === null) {
     invalid.value = true
@@ -47,8 +51,14 @@ function commit() {
 
 function title(step: number) {
   const abs = Math.abs(step)
-  const amount = `${step < 0 ? '-' : '+'}${abs < 1 ? `${abs * 1000}ms` : `${abs}s`}`
-  return `${step > 0 ? 'Delay video' : 'Advance video'}: offset ${amount}`
+  const amount = `${step < 0
+    ? '-'
+    : '+'}${abs < 1
+    ? `${abs * 1000}ms`
+    : `${abs}s`}`
+  return `${step > 0
+    ? 'Delay video'
+    : 'Advance video'}: offset ${amount}`
 }
 </script>
 

@@ -1,6 +1,4 @@
-import { browser, type Browser } from 'wxt/browser'
-import { matchesDuration, score, sortCandidates } from '@/core/candidates'
-import { SyncEngine } from '@/core/engine'
+import type { Browser } from 'wxt/browser'
 import type {
   ActiveTabView,
   BackgroundMessage,
@@ -13,6 +11,9 @@ import type {
   ViewState,
 } from '@/core/protocol'
 import type { ApplyCommand, Candidate, ParticipantRecord, PlaybackReport, SessionRecord } from '@/core/types'
+import { browser } from 'wxt/browser'
+import { matchesDuration, score, sortCandidates } from '@/core/candidates'
+import { SyncEngine } from '@/core/engine'
 import { urlKey } from '@/core/url-key'
 import { OffsetMemory } from './offsets'
 import { saveSession } from './storage'
@@ -72,16 +73,20 @@ export class Hub {
 
   onContentMessage(message: ContentMessage, sender: Sender): void {
     const tabId = sender.tab?.id
-    if (tabId === undefined) return
+    if (tabId === undefined)
+      return
     const frameId = sender.frameId ?? 0
-    if (sender.tab) this.rememberTab(sender.tab)
+    if (sender.tab)
+      this.rememberTab(sender.tab)
 
     switch (message.type) {
       case 'candidates': {
         let byFrame = this.frames.get(tabId)
-        if (!byFrame) this.frames.set(tabId, (byFrame = new Map()))
+        if (!byFrame)
+          this.frames.set(tabId, (byFrame = new Map()))
         byFrame.set(frameId, message.candidates)
-        if (message.bound) this.reattach(message.bound.participantId, tabId, frameId, null)
+        if (message.bound)
+          this.reattach(message.bound.participantId, tabId, frameId, null)
         else this.dropStaleBinding(tabId, frameId)
         this.tryBindAll()
         this.schedulePush()
@@ -100,12 +105,14 @@ export class Hub {
         }
         break
       case 'unbound':
-        if (this.isBoundTo(message.participantId, tabId, frameId)) this.disconnect(message.participantId)
+        if (this.isBoundTo(message.participantId, tabId, frameId))
+          this.disconnect(message.participantId)
         break
       case 'bye':
         this.frames.get(tabId)?.delete(frameId)
         for (const p of this.engine.participants) {
-          if (this.isBoundTo(p.id, tabId, frameId)) this.disconnect(p.id)
+          if (this.isBoundTo(p.id, tabId, frameId))
+            this.disconnect(p.id)
         }
         this.schedulePush()
         break
@@ -127,7 +134,8 @@ export class Hub {
       this.sendToFrame(tabId, frameId, { type: 'unbind', participantId: id })
       return false
     }
-    if (this.engine.isConnected(id)) return this.isBoundTo(id, tabId, frameId)
+    if (this.engine.isConnected(id))
+      return this.isBoundTo(id, tabId, frameId)
     const tab = this.tabs.get(tabId)
     if (!tab || urlKey(tab.url) !== p.urlKey || this.tabHostsOther(tabId, id)) {
       this.sendToFrame(tabId, frameId, { type: 'unbind', participantId: id })
@@ -143,7 +151,8 @@ export class Hub {
   /** A frame reported no binding although a participant is believed connected to it (frame was reloaded). */
   private dropStaleBinding(tabId: number, frameId: number): void {
     for (const p of this.engine.participants) {
-      if (this.isBoundTo(p.id, tabId, frameId) && this.engine.isConnected(p.id)) this.disconnect(p.id)
+      if (this.isBoundTo(p.id, tabId, frameId) && this.engine.isConnected(p.id))
+        this.disconnect(p.id)
     }
   }
 
@@ -154,7 +163,7 @@ export class Hub {
   }
 
   private tabHostsOther(tabId: number, id: string): boolean {
-    return this.engine.participants.some((p) => p.id !== id && p.tabId === tabId && this.engine.isConnected(p.id))
+    return this.engine.participants.some(p => p.id !== id && p.tabId === tabId && this.engine.isConnected(p.id))
   }
 
   private sendToFrame(tabId: number, frameId: number, message: BackgroundMessage): Promise<unknown> {
@@ -162,23 +171,27 @@ export class Hub {
   }
 
   private sendApply(p: ParticipantRecord, command: ApplyCommand): void {
-    if (p.tabId === null) return
+    if (p.tabId === null)
+      return
     browser.tabs
       .sendMessage(p.tabId, { type: 'apply', participantId: p.id, command } satisfies BackgroundMessage, { frameId: p.frameId })
       .then((response) => {
-        if (!(response as { ok?: boolean } | undefined)?.ok) this.disconnect(p.id)
+        if (!(response as { ok?: boolean } | undefined)?.ok)
+          this.disconnect(p.id)
       })
       .catch(() => this.disconnect(p.id))
   }
 
   private poll(p: ParticipantRecord): void {
-    if (p.tabId === null || this.polling.has(p.id)) return
+    if (p.tabId === null || this.polling.has(p.id))
+      return
     this.polling.add(p.id)
     browser.tabs
       .sendMessage(p.tabId, { type: 'poll', participantId: p.id } satisfies BackgroundMessage, { frameId: p.frameId })
       .then((response) => {
         const r = response as PollResponse | undefined
-        if (r?.ok) this.engine.onReport(p.id, r.report)
+        if (r?.ok)
+          this.engine.onReport(p.id, r.report)
         else this.disconnect(p.id)
       })
       .catch(() => this.disconnect(p.id))
@@ -192,7 +205,8 @@ export class Hub {
     const now = Date.now()
     this.lastBindAttempt = now
     for (const p of this.engine.participants) {
-      if (this.engine.isConnected(p.id) || this.binding.has(p.id)) continue
+      if (this.engine.isConnected(p.id) || this.binding.has(p.id))
+        continue
       // Unknown frames (e.g. after a service worker restart): ask the tab to report its videos again.
       if (p.tabId !== null && !this.frames.has(p.tabId) && now - (this.rescanned.get(p.tabId) ?? 0) > RESCAN_MS) {
         this.rescanned.set(p.tabId, now)
@@ -203,11 +217,15 @@ export class Hub {
   }
 
   private bindableTabs(p: ParticipantRecord): number[] {
-    const home = p.tabId !== null ? this.tabs.get(p.tabId) : undefined
-    if (p.tabId !== null && home && urlKey(home.url) === p.urlKey) return [p.tabId]
+    const home = p.tabId !== null
+      ? this.tabs.get(p.tabId)
+      : undefined
+    if (p.tabId !== null && home && urlKey(home.url) === p.urlKey)
+      return [p.tabId]
     const result: number[] = []
     for (const [tabId, info] of this.tabs) {
-      if (urlKey(info.url) === p.urlKey && !this.tabHostsOther(tabId, p.id)) result.push(tabId)
+      if (urlKey(info.url) === p.urlKey && !this.tabHostsOther(tabId, p.id))
+        result.push(tabId)
     }
     return result
   }
@@ -216,7 +234,7 @@ export class Hub {
     this.binding.add(p.id)
     try {
       for (const tabId of this.bindableTabs(p)) {
-        const options: { frameId: number; candidate: Candidate }[] = []
+        const options: { frameId: number, candidate: Candidate }[] = []
         for (const [frameId, candidates] of this.frames.get(tabId) ?? []) {
           for (const candidate of candidates) {
             if (candidate.readyState >= 1 && matchesDuration(candidate.duration, p.duration)) {
@@ -231,8 +249,10 @@ export class Hub {
             participantId: p.id,
             candidateId: candidate.id,
           })) as BindResponse | undefined
-          if (!this.engine.get(p.id) || this.engine.isConnected(p.id)) return
-          if (!response?.ok) continue
+          if (!this.engine.get(p.id) || this.engine.isConnected(p.id))
+            return
+          if (!response?.ok)
+            continue
           const tab = this.tabs.get(tabId)
           this.engine.update(p.id, {
             tabId,
@@ -248,7 +268,8 @@ export class Hub {
           return
         }
       }
-    } finally {
+    }
+    finally {
       this.binding.delete(p.id)
     }
   }
@@ -256,7 +277,8 @@ export class Hub {
   // ------------------------------------------------------------------- tabs
 
   rememberTab(tab: Browser.tabs.Tab): void {
-    if (tab.id === undefined) return
+    if (tab.id === undefined)
+      return
     const prev = this.tabs.get(tab.id)
     const info: TabInfo = {
       url: tab.url ?? prev?.url ?? '',
@@ -264,7 +286,8 @@ export class Hub {
       favIconUrl: tab.favIconUrl ?? prev?.favIconUrl,
     }
     this.tabs.set(tab.id, info)
-    if (tab.active && tab.windowId !== undefined) this.activeTabs.set(tab.windowId, tab.id)
+    if (tab.active && tab.windowId !== undefined)
+      this.activeTabs.set(tab.windowId, tab.id)
   }
 
   onTabUpdated(tabId: number, change: Browser.tabs.OnUpdatedInfo, tab: Browser.tabs.Tab): void {
@@ -272,7 +295,8 @@ export class Hub {
     if (change.url) {
       const key = urlKey(change.url)
       for (const p of this.engine.participants) {
-        if (p.tabId !== tabId || p.urlKey === key) continue
+        if (p.tabId !== tabId || p.urlKey === key)
+          continue
         if (this.engine.isConnected(p.id)) {
           this.sendToFrame(tabId, p.frameId, { type: 'unbind', participantId: p.id })
           this.engine.disconnect(p.id)
@@ -291,16 +315,19 @@ export class Hub {
   }
 
   onTabRemoved(tabId: number, info: { isWindowClosing: boolean }): void {
-    if (this.highlighted?.tabId === tabId) this.highlighted = null
+    if (this.highlighted?.tabId === tabId)
+      this.highlighted = null
     this.tabs.delete(tabId)
     this.frames.delete(tabId)
     for (const p of [...this.engine.participants]) {
-      if (p.tabId !== tabId) continue
+      if (p.tabId !== tabId)
+        continue
       if (info.isWindowClosing) {
         // Possibly the browser shutting down: keep the participant, it is restored with the session.
         this.engine.disconnect(p.id)
         this.engine.update(p.id, { tabId: null })
-      } else {
+      }
+      else {
         this.removeParticipant(p.id)
       }
     }
@@ -309,7 +336,8 @@ export class Hub {
 
   onTabReplaced(added: number, removed: number): void {
     const info = this.tabs.get(removed)
-    if (info) this.tabs.set(added, info)
+    if (info)
+      this.tabs.set(added, info)
     this.tabs.delete(removed)
     this.frames.delete(removed)
     for (const p of this.engine.participants) {
@@ -324,8 +352,10 @@ export class Hub {
 
   onTabActivated(tabId: number, windowId: number): void {
     this.activeTabs.set(windowId, tabId)
-    if (this.highlighted && this.highlighted.tabId !== tabId) this.clearHighlights()
-    if (this.clients.size) void this.rescan(tabId)
+    if (this.highlighted && this.highlighted.tabId !== tabId)
+      this.clearHighlights()
+    if (this.clients.size)
+      void this.rescan(tabId)
     this.schedulePush()
   }
 
@@ -334,7 +364,8 @@ export class Hub {
       const tab = await browser.tabs.get(tabId)
       this.rememberTab(tab)
       await browser.tabs.sendMessage(tabId, { type: 'rescan' } satisfies BackgroundMessage)
-    } catch {
+    }
+    catch {
       // Tab without content script (restricted page, still loading).
     }
     this.schedulePush()
@@ -349,13 +380,14 @@ export class Hub {
       this.clients.delete(client)
       this.clearHighlights()
     })
-    port.onMessage.addListener((message) => void this.onUiMessage(client, message as UiMessage))
+    port.onMessage.addListener(message => void this.onUiMessage(client, message as UiMessage))
   }
 
-  private highlighted: { tabId: number; frameId: number } | null = null
+  private highlighted: { tabId: number, frameId: number } | null = null
 
   private clearHighlights(): void {
-    if (!this.highlighted) return
+    if (!this.highlighted)
+      return
     this.sendToFrame(this.highlighted.tabId, this.highlighted.frameId, { type: 'highlight', candidateId: null })
     this.highlighted = null
   }
@@ -390,7 +422,8 @@ export class Hub {
         const p = this.engine.get(message.participantId)
         const anchor = this.engine.anchor
         this.engine.clearOffset(message.participantId)
-        if (p && anchor) this.offsets.forget(anchor.urlKey, p.urlKey)
+        if (p && anchor)
+          this.offsets.forget(anchor.urlKey, p.urlKey)
         break
       }
       case 'nudge':
@@ -410,13 +443,15 @@ export class Hub {
         const p = this.engine.get(message.participantId)
         if (p?.tabId != null) {
           const tab = await browser.tabs.update(p.tabId, { active: true }).catch(() => undefined)
-          if (tab?.windowId !== undefined) await browser.windows.update(tab.windowId, { focused: true }).catch(() => {})
+          if (tab?.windowId !== undefined)
+            await browser.windows.update(tab.windowId, { focused: true }).catch(() => {})
         }
         break
       }
       case 'reopen': {
         const p = this.engine.get(message.participantId)
-        if (!p) break
+        if (!p)
+          break
         const tab = await browser.tabs.create({ url: p.url })
         if (tab.id !== undefined) {
           this.engine.update(p.id, { tabId: tab.id })
@@ -436,16 +471,19 @@ export class Hub {
   }
 
   private async add(tabId: number, frameId: number, candidateId: string): Promise<void> {
-    const candidate = this.frames.get(tabId)?.get(frameId)?.find((c) => c.id === candidateId)
-    if (!candidate) return
-    if (this.engine.participants.some((p) => p.tabId === tabId)) return
+    const candidate = this.frames.get(tabId)?.get(frameId)?.find(c => c.id === candidateId)
+    if (!candidate)
+      return
+    if (this.engine.participants.some(p => p.tabId === tabId))
+      return
     const tab = await browser.tabs.get(tabId)
     this.rememberTab(tab)
     const id = crypto.randomUUID()
     const response = (await this.sendToFrame(tabId, frameId, { type: 'bind', participantId: id, candidateId })) as
       | BindResponse
       | undefined
-    if (!response?.ok) return
+    if (!response?.ok)
+      return
     const record = {
       id,
       tabId,
@@ -460,7 +498,8 @@ export class Hub {
     if (!this.engine.anchor) {
       this.engine.setAnchor(record, { time: response.report.time, paused: response.report.paused })
       this.engine.connect(id, response.report, { align: false })
-    } else {
+    }
+    else {
       const follower = this.engine.addFollower(record, this.offsets.get(this.engine.anchor.urlKey, record.urlKey))
       this.engine.connect(id, response.report, { align: follower.offset !== null })
     }
@@ -481,7 +520,8 @@ export class Hub {
   }
 
   private unbind(p: ParticipantRecord): void {
-    if (p.tabId !== null) this.sendToFrame(p.tabId, p.frameId, { type: 'unbind', participantId: p.id })
+    if (p.tabId !== null)
+      this.sendToFrame(p.tabId, p.frameId, { type: 'unbind', participantId: p.id })
   }
 
   private view(windowId: number | null): ViewState {
@@ -497,18 +537,29 @@ export class Hub {
       status,
       offset: record.offset,
       time,
-      duration: duration ?? (record.duration > 0 ? record.duration : null),
+      duration: duration ?? (record.duration > 0
+        ? record.duration
+        : null),
     }))
 
     let activeTab: ActiveTabView | null = null
-    const tabId = windowId !== null ? this.activeTabs.get(windowId) : undefined
+    const tabId = windowId !== null
+      ? this.activeTabs.get(windowId)
+      : undefined
     if (tabId !== undefined) {
       const tab = this.tabs.get(tabId)
       const url = tab?.url ?? ''
-      const host = engine.participants.find((p) => p.tabId === tabId)
+      const host = engine.participants.find(p => p.tabId === tabId)
       const candidates: CandidateView[] = []
       for (const [frameId, list] of this.frames.get(tabId) ?? []) {
-        for (const c of list) candidates.push({ ...c, tabId, frameId, candidateId: c.id })
+        for (const c of list) {
+          candidates.push({
+            ...c,
+            tabId,
+            frameId,
+            candidateId: c.id,
+          })
+        }
       }
       activeTab = {
         tabId,
@@ -516,23 +567,33 @@ export class Hub {
         favIconUrl: tab?.favIconUrl,
         participantId: host?.id ?? null,
         candidates: sortCandidates(candidates),
-        restricted: !!url && !/^(https?|file):/.test(url),
+        restricted: !!url && !/^(?:https?|file):/.test(url),
       }
     }
-    return { phase: engine.phase, timeline: engine.timelineAt(now), participants, activeTab }
+    return {
+      phase: engine.phase,
+      timeline: engine.timelineAt(now),
+      participants,
+      activeTab,
+    }
   }
 
   private push(client: UiClient): void {
-    const message: BackgroundUiMessage = { type: 'state', state: this.view(client.windowId) }
+    const message: BackgroundUiMessage = {
+      type: 'state',
+      state: this.view(client.windowId),
+    }
     try {
       client.port.postMessage(message)
-    } catch {
+    }
+    catch {
       this.clients.delete(client)
     }
   }
 
   schedulePush(): void {
-    if (!this.clients.size || this.pushTimer) return
+    if (!this.clients.size || this.pushTimer)
+      return
     this.pushTimer = setTimeout(() => {
       this.pushTimer = null
       for (const client of this.clients) this.push(client)
@@ -542,7 +603,8 @@ export class Hub {
   // ------------------------------------------------------------ persistence
 
   private schedulePersist(): void {
-    if (this.persistTimer) return
+    if (this.persistTimer)
+      return
     this.persistTimer = setTimeout(() => {
       this.persistTimer = null
       this.persistNow()
@@ -559,7 +621,9 @@ export class Hub {
 
   private updateTimer(): void {
     const needed = this.engine.participants.length > 0
-    if (needed && !this.timer) this.timer = setInterval(() => this.tick(), TICK_MS)
+    if (needed && !this.timer) {
+      this.timer = setInterval(() => this.tick(), TICK_MS)
+    }
     else if (!needed && this.timer) {
       clearInterval(this.timer)
       this.timer = null
@@ -569,15 +633,23 @@ export class Hub {
   private tick(): void {
     const now = Date.now()
     this.engine.tick()
-    const pollAfter = this.engine.phase === 'paused' ? POLL_AFTER_PAUSED_MS : POLL_AFTER_MS
+    const pollAfter = this.engine.phase === 'paused'
+      ? POLL_AFTER_PAUSED_MS
+      : POLL_AFTER_MS
     for (const p of this.engine.participants) {
-      if (!this.engine.isConnected(p.id)) continue
+      if (!this.engine.isConnected(p.id))
+        continue
       const last = this.engine.lastReport(p.id)
-      if (!last || now - last.at > pollAfter) this.poll(p)
+      if (!last || now - last.at > pollAfter)
+        this.poll(p)
     }
-    if (now - this.lastBindAttempt > BIND_RETRY_MS) this.tryBindAll()
-    if (this.engine.phase === 'playing' && now - this.lastPersist > PERSIST_PLAYING_MS) this.persistNow()
-    if (this.clients.size) for (const client of this.clients) this.push(client)
+    if (now - this.lastBindAttempt > BIND_RETRY_MS)
+      this.tryBindAll()
+    if (this.engine.phase === 'playing' && now - this.lastPersist > PERSIST_PLAYING_MS)
+      this.persistNow()
+    if (this.clients.size) {
+      for (const client of this.clients) this.push(client)
+    }
     this.updateTimer()
   }
 }

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, watchEffect } from 'vue'
+import type { CandidateView } from '@/core/protocol'
+import { Loader2, PanelRight, Pause, Play, Trash2 } from '@lucide/vue'
 import { usePreferredDark } from '@vueuse/core'
-import { Loader2, Pause, PanelRight, Play, Trash2 } from '@lucide/vue'
+import { computed, watchEffect } from 'vue'
 import { browser } from 'wxt/browser'
 import {
   AlertDialog,
@@ -15,7 +16,6 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import type { CandidateView } from '@/core/protocol'
 import { formatTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import CurrentTab from './CurrentTab.vue'
@@ -28,30 +28,51 @@ const dark = usePreferredDark()
 watchEffect(() => document.documentElement.classList.toggle('dark', dark.value))
 const { state, send, windowId } = useUnison()
 
-const anchor = computed(() => state.value?.participants.find((p) => p.role === 'anchor') ?? null)
-const followers = computed(() => state.value?.participants.filter((p) => p.role === 'follower') ?? [])
+const anchor = computed(() => state.value?.participants.find(p => p.role === 'anchor') ?? null)
+const followers = computed(() => state.value?.participants.filter(p => p.role === 'follower') ?? [])
 const phase = computed(() => state.value?.phase ?? 'paused')
 /** Hide the add slot once videos are synced and this tab has nothing left to add. */
 const showAddSlot = computed(() => !followers.value.length || !state.value?.activeTab?.participantId)
 
 function add(c: CandidateView) {
-  send({ type: 'add', tabId: c.tabId, frameId: c.frameId, candidateId: c.candidateId })
+  send({
+    type: 'add',
+    tabId: c.tabId,
+    frameId: c.frameId,
+    candidateId: c.candidateId,
+  })
 }
 
 function highlight(c: CandidateView | null) {
-  if (c) send({ type: 'highlight', tabId: c.tabId, frameId: c.frameId, candidateId: c.candidateId })
+  if (c) {
+    send({
+      type: 'highlight',
+      tabId: c.tabId,
+      frameId: c.frameId,
+      candidateId: c.candidateId,
+    })
+  }
   // The background clears whichever frame it highlighted; tab/frame are ignored.
-  else send({ type: 'highlight', tabId: -1, frameId: 0, candidateId: null })
+  else {
+    send({
+      type: 'highlight',
+      tabId: -1,
+      frameId: 0,
+      candidateId: null,
+    })
+  }
 }
 
 /** Must run synchronously inside the click handler: both APIs require a user gesture. */
 function openSidePanel() {
   const api = browser as unknown as {
-    sidePanel?: { open(options: { windowId: number }): Promise<void> }
-    sidebarAction?: { open(): Promise<void> }
+    sidePanel?: { open: (options: { windowId: number }) => Promise<void> }
+    sidebarAction?: { open: () => Promise<void> }
   }
-  const opened =
-    api.sidePanel && windowId.value !== null ? api.sidePanel.open({ windowId: windowId.value }) : api.sidebarAction?.open()
+  const opened
+    = api.sidePanel && windowId.value !== null
+      ? api.sidePanel.open({ windowId: windowId.value })
+      : api.sidebarAction?.open()
   void opened?.then(() => window.close())
 }
 </script>
@@ -64,7 +85,7 @@ function openSidePanel() {
   >
     <header class="flex items-center gap-2 border-b px-4 py-3">
       <div class="flex items-center gap-2">
-        <img src="/icon/32.png" alt="" class="size-5" />
+        <img src="/icon/32.png" alt="" class="size-5">
         <span class="font-semibold tracking-tight">Unison</span>
       </div>
       <div v-if="anchor" class="text-muted-foreground ml-1 flex items-center gap-1.5 font-mono text-xs tabular-nums">
@@ -95,7 +116,9 @@ function openSidePanel() {
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction @click="send({ type: 'reset' })">Remove all</AlertDialogAction>
+              <AlertDialogAction @click="send({ type: 'reset' })">
+                Remove all
+              </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
@@ -107,7 +130,9 @@ function openSidePanel() {
 
     <main v-if="state" class="flex-1 space-y-5 overflow-y-auto p-4">
       <section class="space-y-2">
-        <h2 class="text-muted-foreground text-xs font-medium tracking-wide uppercase">Main video</h2>
+        <h2 class="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+          Main video
+        </h2>
         <ParticipantCard
           v-if="anchor"
           :participant="anchor"
@@ -129,7 +154,9 @@ function openSidePanel() {
       </section>
 
       <section v-if="anchor" class="space-y-2">
-        <h2 class="text-muted-foreground text-xs font-medium tracking-wide uppercase">Synced videos</h2>
+        <h2 class="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+          Synced videos
+        </h2>
         <ParticipantCard
           v-for="f in followers"
           :key="f.id"

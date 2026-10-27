@@ -1,9 +1,9 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { SYNC, SyncEngine, emptySession } from '@/core/engine'
 import type { ApplyCommand, ParticipantRecord, PlaybackReport } from '@/core/types'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { emptySession, SYNC, SyncEngine } from '@/core/engine'
 
 let now = 1_000_000
-const sent: { id: string; command: ApplyCommand }[] = []
+const sent: { id: string, command: ApplyCommand }[] = []
 
 function makeEngine() {
   sent.length = 0
@@ -15,7 +15,16 @@ function makeEngine() {
 }
 
 function record(id: string, duration = 600): Omit<ParticipantRecord, 'role' | 'offset'> {
-  return { id, tabId: 1, frameId: 0, candidateId: 'c', urlKey: id, url: `https://x/${id}`, title: id, duration }
+  return {
+    id,
+    tabId: 1,
+    frameId: 0,
+    candidateId: 'c',
+    urlKey: id,
+    url: `https://x/${id}`,
+    title: id,
+    duration,
+  }
 }
 
 function report(over: Partial<PlaybackReport> = {}): PlaybackReport {
@@ -37,7 +46,7 @@ function report(over: Partial<PlaybackReport> = {}): PlaybackReport {
 }
 
 function last(id: string) {
-  return [...sent].reverse().find((s) => s.id === id)?.command
+  return [...sent].reverse().find(s => s.id === id)?.command
 }
 
 /** Anchor paused at 100 s, follower with offset 30 paused at 70 s. */
@@ -69,21 +78,26 @@ describe('structure', () => {
     e.addFollower(record('f'))
     e.connect('f', report())
     expect(e.status(e.get('f')!)).toBe('awaiting-offset')
-    e.onEvent('a', { kind: 'pause', at: now, time: 5, rate: 1 })
-    expect(sent.filter((s) => s.id === 'f')).toHaveLength(0)
+    e.onEvent('a', {
+      kind: 'pause',
+      at: now,
+      time: 5,
+      rate: 1,
+    })
+    expect(sent.filter(s => s.id === 'f')).toHaveLength(0)
   })
 
   it('removing the anchor resets the session', () => {
     const e = syncedPair()
     const removed = e.remove('a')
-    expect(removed.map((p) => p.id).sort()).toEqual(['a', 'f'])
+    expect(removed.map(p => p.id).sort()).toEqual(['a', 'f'])
     expect(e.participants).toHaveLength(0)
   })
 
   it('removing a follower keeps the anchor', () => {
     const e = syncedPair()
     e.remove('f')
-    expect(e.participants.map((p) => p.id)).toEqual(['a'])
+    expect(e.participants.map(p => p.id)).toEqual(['a'])
   })
 })
 
@@ -132,8 +146,13 @@ describe('offsets', () => {
     e.clearOffset('f')
     expect(e.get('f')!.offset).toBeNull()
     expect(e.status(e.get('f')!)).toBe('awaiting-offset')
-    e.onEvent('a', { kind: 'play', at: now, time: 100, rate: 1 })
-    expect(sent.filter((s) => s.id === 'f')).toHaveLength(0)
+    e.onEvent('a', {
+      kind: 'play',
+      at: now,
+      time: 100,
+      rate: 1,
+    })
+    expect(sent.filter(s => s.id === 'f')).toHaveLength(0)
   })
 
   it('auto-captures when an awaiting follower is started while the timeline plays', () => {
@@ -144,7 +163,12 @@ describe('offsets', () => {
     e.connect('f', report({ time: 0 }), { align: false })
     now += 2000
     e.onReport('a', report({ time: 52, paused: false }))
-    e.onEvent('f', { kind: 'started', at: now, time: 0, rate: 1 })
+    e.onEvent('f', {
+      kind: 'started',
+      at: now,
+      time: 0,
+      rate: 1,
+    })
     expect(e.get('f')!.offset).toBeCloseTo(52)
   })
 
@@ -155,8 +179,18 @@ describe('offsets', () => {
     e.addFollower(record('f'))
     e.connect('f', report({ time: 3, paused: false }), { align: false })
     now += 1000
-    e.onEvent('a', { kind: 'play', at: now, time: 10, rate: 1 })
-    e.onEvent('a', { kind: 'started', at: now + 100, time: 10, rate: 1 })
+    e.onEvent('a', {
+      kind: 'play',
+      at: now,
+      time: 10,
+      rate: 1,
+    })
+    e.onEvent('a', {
+      kind: 'started',
+      at: now + 100,
+      time: 10,
+      rate: 1,
+    })
     // follower at 3 s + 1.1 s of playback
     expect(e.get('f')!.offset).toBeCloseTo(10 - 4.1)
   })
@@ -167,7 +201,12 @@ describe('offsets', () => {
     e.connect('a', report({ time: 10 }), { align: false })
     e.addFollower(record('f'))
     e.connect('f', report({ time: 0 }), { align: false })
-    e.onEvent('f', { kind: 'started', at: now, time: 0, rate: 1 })
+    e.onEvent('f', {
+      kind: 'started',
+      at: now,
+      time: 0,
+      rate: 1,
+    })
     expect(e.get('f')!.offset).toBeNull()
   })
 })
@@ -175,7 +214,12 @@ describe('offsets', () => {
 describe('propagation', () => {
   it('play on the anchor starts followers at their offset position', () => {
     const e = syncedPair()
-    e.onEvent('a', { kind: 'play', at: now, time: 100, rate: 1 })
+    e.onEvent('a', {
+      kind: 'play',
+      at: now,
+      time: 100,
+      rate: 1,
+    })
     expect(e.phase).toBe('playing')
     expect(last('f')).toMatchObject({ time: 70, paused: false })
     expect(last('a')).toBeUndefined()
@@ -183,22 +227,42 @@ describe('propagation', () => {
 
   it('pause on a follower pauses the anchor', () => {
     const e = syncedPair()
-    e.onEvent('a', { kind: 'play', at: now, time: 100, rate: 1 })
+    e.onEvent('a', {
+      kind: 'play',
+      at: now,
+      time: 100,
+      rate: 1,
+    })
     now += 5000
-    e.onEvent('f', { kind: 'pause', at: now, time: 75, rate: 1 })
+    e.onEvent('f', {
+      kind: 'pause',
+      at: now,
+      time: 75,
+      rate: 1,
+    })
     expect(e.phase).toBe('paused')
     expect(last('a')).toMatchObject({ time: 105, paused: true })
   })
 
   it('seek on a follower seeks the anchor', () => {
     const e = syncedPair()
-    e.onEvent('f', { kind: 'seek', at: now, time: 200, rate: 1 })
+    e.onEvent('f', {
+      kind: 'seek',
+      at: now,
+      time: 200,
+      rate: 1,
+    })
     expect(last('a')).toMatchObject({ time: 230, paused: true })
   })
 
   it('rate change propagates', () => {
     const e = syncedPair()
-    e.onEvent('a', { kind: 'rate', at: now, time: 100, rate: 1.5 })
+    e.onEvent('a', {
+      kind: 'rate',
+      at: now,
+      time: 100,
+      rate: 1.5,
+    })
     expect(e.clock.rate).toBe(1.5)
     expect(last('f')).toMatchObject({ rate: 1.5 })
   })
@@ -217,7 +281,12 @@ describe('propagation', () => {
 describe('drift correction', () => {
   function playing() {
     const e = syncedPair()
-    e.onEvent('a', { kind: 'play', at: now, time: 100, rate: 1 })
+    e.onEvent('a', {
+      kind: 'play',
+      at: now,
+      time: 100,
+      rate: 1,
+    })
     now += SYNC.settleMs + 100
     e.onReport('a', report({ time: 100 + (SYNC.settleMs + 100) / 1000, paused: false }))
     sent.length = 0
@@ -273,7 +342,12 @@ describe('drift correction', () => {
 describe('buffering barrier', () => {
   function playing() {
     const e = syncedPair()
-    e.onEvent('a', { kind: 'play', at: now, time: 100, rate: 1 })
+    e.onEvent('a', {
+      kind: 'play',
+      at: now,
+      time: 100,
+      rate: 1,
+    })
     now += 2000
     e.onReport('a', report({ time: 102, paused: false }))
     e.onReport('f', report({ time: 72, paused: false }))
@@ -283,10 +357,20 @@ describe('buffering barrier', () => {
 
   it('pauses everyone when a video keeps waiting and resumes when all are ready', () => {
     const e = playing()
-    e.onReport('f', report({ time: 72, paused: false, waiting: true, readyState: 2 }))
+    e.onReport('f', report({
+      time: 72,
+      paused: false,
+      waiting: true,
+      readyState: 2,
+    }))
     expect(e.phase).toBe('playing')
     now += SYNC.stallGraceMs
-    e.onReport('f', report({ time: 72, paused: false, waiting: true, readyState: 2 }))
+    e.onReport('f', report({
+      time: 72,
+      paused: false,
+      waiting: true,
+      readyState: 2,
+    }))
     expect(e.phase).toBe('buffering')
     // frozen at the stalled follower's position
     expect(e.clock.time).toBeCloseTo(102)
@@ -319,7 +403,12 @@ describe('buffering barrier', () => {
 
   it('an interruption (ad) pauses others without commanding the interrupted video', () => {
     const e = playing()
-    e.onReport('a', report({ time: 5, paused: false, duration: 30, interrupted: true }))
+    e.onReport('a', report({
+      time: 5,
+      paused: false,
+      duration: 30,
+      interrupted: true,
+    }))
     expect(e.phase).toBe('buffering')
     expect(last('a')).toBeUndefined()
     expect(last('f')).toMatchObject({ paused: true })
@@ -359,7 +448,12 @@ describe('ranges', () => {
     expect(last('f')).toMatchObject({ time: 0, paused: true })
     expect(e.status(e.get('f')!)).toBe('out-of-range')
 
-    e.onEvent('a', { kind: 'play', at: now, time: 10, rate: 1 })
+    e.onEvent('a', {
+      kind: 'play',
+      at: now,
+      time: 10,
+      rate: 1,
+    })
     expect(last('f')).toMatchObject({ time: 0, paused: true })
     now += 2100
     e.onReport('f', report({ time: 0, paused: true }))
@@ -377,12 +471,22 @@ describe('ranges', () => {
     e.setOffset('f', -5)
     // follower must be at 5 s when the anchor is at 0
     expect(last('f')).toMatchObject({ time: 5 })
-    e.onEvent('f', { kind: 'seek', at: now, time: 2, rate: 1 })
+    e.onEvent('f', {
+      kind: 'seek',
+      at: now,
+      time: 2,
+      rate: 1,
+    })
     expect(e.clock.time).toBeCloseTo(-3)
     expect(last('a')).toMatchObject({ time: 0, paused: true })
     expect(e.status(e.get('a')!)).toBe('out-of-range')
 
-    e.onEvent('f', { kind: 'play', at: now, time: 2, rate: 1 })
+    e.onEvent('f', {
+      kind: 'play',
+      at: now,
+      time: 2,
+      rate: 1,
+    })
     expect(last('a')).toMatchObject({ paused: true })
     now += 3100
     e.onReport('a', report({ time: 0, paused: true }))
@@ -392,7 +496,12 @@ describe('ranges', () => {
 
   it('holds a follower at its end', () => {
     const e = syncedPair()
-    e.onEvent('a', { kind: 'seek', at: now, time: 700, rate: 1 })
+    e.onEvent('a', {
+      kind: 'seek',
+      at: now,
+      time: 700,
+      rate: 1,
+    })
     expect(last('f')).toMatchObject({ paused: true })
     expect(last('f')!.time).toBeCloseTo(600 - SYNC.endMargin)
   })
@@ -401,7 +510,12 @@ describe('ranges', () => {
 describe('connection', () => {
   it('aligns a reconnected participant', () => {
     const e = syncedPair()
-    e.onEvent('a', { kind: 'play', at: now, time: 100, rate: 1 })
+    e.onEvent('a', {
+      kind: 'play',
+      at: now,
+      time: 100,
+      rate: 1,
+    })
     e.disconnect('f')
     expect(e.status(e.get('f')!)).toBe('disconnected')
     now += 10_000
@@ -422,12 +536,27 @@ describe('connection', () => {
 describe('long interruptions', () => {
   it('stop holding back the others after a while', () => {
     const e = syncedPair()
-    e.onEvent('a', { kind: 'play', at: now, time: 100, rate: 1 })
-    e.onReport('f', report({ time: 70, paused: false, duration: 20, interrupted: true }))
+    e.onEvent('a', {
+      kind: 'play',
+      at: now,
+      time: 100,
+      rate: 1,
+    })
+    e.onReport('f', report({
+      time: 70,
+      paused: false,
+      duration: 20,
+      interrupted: true,
+    }))
     expect(e.phase).toBe('buffering')
     e.onReport('a', report({ time: 100, paused: true }))
     now += SYNC.maxInterruptionMs + 1
-    e.onReport('f', report({ time: 10, paused: false, duration: 20, interrupted: true }))
+    e.onReport('f', report({
+      time: 10,
+      paused: false,
+      duration: 20,
+      interrupted: true,
+    }))
     e.tick()
     expect(e.phase).toBe('playing')
   })
@@ -436,10 +565,20 @@ describe('long interruptions', () => {
 describe('joining', () => {
   it('play on a lagging video while the timeline runs only aligns that video', () => {
     const e = syncedPair()
-    e.onEvent('a', { kind: 'play', at: now, time: 100, rate: 1 })
+    e.onEvent('a', {
+      kind: 'play',
+      at: now,
+      time: 100,
+      rate: 1,
+    })
     now += 5000
     sent.length = 0
-    e.onEvent('f', { kind: 'play', at: now, time: 70, rate: 1 })
+    e.onEvent('f', {
+      kind: 'play',
+      at: now,
+      time: 70,
+      rate: 1,
+    })
     expect(e.timelineAt(now)).toBeCloseTo(105)
     expect(last('a')).toBeUndefined()
     expect(last('f')).toMatchObject({ time: 75, paused: false })
