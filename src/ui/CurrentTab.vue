@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { ActiveTabView, CandidateView } from '@/core/protocol'
-import { Film, PlayOff, Plus, ShieldOff } from '@lucide/vue'
+import { PlayOff, Plus, ShieldOff } from '@lucide/vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { formatTime } from '@/lib/time'
 import Tip from './Tip.vue'
+import VideoCard from './VideoCard.vue'
 
 /** Videos of the active tab that can be added, or a hint when there are none. */
 const props = defineProps<{ tab: ActiveTabView | null, hasAnchor: boolean, hint: string }>()
@@ -72,33 +73,29 @@ function label(index: number) {
 
 <template>
   <template v-if="tab && candidates.length">
-    <div
+    <VideoCard
       v-for="(c, index) in visible"
       :key="key(c)"
-      class="hover:border-primary/50 flex items-center gap-3 rounded-lg border border-dashed p-2.5 transition-colors"
+      :name="label(index)"
+      :fav-icon-url="tab.favIconUrl"
+      candidate
+      actions-align="center"
       @mouseenter="hover(c)"
       @mouseleave="hover(null)"
     >
-      <div class="bg-muted flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-md">
-        <img v-if="tab.favIconUrl" :src="tab.favIconUrl" alt="" class="size-4">
-        <Film v-else class="text-muted-foreground size-4" />
-      </div>
-      <div class="min-w-0 flex-1">
-        <Tip :text="label(index)" truncated>
-          <div class="truncate text-sm font-medium">
-            {{ label(index) }}
-          </div>
-        </Tip>
-        <div class="text-muted-foreground font-mono text-xs tabular-nums">
+      <template #meta>
+        <span class="font-mono tabular-nums">
           {{ duration(c) }} · {{ c.width }}×{{ c.height }}<span v-if="!c.paused" class="text-primary"> · playing</span>
-        </div>
-      </div>
-      <Tip :text="actionLabel">
-        <Button size="sm" @click="add(c)">
-          <Plus />
-        </Button>
-      </Tip>
-    </div>
+        </span>
+      </template>
+      <template #actions>
+        <Tip :text="actionLabel">
+          <Button size="icon-sm" @click="add(c)">
+            <Plus />
+          </Button>
+        </Tip>
+      </template>
+    </VideoCard>
     <button
       v-if="candidates.length > 1"
       class="text-muted-foreground hover:text-foreground text-xs underline-offset-2 hover:underline"

@@ -5,6 +5,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 
 const props = defineProps<{
   text: string
+  /** Never show the tooltip. */
+  disabled?: boolean
   /** Secondary line below the text. */
   hint?: string
   side?: TooltipContentProps['side']
@@ -16,6 +18,8 @@ const open = ref(false)
 const trigger = ref<InstanceType<typeof TooltipTrigger>>()
 
 function update(value: boolean) {
+  if (value && props.disabled)
+    return
   if (value && props.truncated) {
     const el = trigger.value?.$el as HTMLElement | undefined
     if (!el || el.scrollWidth <= el.clientWidth)
