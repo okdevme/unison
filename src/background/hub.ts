@@ -373,7 +373,8 @@ export class Hub {
 
   // --------------------------------------------------------------------- UI
 
-  onUiConnect(port: Browser.runtime.Port): void {
+  /** `early`: messages the port received before the hub was ready. */
+  onUiConnect(port: Browser.runtime.Port, early: readonly unknown[] = []): void {
     const client: UiClient = { port, windowId: null }
     this.clients.add(client)
     port.onDisconnect.addListener(() => {
@@ -381,6 +382,8 @@ export class Hub {
       this.clearHighlights()
     })
     port.onMessage.addListener(message => void this.onUiMessage(client, message as UiMessage))
+    for (const message of early)
+      void this.onUiMessage(client, message as UiMessage)
   }
 
   private highlighted: { tabId: number, frameId: number } | null = null

@@ -1,5 +1,6 @@
 import type { ContentMessage } from '@/core/protocol'
 import { browser } from 'wxt/browser'
+import { acceptWhenReady } from '@/background/early-port'
 import { Hub } from '@/background/hub'
 import { loadOffsets, OffsetMemory } from '@/background/offsets'
 import { loadSession, restoreAfterRestart } from '@/background/storage'
@@ -37,7 +38,8 @@ export default defineBackground(() => {
   browser.runtime.onConnect.addListener((port) => {
     if (port.name !== UI_PORT)
       return
-    withHub(hub => hub.onUiConnect(port))
+    // A UI waking the service worker sends `subscribe` before the hub has loaded.
+    acceptWhenReady(port, ready, (hub, early) => hub.onUiConnect(port, early))
   })
 
   browser.tabs.onUpdated.addListener((tabId, change, tab) => withHub(hub => hub.onTabUpdated(tabId, change, tab)))
