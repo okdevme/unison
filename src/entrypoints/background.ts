@@ -1,18 +1,19 @@
 import { browser } from 'wxt/browser'
 import { Hub } from '@/background/hub'
+import { loadOffsets, OffsetMemory } from '@/background/offsets'
 import { loadSession, restoreAfterRestart } from '@/background/storage'
 import { UI_PORT, type ContentMessage } from '@/core/protocol'
 
 const ALIVE_KEY = 'unison:alive'
 
 export default defineBackground(() => {
-  const ready: Promise<Hub> = Promise.all([loadSession(), browser.storage.session.get(ALIVE_KEY)]).then(
-    async ([stored, alive]) => {
+  const ready: Promise<Hub> = Promise.all([loadSession(), browser.storage.session.get(ALIVE_KEY), loadOffsets()]).then(
+    async ([stored, alive, offsets]) => {
       // storage.session is cleared when the browser closes: a fresh browser session has new tab ids,
       // while a service worker restart keeps everything as it was.
       const restarted = !alive[ALIVE_KEY] || !stored
       if (restarted) await browser.storage.session.set({ [ALIVE_KEY]: true })
-      return new Hub(restarted ? restoreAfterRestart(stored) : stored.session)
+      return new Hub(restarted ? restoreAfterRestart(stored) : stored.session, new OffsetMemory(offsets))
     },
   )
 

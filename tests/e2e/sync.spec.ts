@@ -168,6 +168,33 @@ test('captures the offset when the second video is started during playback', asy
   await expect.poll(() => video.paused(b)).toBe(true)
 })
 
+test('restores the last offset of a known pair until it is cleared', async ({ context, driver }) => {
+  const a = await openVideo(context, 'main')
+  const b = await openVideo(context, 'second')
+  await driver.add(a)
+  const offsetOf = async (id: string) => (await driver.state())?.participants.find((p) => p.id === id)?.offset ?? null
+
+  let followerId = await driver.add(b)
+  await driver.send({ type: 'set-offset', participantId: followerId, offset: 10 })
+  await driver.send({ type: 'nudge', participantId: followerId, delta: 0.5 })
+  await expect.poll(() => offsetOf(followerId)).toBe(10.5)
+  await driver.send({ type: 'remove', participantId: followerId })
+  await expect.poll(async () => (await driver.state())?.participants.length).toBe(1)
+
+  await video.seek(a, 30)
+  followerId = await driver.add(b)
+  expect(await offsetOf(followerId)).toBe(10.5)
+  await expectInSync(a, b, 10.5)
+
+  await driver.send({ type: 'clear-offset', participantId: followerId })
+  await expect.poll(() => offsetOf(followerId)).toBeNull()
+  await driver.send({ type: 'remove', participantId: followerId })
+  await expect.poll(async () => (await driver.state())?.participants.length).toBe(1)
+
+  followerId = await driver.add(b)
+  expect((await driver.state())!.participants.find((p) => p.id === followerId)?.status).toBe('awaiting-offset')
+})
+
 test('pauses the others while one video buffers', async ({ context, driver }) => {
   const a = await openVideo(context, 'main')
   const b = await context.newPage()

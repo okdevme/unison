@@ -99,6 +99,17 @@ describe('offsets', () => {
     expect(e.status(e.get('f')!)).toBe('synced')
   })
 
+  it('follower added with a known offset is aligned on connect', () => {
+    const e = makeEngine()
+    e.setAnchor(record('a'), { time: 100, paused: true })
+    e.connect('a', report({ time: 100 }), { align: false })
+    e.addFollower(record('f'), 40)
+    e.connect('f', report({ time: 0 }))
+    expect(e.get('f')!.offset).toBe(40)
+    expect(last('f')).toMatchObject({ time: 60, paused: true })
+    expect(e.status(e.get('f')!)).toBe('synced')
+  })
+
   it('capture uses current positions', () => {
     const e = makeEngine()
     e.setAnchor(record('a'), { time: 100, paused: true })

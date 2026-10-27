@@ -14,6 +14,7 @@ import type {
 } from '@/core/protocol'
 import type { ApplyCommand, Candidate, ParticipantRecord, PlaybackReport, SessionRecord } from '@/core/types'
 import { urlKey } from '@/core/url-key'
+import { OffsetMemory } from './offsets'
 import { saveSession } from './storage'
 
 const TICK_MS = 250
@@ -54,7 +55,10 @@ export class Hub {
   private persistTimer: ReturnType<typeof setTimeout> | null = null
   private pushTimer: ReturnType<typeof setTimeout> | null = null
 
-  constructor(session: SessionRecord) {
+  constructor(
+    session: SessionRecord,
+    private offsets = new OffsetMemory(),
+  ) {
     this.engine = new SyncEngine(session, {
       now: () => Date.now(),
       apply: (p, command) => this.sendApply(p, command),
@@ -382,9 +386,13 @@ export class Hub {
       case 'set-offset':
         this.engine.setOffset(message.participantId, message.offset)
         break
-      case 'clear-offset':
+      case 'clear-offset': {
+        const p = this.engine.get(message.participantId)
+        const anchor = this.engine.anchor
         this.engine.clearOffset(message.participantId)
+        if (p && anchor) this.offsets.forget(anchor.urlKey, p.urlKey)
         break
+      }
       case 'nudge':
         this.engine.nudge(message.participantId, message.delta)
         break
@@ -451,19 +459,22 @@ export class Hub {
     }
     if (!this.engine.anchor) {
       this.engine.setAnchor(record, { time: response.report.time, paused: response.report.paused })
+      this.engine.connect(id, response.report, { align: false })
     } else {
-      this.engine.addFollower(record)
+      const follower = this.engine.addFollower(record, this.offsets.get(this.engine.anchor.urlKey, record.urlKey))
+      this.engine.connect(id, response.report, { align: follower.offset !== null })
     }
-    this.engine.connect(id, response.report, { align: false })
   }
 
   private removeParticipant(id: string): void {
+    this.offsets.remember(this.engine.participants)
     for (const p of this.engine.remove(id)) this.unbind(p)
     this.updateTimer()
     this.schedulePush()
   }
 
   private reset(): void {
+    this.offsets.remember(this.engine.participants)
     for (const p of this.engine.reset()) this.unbind(p)
     this.updateTimer()
     this.schedulePush()
@@ -541,6 +552,7 @@ export class Hub {
   private persistNow(): void {
     this.lastPersist = Date.now()
     void saveSession(this.engine.session)
+    this.offsets.remember(this.engine.participants)
   }
 
   // ------------------------------------------------------------------- tick

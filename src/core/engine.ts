@@ -182,9 +182,13 @@ export class SyncEngine {
     return anchor
   }
 
-  addFollower(record: Omit<ParticipantRecord, 'role' | 'offset'>): ParticipantRecord {
+  addFollower(record: Omit<ParticipantRecord, 'role' | 'offset'>, offset: number | null = null): ParticipantRecord {
     if (!this.anchor) throw new Error('Set an anchor video first')
-    const follower: ParticipantRecord = { ...record, role: 'follower', offset: null }
+    const follower: ParticipantRecord = {
+      ...record,
+      role: 'follower',
+      offset: offset !== null && Number.isFinite(offset) ? offset : null,
+    }
     this.session.participants.push(follower)
     this.io.changed()
     return follower

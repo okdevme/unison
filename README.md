@@ -14,6 +14,9 @@ reacts to. Works with any site that uses a regular `<video>` element; no per-sit
 4. Fine-tune with the chevron buttons around the offset: left ones add 100 ms / 1 s (this video falls behind), right
    ones subtract them (this video moves ahead). The **×** next to the offset clears it to set it again.
 
+Offsets are remembered per main video / synced video pair: adding the same pair again restores the last offset.
+Clearing an offset with **×** also forgets it.
+
 After that, play / pause / seek / speed changes on **any** synced video are mirrored to all others. If a video
 buffers or shows an ad, the others pause and everything resumes together with the offsets intact.
 
