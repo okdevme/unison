@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button'
 import { formatTime } from '@/lib/time'
 import OffsetControl from './OffsetControl.vue'
 import StatusBadge from './StatusBadge.vue'
+import Tip from './Tip.vue'
 
 const props = defineProps<{
   participant: ParticipantView
@@ -45,6 +46,7 @@ const host = computed(() => {
     return ''
   }
 })
+const name = computed(() => p.value.title || host.value || 'Video')
 </script>
 
 <template>
@@ -55,9 +57,11 @@ const host = computed(() => {
         <Film v-else class="text-muted-foreground size-4" />
       </div>
       <div class="min-w-0 flex-1">
-        <div class="truncate text-sm leading-tight font-medium" :title="p.title">
-          {{ p.title || host || 'Video' }}
-        </div>
+        <Tip :text="name" truncated>
+          <div class="truncate text-sm leading-tight font-medium">
+            {{ name }}
+          </div>
+        </Tip>
         <div class="text-muted-foreground mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
           <span>{{ host }}</span>
           <span class="font-mono tabular-nums">{{ formatTime(p.time) }} / {{ formatTime(p.duration) }}</span>
@@ -65,24 +69,24 @@ const host = computed(() => {
         </div>
       </div>
       <div class="-mt-1 -mr-1 flex shrink-0">
-        <Button
-          v-if="p.status === 'disconnected' && p.tabId === null"
-          size="icon-sm"
-          variant="ghost"
-          title="Open the video in a new tab"
-          @click="emit('reopen')"
-        >
-          <RotateCcw />
-        </Button>
-        <Button v-else size="icon-sm" variant="ghost" title="Go to tab" @click="emit('focus')">
-          <ArrowUpRight />
-        </Button>
+        <Tip v-if="p.status === 'disconnected' && p.tabId === null" text="Open the video in a new tab">
+          <Button size="icon-sm" variant="ghost" @click="emit('reopen')">
+            <RotateCcw />
+          </Button>
+        </Tip>
+        <Tip v-else text="Go to tab">
+          <Button size="icon-sm" variant="ghost" @click="emit('focus')">
+            <ArrowUpRight />
+          </Button>
+        </Tip>
         <AlertDialog v-if="isAnchor && followers > 0">
-          <AlertDialogTrigger as-child>
-            <Button size="icon-sm" variant="ghost" title="Remove and stop syncing">
-              <Trash2 />
-            </Button>
-          </AlertDialogTrigger>
+          <Tip text="Remove and stop syncing">
+            <AlertDialogTrigger as-child>
+              <Button size="icon-sm" variant="ghost">
+                <Trash2 />
+              </Button>
+            </AlertDialogTrigger>
+          </Tip>
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>Remove the main video?</AlertDialogTitle>
@@ -98,9 +102,11 @@ const host = computed(() => {
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
-        <Button v-else size="icon-sm" variant="ghost" title="Remove from Unison" @click="emit('remove')">
-          <Trash2 />
-        </Button>
+        <Tip v-else text="Remove from Unison">
+          <Button size="icon-sm" variant="ghost" @click="emit('remove')">
+            <Trash2 />
+          </Button>
+        </Tip>
       </div>
     </div>
 

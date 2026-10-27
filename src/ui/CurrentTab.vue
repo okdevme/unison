@@ -4,6 +4,7 @@ import { Film, PlayOff, Plus, ShieldOff } from '@lucide/vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { formatTime } from '@/lib/time'
+import Tip from './Tip.vue'
 
 /** Videos of the active tab that can be added, or a hint when there are none. */
 const props = defineProps<{ tab: ActiveTabView | null, hasAnchor: boolean, hint: string }>()
@@ -61,6 +62,12 @@ function duration(c: CandidateView) {
     return formatTime(c.duration)
   return 'Loading…'
 }
+
+function label(index: number) {
+  return index === 0
+    ? props.tab?.title || 'Video'
+    : `Video ${index + 1}`
+}
 </script>
 
 <template>
@@ -77,16 +84,20 @@ function duration(c: CandidateView) {
         <Film v-else class="text-muted-foreground size-4" />
       </div>
       <div class="min-w-0 flex-1">
-        <div class="truncate text-sm font-medium" :title="tab.title">
-          {{ index === 0 ? tab.title || 'Video' : `Video ${index + 1}` }}
-        </div>
+        <Tip :text="label(index)" truncated>
+          <div class="truncate text-sm font-medium">
+            {{ label(index) }}
+          </div>
+        </Tip>
         <div class="text-muted-foreground font-mono text-xs tabular-nums">
           {{ duration(c) }} · {{ c.width }}×{{ c.height }}<span v-if="!c.paused" class="text-primary"> · playing</span>
         </div>
       </div>
-      <Button size="sm" :title="actionLabel" @click="add(c)">
-        <Plus />
-      </Button>
+      <Tip :text="actionLabel">
+        <Button size="sm" @click="add(c)">
+          <Plus />
+        </Button>
+      </Tip>
     </div>
     <button
       v-if="candidates.length > 1"

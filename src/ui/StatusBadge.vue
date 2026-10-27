@@ -3,6 +3,7 @@ import type { ParticipantStatus } from '@/core/types'
 import { Loader2 } from '@lucide/vue'
 import { computed } from 'vue'
 import { cn } from '@/lib/utils'
+import Tip from './Tip.vue'
 
 const props = defineProps<{ status: ParticipantStatus }>()
 
@@ -46,11 +47,12 @@ const m = computed(() => meta[props.status])
 </script>
 
 <template>
-  <span
-    :title="m.hint"
-    :class="cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap', m.tone)"
-  >
-    <Loader2 v-if="m.spin" class="size-3 animate-spin" />
-    {{ m.label }}
-  </span>
+  <Tip :text="m.hint">
+    <span
+      :class="cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap', m.tone)"
+    >
+      <Loader2 v-if="m.spin" class="size-3 animate-spin" />
+      {{ m.label }}
+    </span>
+  </Tip>
 </template>

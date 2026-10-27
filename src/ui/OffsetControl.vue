@@ -4,6 +4,7 @@ import { ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { formatTime, parseTime } from '@/lib/time'
+import Tip from './Tip.vue'
 
 const props = defineProps<{ offset: number | null, canCapture: boolean }>()
 const emit = defineEmits<{ set: [offset: number], clear: [], nudge: [delta: number], capture: [] }>()
@@ -49,16 +50,20 @@ function commit() {
   show(value)
 }
 
-function title(step: number) {
+function nudgeLabel(step: number) {
+  return step > 0
+    ? 'Delay video'
+    : 'Advance video'
+}
+
+function nudgeHint(step: number) {
   const abs = Math.abs(step)
   const amount = `${step < 0
     ? '-'
     : '+'}${abs < 1
     ? `${abs * 1000}ms`
     : `${abs}s`}`
-  return `${step > 0
-    ? 'Delay video'
-    : 'Advance video'}: offset ${amount}`
+  return `Offset ${amount}`
 }
 </script>
 
@@ -67,73 +72,74 @@ function title(step: number) {
     <div class="flex items-center gap-2">
       <div class="flex min-w-0 flex-1 -space-x-px">
         <template v-if="offset !== null">
-          <Button
-            v-for="b in before"
-            :key="b.step"
-            size="icon-sm"
-            variant="outline"
-            class="shadow-none focus-visible:z-10"
-            :class="b.class"
-            :title="title(b.step)"
-            @click="emit('nudge', b.step)"
-          >
-            <component :is="b.icon" />
-          </Button>
+          <Tip v-for="b in before" :key="b.step" :text="nudgeLabel(b.step)" :hint="nudgeHint(b.step)">
+            <Button
+              size="icon-sm"
+              variant="outline"
+              class="shadow-none focus-visible:z-10"
+              :class="b.class"
+              @click="emit('nudge', b.step)"
+            >
+              <component :is="b.icon" />
+            </Button>
+          </Tip>
         </template>
         <label class="min-w-0 flex-1">
           <span class="sr-only">Offset</span>
-          <Input
-            v-model="text"
-            :aria-invalid="invalid || undefined"
-            placeholder="e.g. 1:23.5"
-            title="Offset: main video position at which this video starts"
-            class="relative h-8 font-mono text-sm tabular-nums focus-visible:z-10"
-            :class="offset !== null && 'rounded-none text-center shadow-none'"
-            @focus="editing = true"
-            @blur="commit"
-            @keydown.enter="($event.target as HTMLInputElement).blur()"
-            @keydown.esc="
-              editing = false;
-              show(offset)
-            "
-          />
+          <Tip text="Offset" hint="Main video position at which this video starts">
+            <Input
+              v-model="text"
+              :aria-invalid="invalid || undefined"
+              placeholder="e.g. 1:23.5"
+              class="relative h-8 font-mono text-sm tabular-nums focus-visible:z-10"
+              :class="offset !== null && 'rounded-none text-center shadow-none'"
+              @focus="editing = true"
+              @blur="commit"
+              @keydown.enter="($event.target as HTMLInputElement).blur()"
+              @keydown.esc="
+                editing = false;
+                show(offset)
+              "
+            />
+          </Tip>
         </label>
         <template v-if="offset !== null">
-          <Button
-            v-for="b in after"
-            :key="b.step"
-            size="icon-sm"
-            variant="outline"
-            class="shadow-none focus-visible:z-10"
-            :class="b.class"
-            :title="title(b.step)"
-            @click="emit('nudge', b.step)"
-          >
-            <component :is="b.icon" />
-          </Button>
+          <Tip v-for="b in after" :key="b.step" :text="nudgeLabel(b.step)" :hint="nudgeHint(b.step)">
+            <Button
+              size="icon-sm"
+              variant="outline"
+              class="shadow-none focus-visible:z-10"
+              :class="b.class"
+              @click="emit('nudge', b.step)"
+            >
+              <component :is="b.icon" />
+            </Button>
+          </Tip>
         </template>
       </div>
-      <Button
-        v-if="offset !== null"
-        size="icon-sm"
-        variant="outline"
-        title="Clear the offset"
-        class="shadow-none focus-visible:z-10"
-        @click="emit('clear')"
-      >
-        <X />
-      </Button>
-      <Button
-        v-else
-        size="sm"
-        variant="secondary"
-        :disabled="!canCapture"
-        title="Set the offset so that the current positions of both videos line up"
-        @click="emit('capture')"
-      >
-        <Crosshair />
-        Match current
-      </Button>
+      <Tip v-if="offset !== null" text="Clear the offset">
+        <Button
+          size="icon-sm"
+          variant="outline"
+          class="shadow-none focus-visible:z-10"
+          @click="emit('clear')"
+        >
+          <X />
+        </Button>
+      </Tip>
+      <Tip v-else text="Set the offset so that the current positions of both videos line up">
+        <span class="inline-flex">
+          <Button
+            size="sm"
+            variant="secondary"
+            :disabled="!canCapture"
+            @click="emit('capture')"
+          >
+            <Crosshair />
+            Match current
+          </Button>
+        </span>
+      </Tip>
     </div>
     <p v-if="offset === null" class="text-muted-foreground text-[11px] leading-snug">
       Start this video at the right moment while the main video plays,
