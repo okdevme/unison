@@ -5,3 +5,4 @@ web-ext.config.ts
 test-results
 playwright-report
 *.log
+AGENTS.md

@@ -18,7 +18,13 @@ import { formatTime } from '@/lib/time'
 import OffsetControl from './OffsetControl.vue'
 import StatusBadge from './StatusBadge.vue'
 
-const props = defineProps<{ participant: ParticipantView; anchorConnected: boolean; followers: number }>()
+const props = defineProps<{
+  participant: ParticipantView
+  anchorConnected: boolean
+  followers: number
+  /** The video lives in the window's active tab. */
+  active: boolean
+}>()
 const emit = defineEmits<{
   remove: []
   focus: []
@@ -41,7 +47,7 @@ const host = computed(() => {
 </script>
 
 <template>
-  <div class="bg-card rounded-lg border p-3 shadow-xs" :class="isAnchor && 'border-primary/40'">
+  <div class="bg-card rounded-lg border p-3 shadow-xs" :class="active && 'border-primary/40'">
     <div class="flex items-start gap-2.5">
       <div class="bg-muted mt-0.5 flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-md">
         <img v-if="p.favIconUrl" :src="p.favIconUrl" alt="" class="size-4" />
