@@ -89,7 +89,7 @@ function openSidePanel() {
     >
       <header class="flex items-center gap-2 border-b px-4 py-3">
         <div class="flex items-center gap-2">
-          <img :src="icon" alt="" class="size-5">
+          <img :src="icon" alt="" class="size-5" draggable="false">
           <span class="font-semibold tracking-tight">Unison</span>
         </div>
         <div v-if="anchor" class="text-muted-foreground ml-1 flex items-center gap-1.5 font-mono text-xs tabular-nums">

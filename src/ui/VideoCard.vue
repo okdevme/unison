@@ -28,7 +28,7 @@ defineProps<{
     <div class="flex items-start gap-2.5">
       <Tip :text="host ?? ''" :disabled="!host">
         <div class="bg-muted mt-0.5 flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-md">
-          <img v-if="favIconUrl" :src="favIconUrl" alt="" class="size-4">
+          <img v-if="favIconUrl" :src="favIconUrl" alt="" class="size-4" draggable="false">
           <Film v-else class="text-muted-foreground size-4" />
         </div>
       </Tip>
