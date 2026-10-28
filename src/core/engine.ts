@@ -44,7 +44,7 @@ export const SYNC = {
   maxInterruptionMs: 180_000,
   /** No report for this long marks a participant disconnected, ms. */
   staleMs: 10_000,
-  /** Videos are held this close to their end, seconds. */
+  /** Videos the timeline jumped past are held this close to their end, seconds. */
   endMargin: 0.25,
 }
 
@@ -138,11 +138,32 @@ export class SyncEngine {
     return this.timelineAt(at) - p.offset
   }
 
+  /** Timeline position at which every video has played to its end, null while any end is unknown. */
+  end(): number | null {
+    const synced = this.session.participants.filter(p => p.offset !== null)
+    if (!synced.length)
+      return null
+    let end = -Infinity
+    for (const p of synced) {
+      const duration = this.duration(p)
+      if (!(duration > 0 && Number.isFinite(duration)))
+        return null
+      end = Math.max(end, duration + p.offset!)
+    }
+    return end
+  }
+
+  /** The timeline is past the end of every video. */
+  get finished(): boolean {
+    const end = this.end()
+    return end !== null && this.timelineAt(this.io.now()) >= end
+  }
+
   inRange(p: ParticipantRecord, local: number): boolean {
     if (local < 0)
       return false
     const duration = this.duration(p)
-    return !(duration > 0 && Number.isFinite(duration) && local >= duration - SYNC.endMargin)
+    return !(duration > 0 && Number.isFinite(duration) && local >= duration)
   }
 
   status(p: ParticipantRecord): ParticipantStatus {
@@ -156,8 +177,11 @@ export class SyncEngine {
       return 'interrupted'
     const now = this.io.now()
     const target = this.targetAt(p, now)!
-    if (!this.inRange(p, target))
-      return 'out-of-range'
+    if (!this.inRange(p, target)) {
+      return target < 0
+        ? 'out-of-range'
+        : 'finished'
+    }
     if (last?.blocked && last.paused && this.session.phase === 'playing')
       return 'blocked'
     if (r.stallSince !== null)
@@ -324,7 +348,11 @@ export class SyncEngine {
   play(): void {
     if (this.session.phase !== 'paused')
       return
-    this.setClock(this.session.clock.time, this.io.now(), 'playing')
+    // Everything has finished: play again from the start of the earliest video.
+    const time = this.finished
+      ? Math.min(...this.session.participants.map(p => p.offset ?? 0))
+      : this.session.clock.time
+    this.setClock(time, this.io.now(), 'playing')
     this.alignAll()
   }
 
@@ -488,6 +516,11 @@ export class SyncEngine {
 
     const phase = this.session.phase
     if (phase === 'playing') {
+      if (this.finished) {
+        this.setClock(this.end()!, now, 'paused')
+        this.alignAll()
+        return
+      }
       for (const p of this.active()) {
         const r = this.rt(p.id)
         if (r.stallSince !== null && now - r.stallSince >= SYNC.stallGraceMs) {
@@ -582,6 +615,9 @@ export class SyncEngine {
     const rate = this.session.clock.rate
     r.held = !this.inRange(p, target)
     if (r.held) {
+      // Played to its end naturally: leave it finished instead of rewinding it.
+      if (target >= 0 && r.last?.ended && r.last.paused)
+        return
       const duration = this.duration(p)
       const edge = target < 0
         ? 0

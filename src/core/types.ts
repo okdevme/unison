@@ -10,6 +10,7 @@ export type ParticipantStatus
     | 'blocked'
     | 'buffering'
     | 'out-of-range'
+    | 'finished'
     | 'synced'
 
 /** A video element found by a content script. */

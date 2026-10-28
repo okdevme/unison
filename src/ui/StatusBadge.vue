@@ -39,7 +39,12 @@ const meta: Record<ParticipantStatus, { label: string, tone: string, spin?: bool
   'out-of-range': {
     label: 'Outside range',
     tone: 'bg-muted text-muted-foreground',
-    hint: 'The current position is before the start or after the end of this video',
+    hint: 'The current position is before the start of this video',
+  },
+  'finished': {
+    label: 'Finished',
+    tone: 'bg-muted text-muted-foreground',
+    hint: 'This video has played to its end',
   },
 }
 

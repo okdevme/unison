@@ -505,6 +505,95 @@ describe('ranges', () => {
     expect(last('f')).toMatchObject({ paused: true })
     expect(last('f')!.time).toBeCloseTo(600 - SYNC.endMargin)
   })
+
+  it('lets the main video play to its end', () => {
+    const e = syncedPair()
+    e.onEvent('a', {
+      kind: 'seek',
+      at: now,
+      time: 599,
+      rate: 1,
+    })
+    e.onEvent('a', {
+      kind: 'play',
+      at: now,
+      time: 599,
+      rate: 1,
+    })
+    now += 900
+    e.onReport('a', report({ time: 599.9, paused: false }))
+    e.onReport('f', report({ time: 569.9, paused: false }))
+    sent.length = 0
+    now += 50
+    e.tick()
+    expect(e.status(e.get('a')!)).toBe('synced')
+    expect(sent.filter(s => s.id === 'a')).toHaveLength(0)
+
+    // ended naturally: not rewound when the timeline is paused
+    now += 100
+    e.onReport('a', report({ time: 600, paused: true, ended: true }))
+    e.tick()
+    expect(e.status(e.get('a')!)).toBe('finished')
+    e.pause()
+    expect(sent.filter(s => s.id === 'a')).toHaveLength(0)
+  })
+
+  it('keeps the timeline running while a longer video still plays', () => {
+    const e = syncedPair()
+    e.onEvent('a', {
+      kind: 'play',
+      at: now,
+      time: 599,
+      rate: 1,
+    })
+    now += 1500
+    e.onReport('a', report({ time: 600, paused: true, ended: true }))
+    e.tick()
+    expect(e.phase).toBe('playing')
+    expect(e.finished).toBe(false)
+    expect(e.status(e.get('a')!)).toBe('finished')
+    expect(e.status(e.get('f')!)).toBe('synced')
+  })
+
+  it('stops the timeline once every video has finished and plays again from the start', () => {
+    const e = makeEngine()
+    e.setAnchor(record('a'), { time: 599, paused: false })
+    e.connect('a', report({ time: 599, paused: false }), { align: false })
+    e.addFollower(record('f', 500))
+    e.connect('f', report({
+      time: 500,
+      paused: true,
+      ended: true,
+      duration: 500,
+    }), { align: false })
+    e.setOffset('f', -50)
+    expect(e.end()).toBe(600)
+
+    now += 1500
+    e.onReport('a', report({ time: 600, paused: true, ended: true }))
+    e.tick()
+    expect(e.phase).toBe('paused')
+    expect(e.finished).toBe(true)
+    now += 5000
+    expect(e.timelineAt(now)).toBe(600)
+
+    sent.length = 0
+    e.play()
+    expect(e.phase).toBe('playing')
+    expect(e.timelineAt(now)).toBe(-50)
+    expect(last('f')).toMatchObject({ time: 0, paused: false })
+    expect(last('a')).toMatchObject({ time: 0, paused: true })
+  })
+
+  it('never finishes while a duration is unknown', () => {
+    const e = makeEngine()
+    e.setAnchor(record('a', -1), { time: 10_000, paused: false })
+    e.connect('a', report({ time: 10_000, paused: false, duration: -1 }), { align: false })
+    now += 1000
+    e.tick()
+    expect(e.end()).toBeNull()
+    expect(e.phase).toBe('playing')
+  })
 })
 
 describe('connection', () => {

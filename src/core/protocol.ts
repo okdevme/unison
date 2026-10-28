@@ -59,6 +59,8 @@ export interface ActiveTabView {
 export interface ViewState {
   phase: Phase
   timeline: number
+  /** Every video has played to its end. */
+  finished: boolean
   participants: ParticipantView[]
   activeTab: ActiveTabView | null
 }

@@ -42,6 +42,8 @@ content script (every frame) ── runtime messages ──► background (SyncE
   - A video waiting for data for more than 400 ms, or playing an ad, triggers a barrier: all pause at the
     same timeline position and resume together once every video is ready.
   - Videos outside their range (before their start, after their end) are held paused and start automatically.
+    A video that plays to its end finishes normally. Once every video has finished, the timeline stops, and
+    "Play all again" starts over from the start of the earliest video.
   - Disconnected videos are retried until their tab is closed or they are removed; the others keep playing.
 
 ### Persistence and reconnection

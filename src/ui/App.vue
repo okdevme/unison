@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { CandidateView } from '@/core/protocol'
-import { Loader2, PanelRight, Pause, Play, Square } from '@lucide/vue'
+import { Loader2, PanelRight, Pause, Play, RotateCcw, Square } from '@lucide/vue'
 import { usePreferredDark } from '@vueuse/core'
 import { computed, watchEffect } from 'vue'
 import { browser } from 'wxt/browser'
@@ -34,6 +34,7 @@ const { state, send, windowId } = useUnison()
 const anchor = computed(() => state.value?.participants.find(p => p.role === 'anchor') ?? null)
 const followers = computed(() => state.value?.participants.filter(p => p.role === 'follower') ?? [])
 const phase = computed(() => state.value?.phase ?? 'paused')
+const finished = computed(() => state.value?.finished ?? false)
 /** Hide the add slot once videos are synced and this tab has nothing left to add. */
 const showAddSlot = computed(() => !followers.value.length || !state.value?.activeTab?.participantId)
 
@@ -97,14 +98,15 @@ function openSidePanel() {
           {{ formatTime(state?.timeline) }}
         </div>
         <div class="ml-auto flex items-center gap-1">
-          <Tip v-if="anchor" :text="phase === 'paused' ? 'Play all' : 'Pause all'">
+          <Tip v-if="anchor" :text="phase !== 'paused' ? 'Pause all' : finished ? 'Play all again' : 'Play all'">
             <Button
               size="icon-sm"
               variant="ghost"
               @click="send({ type: phase === 'paused' ? 'play' : 'pause' })"
             >
-              <Play v-if="phase === 'paused'" />
-              <Pause v-else />
+              <Pause v-if="phase !== 'paused'" />
+              <RotateCcw v-else-if="finished" />
+              <Play v-else />
             </Button>
           </Tip>
           <AlertDialog v-if="anchor">

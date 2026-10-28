@@ -576,6 +576,7 @@ export class Hub {
     return {
       phase: engine.phase,
       timeline: engine.timelineAt(now),
+      finished: engine.phase === 'paused' && engine.finished,
       participants,
       activeTab,
     }
