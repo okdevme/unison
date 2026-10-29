@@ -77,6 +77,25 @@ pnpm zip:all
 
 Debugging: the background exposes its state as `globalThis.unison` in the service worker console.
 
+### Store images
+
+Chrome Web Store promo tiles (440×280, 1400×560) and screenshots (1280×800) are Vue scenes in `promo/` that render
+the real UI (`src/ui/UnisonPanel.vue`) with mock state.
+
+```sh
+pnpm promo                        # live preview of all scenes at http://localhost:4518
+pnpm promo:render                 # promo/out/dark/*.png
+pnpm promo:render --theme light   # promo/out/light/*.png; pass scene ids to render only those
+```
+
+- Texts, titles, times and offsets: `promo/content.ts`. UI states per step: `promo/states.ts`.
+- Scene list and sizes: `promo/scenes.ts`. `promo/scenes/Banner.vue` adapts to any size with container queries.
+- Video stills come from `promo/assets/reaction.jpg` and `promo/assets/movie.jpg`. Replace them to change every scene.
+- `ElementHighlight` tracks a real control, keeping its outline and optional cursor attached as the UI changes.
+- Popup scenes anchor enlarged `ExtensionPanel` components below the browser toolbar. The sync guide shows starting
+  the movie while the main video plays, with `SyncLink` connecting the timestamp and play button. Adjust layouts in
+  each scene's styles.
+
 ## Known limitations
 
 - One video per tab.

@@ -6,3 +6,4 @@ test-results
 playwright-report
 *.log
 AGENTS.md
+promo/out

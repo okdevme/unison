@@ -1,0 +1,40 @@
+@import '../src/assets/main.css';
+@import '@fontsource-variable/inter';
+
+@source '../src';
+@source '.';
+
+@theme {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  user-select: none;
+}
+
+:root {
+  --promo-copy: #51515d;
+  --promo-accent: #7443cd;
+}
+
+.dark {
+  --promo-copy: #c0beca;
+  --promo-accent: #bca1f5;
+}
+
+.store-surface {
+  background: linear-gradient(125deg, #ffffff, #f2f0f7 60%, #e9edf0);
+}
+
+.dark .store-surface {
+  background: linear-gradient(125deg, #1c1b24, #15151c 60%, #171e23);
+}
+
+.browser-context {
+  position: absolute;
+}
+
+.browser-context .context-page {
+  opacity: 0.65;
+}
