@@ -16,7 +16,6 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { formatTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import CurrentTab from './CurrentTab.vue'
 import ParticipantCard from './ParticipantCard.vue'
@@ -80,7 +79,7 @@ function highlight(c: CandidateView | null) {
         </div>
         <div v-if="anchor" class="text-muted-foreground ml-1 flex items-center gap-1.5 font-mono text-xs tabular-nums">
           <Loader2 v-if="phase === 'buffering'" class="size-3 animate-spin" />
-          {{ formatTime(state?.timeline) }}
+          <!-- {{ formatTime(state?.timeline) }} -->
         </div>
         <div class="ml-auto flex items-center gap-1">
           <Tip v-if="anchor" :text="phase !== 'paused' ? 'Pause all' : finished ? 'Play all again' : 'Play all'">
