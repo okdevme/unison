@@ -1,0 +1,166 @@
+/** Caption containers of popular players. */
+const KNOWN_CAPTIONS = [
+  '.ytp-caption-window-container',
+  '.vjs-text-track-display',
+  '.plyr__captions',
+  '.jw-captions',
+  '.shaka-text-container',
+  '.bmpui-ui-subtitle-overlay',
+  '.fp-captions',
+  '.dplayer-subtitle',
+  '.art-subtitle',
+].join(',')
+const GENERIC_CAPTIONS = '[class*="subtitle" i], [class*="caption" i], [id*="subtitle" i]'
+const CONTROLS = 'button, a, input, select, label, [role="button"], [role="menu"], [role="menuitem"], [role="menuitemradio"], [role="dialog"], [role="listbox"]'
+/** How far up from the video a player's caption container is looked for. */
+const MAX_DEPTH = 6
+const SEARCH_MS = 2000
+
+function showingTrack(video: HTMLVideoElement): TextTrack | null {
+  for (const track of video.textTracks) {
+    if (track.mode === 'showing' && (track.kind === 'subtitles' || track.kind === 'captions'))
+      return track
+  }
+  return null
+}
+
+const ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: '\'',
+  nbsp: ' ',
+  lrm: '',
+  rlm: '',
+}
+
+function cueText(cue: TextTrackCue): string {
+  const raw = (cue as TextTrackCue & { text?: string }).text ?? ''
+  return raw
+    .replace(/<[^>]*>/g, '')
+    .replace(/&(\w+);/g, (match, name: string) => ENTITIES[name] ?? match)
+}
+
+function clean(text: string): string | null {
+  const lines = text.split('\n').map(line => line.replace(/\s+/g, ' ').trim()).filter(Boolean)
+  return lines.length
+    ? lines.join('\n')
+    : null
+}
+
+function looksLikeCaptions(el: HTMLElement): boolean {
+  return !el.closest(CONTROLS) && !el.querySelector(CONTROLS)
+}
+
+/** Caption element of the player around `video`: known players first, then elements named like captions. */
+function findCaptions(video: HTMLVideoElement): HTMLElement | null {
+  const rect = video.getBoundingClientRect()
+  const area = Math.max(1, rect.width * rect.height)
+  let container = video.parentElement
+  for (let depth = 0; container && depth < MAX_DEPTH; depth++, container = container.parentElement) {
+    const r = container.getBoundingClientRect()
+    // Past the player: page content around it may contain unrelated "captions".
+    if (r.width * r.height > area * 2.5)
+      break
+    const known = container.querySelector<HTMLElement>(KNOWN_CAPTIONS)
+    if (known)
+      return known
+    for (const el of container.querySelectorAll<HTMLElement>(GENERIC_CAPTIONS)) {
+      if (looksLikeCaptions(el))
+        return el
+    }
+  }
+  return null
+}
+
+/**
+ * Subtitles currently shown for a video, from its showing text track or else from the caption element of its
+ * player. Reports text changes, null while nothing is shown.
+ */
+export class SubtitleReader {
+  private text: string | null = null
+  private track: TextTrack | null = null
+  private element: HTMLElement | null = null
+  private searchedAt = 0
+  private readonly abort = new AbortController()
+  private trackAbort = new AbortController()
+  private readonly timer: ReturnType<typeof setInterval>
+  private observer: MutationObserver | null = null
+
+  constructor(
+    private readonly video: HTMLVideoElement,
+    private readonly onChange: (text: string | null) => void,
+  ) {
+    const signal = this.abort.signal
+    const update = () => this.update()
+    video.textTracks.addEventListener('change', update, { signal })
+    video.textTracks.addEventListener('addtrack', update, { signal })
+    video.textTracks.addEventListener('removetrack', update, { signal })
+    video.addEventListener('timeupdate', update, { signal })
+    this.timer = setInterval(update, 1000)
+    this.update()
+  }
+
+  dispose(): void {
+    this.abort.abort()
+    this.trackAbort.abort()
+    this.observer?.disconnect()
+    clearInterval(this.timer)
+  }
+
+  private update(): void {
+    const track = showingTrack(this.video)
+    if (track !== this.track) {
+      this.track = track
+      this.trackAbort.abort()
+      this.trackAbort = new AbortController()
+      track?.addEventListener('cuechange', () => this.update(), { signal: this.trackAbort.signal })
+    }
+    this.emit(track
+      ? this.trackText(track)
+      : this.elementText())
+  }
+
+  private trackText(track: TextTrack): string | null {
+    const cues = track.activeCues
+    if (!cues?.length)
+      return null
+    return clean([...cues].map(cueText).join('\n'))
+  }
+
+  private elementText(): string | null {
+    if (!this.element?.isConnected) {
+      const now = Date.now()
+      if (now - this.searchedAt < SEARCH_MS)
+        return null
+      this.searchedAt = now
+      this.observe(findCaptions(this.video))
+    }
+    if (!this.element)
+      return null
+    // eslint-disable-next-line unicorn/prefer-dom-node-text-content -- the rendered text: hidden parts left out, lines kept
+    return clean(this.element.innerText)
+  }
+
+  private observe(element: HTMLElement | null): void {
+    this.observer?.disconnect()
+    this.element = element
+    if (!element)
+      return
+    this.observer = new MutationObserver(() => this.update())
+    this.observer.observe(element, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+    })
+  }
+
+  private emit(text: string | null): void {
+    if (text === this.text)
+      return
+    this.text = text
+    this.onChange(text)
+  }
+}

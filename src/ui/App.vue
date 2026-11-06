@@ -5,7 +5,7 @@ import { browser } from 'wxt/browser'
 import UnisonPanel from './UnisonPanel.vue'
 import { useUnison } from './useUnison'
 
-defineProps<{ mode: 'popup' | 'sidepanel' }>()
+const props = defineProps<{ mode: 'popup' | 'sidepanel' }>()
 
 const dark = usePreferredDark()
 watchEffect(() => document.documentElement.classList.toggle('dark', dark.value))
@@ -23,10 +23,33 @@ function openSidePanel() {
       : api.sidebarAction?.open()
   void opened?.then(() => window.close())
 }
+
+/** One player tab: an open one is brought to the front. */
+async function openPlayer() {
+  const url = browser.runtime.getURL('/player.html')
+  const tabs = await browser.tabs.query({})
+  const open = tabs.find(tab => tab.url?.startsWith(url))
+  if (open?.id !== undefined) {
+    await browser.tabs.update(open.id, { active: true })
+    if (open.windowId !== undefined)
+      await browser.windows.update(open.windowId, { focused: true })
+  }
+  else {
+    await browser.tabs.create({ url })
+  }
+  if (props.mode === 'popup')
+    window.close()
+}
 </script>
 
 <template>
-  <UnisonPanel :mode="mode" :state="state" @send="send" @open-side-panel="openSidePanel" />
+  <UnisonPanel
+    :mode="mode"
+    :state="state"
+    @send="send"
+    @open-side-panel="openSidePanel"
+    @open-player="openPlayer"
+  />
 </template>
 
 <style>

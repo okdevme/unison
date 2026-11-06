@@ -11,6 +11,9 @@ importers:
       '@lucide/vue':
         specifier: ^1.61.0
         version: 1.61.0(vue@3.5.44(typescript@6.0.3))
+      '@tanstack/vue-hotkeys':
+        specifier: ^0.21.1
+        version: 0.21.1(vue@3.5.44(typescript@6.0.3))
       '@vueuse/core':
         specifier: ^15.0.0
         version: 15.0.0(vue@3.5.44(typescript@6.0.3))
@@ -763,8 +766,18 @@ packages:
     peerDependencies:
       vite: ^5.2.0 || ^6 || ^7 || ^8
 
+  '@tanstack/hotkeys@0.24.0':
+    resolution: {integrity: sha512-w8J7neUNPTDTwHh3WlpgFnER+B0au5WRr9lCFvmWJDq9S1KuaktdQpJYxs1IkL3arQLrgTcIi81BFkY05Zrv0Q==}
+    engines: {node: '>=20'}
+
   '@tanstack/virtual-core@3.19.7':
     resolution: {integrity: sha512-gxy5SvH0mFRJ0YujtrflB/1HAu9Wn1KGvL0bjZfQkYVVMsIpQiwcf1mR06/ViN4NjllUb4HNCjqE9FGwgTvMCQ==}
+
+  '@tanstack/vue-hotkeys@0.21.1':
+    resolution: {integrity: sha512-EVIgUy1vj1y3LymR62I8ShgIiHQRZIdOgBSJ70w4eWxlJWEXsggUbnDKTftJvm05bmSctTMovehhachOKlC+4Q==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      vue: '>=3.3.0'
 
   '@tanstack/vue-virtual@3.13.48':
     resolution: {integrity: sha512-exH0/lELoCW9D6x8V1Uq61XY4zrN1AeDH4rDKUMTOJ93ndkeEVIY8zo366IBM13HSjhULpuWPdPhJ+ccidg58A==}
@@ -3262,7 +3275,14 @@ snapshots:
       tailwindcss: 4.3.3
       vite: 8.3.5(@types/node@26.6.5)(jiti@2.7.0)(yaml@2.9.1)
 
+  '@tanstack/hotkeys@0.24.0': {}
+
   '@tanstack/virtual-core@3.19.7': {}
+
+  '@tanstack/vue-hotkeys@0.21.1(vue@3.5.44(typescript@6.0.3))':
+    dependencies:
+      '@tanstack/hotkeys': 0.24.0
+      vue: 3.5.44(typescript@6.0.3)
 
   '@tanstack/vue-virtual@3.13.48(vue@3.5.44(typescript@6.0.3))':
     dependencies:

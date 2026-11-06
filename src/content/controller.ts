@@ -160,6 +160,15 @@ export class VideoController {
     }
   }
 
+  /** Play or pause like a click on the video: not expected, so it is reported as a user action. */
+  toggle(): void {
+    if (this.interrupted())
+      return
+    if (this.video.paused)
+      this.video.play().catch(() => {})
+    else this.video.pause()
+  }
+
   sendReport(): void {
     this.lastReportAt = Date.now()
     this.host.report(this.snapshot())

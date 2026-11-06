@@ -364,6 +364,22 @@ export class SyncEngine {
     this.alignAll()
   }
 
+  /** Move the timeline to `time`, keeping the play state. */
+  seek(time: number): void {
+    if (!this.anchor || !Number.isFinite(time))
+      return
+    this.setClock(time, this.io.now(), this.session.phase)
+    this.alignAll()
+  }
+
+  setRate(rate: number): void {
+    if (!this.anchor || !Number.isFinite(rate) || rate <= 0)
+      return
+    const now = this.io.now()
+    this.setClock(this.timelineAt(now), now, this.session.phase, rate)
+    this.alignAll()
+  }
+
   // ------------------------------------------------------------------ input
 
   onEvent(id: string, ev: UserEvent): void {

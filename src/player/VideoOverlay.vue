@@ -1,0 +1,76 @@
+<script setup lang="ts">
+import type { SlotView } from './player'
+import type { Rect } from '@/core/layout'
+import { Maximize2 } from '@lucide/vue'
+import { useElementSize } from '@vueuse/core'
+import { computed, ref } from 'vue'
+import { Button } from '@/components/ui/button'
+import { isFull } from '@/core/layout'
+import ParticipantCard from '@/ui/ParticipantCard.vue'
+import Tip from '@/ui/Tip.vue'
+import { usePlayer } from './player'
+
+/** The card of a hovered video with what can be done to it, kept clear of the player controls. */
+const props = defineProps<{
+  view: SlotView
+  /** The slot, in canvas px. */
+  rect: Rect
+  canvas: Rect
+  /** Canvas rows free of controls, px from the canvas top. */
+  free: { top: number, bottom: number }
+}>()
+
+const WIDTH = 340
+const MARGIN = 8
+const player = usePlayer()
+const panel = ref<HTMLElement>()
+const { height } = useElementSize(panel)
+const p = computed(() => props.view.participant!)
+const full = computed(() => isFull(props.view.slot.rect))
+
+function clamp(v: number, min: number, max: number) {
+  return Math.min(Math.max(min, max), Math.max(min, v))
+}
+
+const style = computed(() => {
+  const width = Math.min(WIDTH, props.canvas.w - 2 * MARGIN)
+  const top = Math.max(MARGIN, props.free.top + MARGIN)
+  const bottom = Math.min(props.canvas.h, props.free.bottom) - MARGIN - height.value
+  return {
+    left: `${clamp(props.rect.x + props.rect.w - width - MARGIN, MARGIN, props.canvas.w - width - MARGIN)}px`,
+    top: `${clamp(props.rect.y + MARGIN, top, bottom)}px`,
+    width: `${width}px`,
+  }
+})
+</script>
+
+<template>
+  <div ref="panel" class="pointer-events-auto absolute" :style="style">
+    <ParticipantCard
+      translucent
+      :confirm-remove="false"
+      :participant="p"
+      :anchor-connected="player.anchor?.status !== 'disconnected'"
+      :followers="player.followers.length"
+      :active="false"
+      @remove="player.remove(p.id)"
+      @focus="player.send({ type: 'focus', participantId: p.id })"
+      @reopen="player.send({ type: 'reopen', participantId: p.id })"
+      @toggle="player.send({ type: 'toggle', participantId: p.id })"
+      @set-offset="player.send({ type: 'set-offset', participantId: p.id, offset: $event })"
+      @clear-offset="player.send({ type: 'clear-offset', participantId: p.id })"
+      @nudge="player.send({ type: 'nudge', participantId: p.id, delta: $event })"
+      @capture="player.send({ type: 'capture-offset', participantId: p.id })"
+    >
+      <template #actions>
+        <Tip :text="full ? 'Fills the player' : 'Expand'">
+          <span class="inline-flex">
+            <Button size="icon-sm" variant="ghost" :disabled="full" aria-label="Expand" @click="player.expand(view.slot.id)">
+              <Maximize2 />
+            </Button>
+          </span>
+        </Tip>
+      </template>
+    </ParticipantCard>
+  </div>
+</template>

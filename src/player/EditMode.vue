@@ -1,0 +1,94 @@
+<script setup lang="ts">
+import { ArrowLeft, Maximize2, Trash2 } from '@lucide/vue'
+import { formatForDisplay, useHotkey } from '@tanstack/vue-hotkeys'
+import { Button } from '@/components/ui/button'
+import { isFull } from '@/core/layout'
+import Tip from '@/ui/Tip.vue'
+import EditorBar from './EditorBar.vue'
+import LayoutCanvas from './LayoutCanvas.vue'
+import LayoutList from './LayoutList.vue'
+import { usePlayer } from './player'
+import SlotStrip from './SlotStrip.vue'
+import { useMenuOpen } from './useMenuOpen'
+import VideoTile from './VideoTile.vue'
+
+/** Editing layouts. The videos keep playing in their slots. */
+const player = usePlayer()
+const menuOpen = useMenuOpen()
+
+useHotkey('Escape', () => (player.mode = 'player'), () => ({ enabled: !menuOpen.value }))
+
+// function hover(view: SlotView | null) {
+//   player.hover(view?.participant?.id ?? null)
+// }
+</script>
+
+<template>
+  <div class="bg-background flex h-screen flex-col">
+    <header class="flex h-14 shrink-0 items-center gap-2 px-3">
+      <Tip text="Back to the player" :shortcut="formatForDisplay('Escape')">
+        <Button variant="ghost" size="icon-sm" aria-label="Back to the player" @click="player.mode = 'player'">
+          <ArrowLeft class="size-5" />
+        </Button>
+      </Tip>
+      <h1 class="text-base font-semibold tracking-tight">
+        Layouts
+      </h1>
+    </header>
+
+    <div class="flex min-h-0 flex-1 gap-6 px-6 pb-6">
+      <main class="flex min-w-0 flex-1 flex-col gap-3">
+        <SlotStrip />
+        <div class="min-h-0 flex-1">
+          <LayoutCanvas
+            editor
+            :layout="player.layout"
+            :slots="player.slots"
+            :highlighted="player.highlighted"
+            :picture-ratio="player.pictureRatio"
+            @rect="player.setRect"
+            @expand="player.expand"
+          >
+            <template #tile="{ view, picture }">
+              <VideoTile
+                :participant="view.participant!"
+                :mirror="player.mirrors.get(view.participant!.id)"
+                :picture="picture"
+                :subtitles="player.prefs.subtitles"
+                :highlighted="player.highlighted === view.participant!.id"
+                :faded="view.hidden"
+                @wake="player.wake(view.participant!.id)"
+                @reopen="player.send({ type: 'reopen', participantId: view.participant!.id })"
+              />
+            </template>
+            <template #overlay="{ view, rect }">
+              <div
+                :key="view.slot.id"
+                class="pointer-events-auto absolute flex gap-0.5 rounded-lg border bg-black/70 p-0.5 backdrop-blur-md"
+                :style="{ right: `calc(100% - ${rect.x + rect.w - 6}px)`, top: `${rect.y + 6}px` }"
+              >
+                <Tip :text="isFull(view.slot.rect) ? 'Fills the layout' : 'Expand'">
+                  <span class="inline-flex">
+                    <Button size="icon-sm" variant="ghost" :disabled="isFull(view.slot.rect)" aria-label="Expand" @click="player.expand(view.slot.id)">
+                      <Maximize2 />
+                    </Button>
+                  </span>
+                </Tip>
+                <Tip text="Remove">
+                  <Button size="icon-sm" variant="ghost" aria-label="Remove slot" @click="player.removeSlot(view.slot.id)">
+                    <Trash2 />
+                  </Button>
+                </Tip>
+              </div>
+            </template>
+          </LayoutCanvas>
+        </div>
+        <EditorBar />
+      </main>
+
+      <aside class="flex w-80 shrink-0 flex-col">
+        <LayoutList />
+      </aside>
+    </div>
+  </div>
+</template>

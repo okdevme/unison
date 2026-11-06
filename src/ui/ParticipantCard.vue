@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ParticipantView } from '@/core/protocol'
-import { ArrowUpRight, RotateCcw, Trash2 } from '@lucide/vue'
+import { ArrowUpRight, Pause, Play, RotateCcw, Trash2 } from '@lucide/vue'
 import { computed } from 'vue'
 import {
   AlertDialog,
@@ -20,17 +20,27 @@ import StatusBadge from './StatusBadge.vue'
 import Tip from './Tip.vue'
 import VideoCard from './VideoCard.vue'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   participant: ParticipantView
   anchorConnected: boolean
   followers: number
   /** The video lives in the window's active tab. */
   active: boolean
-}>()
+  /** Hovered here or in another Unison UI. */
+  highlighted?: boolean
+  /** Without the offset controls. */
+  compact?: boolean
+  /** See-through background, for cards shown over videos. */
+  translucent?: boolean
+  /** Ask before removing the main video with others; off when the parent asks itself. */
+  confirmRemove?: boolean
+}>(), { confirmRemove: true })
 const emit = defineEmits<{
   remove: []
   focus: []
   reopen: []
+  toggle: []
+  hover: [on: boolean]
   setOffset: [offset: number]
   clearOffset: []
   nudge: [delta: number]
@@ -48,6 +58,8 @@ const host = computed(() => {
   }
 })
 const name = computed(() => p.value.title || host.value || 'Video')
+/** A video awaiting its offset plays on its own: starting it at the right moment sets the offset. */
+const canToggle = computed(() => !props.compact && p.value.offset === null && p.value.status !== 'disconnected')
 </script>
 
 <template>
@@ -56,7 +68,11 @@ const name = computed(() => p.value.title || host.value || 'Video')
     :fav-icon-url="p.favIconUrl"
     :host="host"
     :active="active"
+    :highlighted="highlighted"
+    :translucent="translucent"
     actions-align="top"
+    @mouseenter="emit('hover', true)"
+    @mouseleave="emit('hover', false)"
   >
     <template #meta>
       <span class="font-mono tabular-nums">{{ formatTime(p.time) }} / {{ formatTime(p.duration) }}</span>
@@ -64,20 +80,31 @@ const name = computed(() => p.value.title || host.value || 'Video')
     </template>
 
     <template #actions>
+      <slot name="actions" />
+      <Tip
+        v-if="canToggle"
+        :text="p.playing ? 'Pause this video' : 'Play this video'"
+        hint="Starting it while the main video plays sets the offset"
+      >
+        <Button size="icon-sm" variant="ghost" :aria-label="p.playing ? 'Pause this video' : 'Play this video'" @click="emit('toggle')">
+          <Pause v-if="p.playing" />
+          <Play v-else />
+        </Button>
+      </Tip>
       <Tip v-if="p.status === 'disconnected' && p.tabId === null" text="Open the video in a new tab">
-        <Button size="icon-sm" variant="ghost" @click="emit('reopen')">
+        <Button size="icon-sm" variant="ghost" aria-label="Open the video in a new tab" @click="emit('reopen')">
           <RotateCcw />
         </Button>
       </Tip>
       <Tip v-else text="Go to tab">
-        <Button size="icon-sm" variant="ghost" @click="emit('focus')">
+        <Button size="icon-sm" variant="ghost" aria-label="Go to tab" @click="emit('focus')">
           <ArrowUpRight />
         </Button>
       </Tip>
-      <AlertDialog v-if="isAnchor && followers > 0">
+      <AlertDialog v-if="isAnchor && followers > 0 && confirmRemove">
         <Tip text="Remove and stop syncing">
           <AlertDialogTrigger as-child>
-            <Button size="icon-sm" variant="ghost">
+            <Button size="icon-sm" variant="ghost" aria-label="Remove and stop syncing">
               <Trash2 />
             </Button>
           </AlertDialogTrigger>
@@ -97,15 +124,15 @@ const name = computed(() => p.value.title || host.value || 'Video')
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      <Tip v-else text="Remove from Unison">
-        <Button size="icon-sm" variant="ghost" @click="emit('remove')">
+      <Tip v-else :text="isAnchor && followers > 0 ? 'Remove and stop syncing' : 'Remove from Unison'">
+        <Button size="icon-sm" variant="ghost" :aria-label="isAnchor && followers > 0 ? 'Remove and stop syncing' : 'Remove from Unison'" @click="emit('remove')">
           <Trash2 />
         </Button>
       </Tip>
     </template>
 
     <OffsetControl
-      v-if="!isAnchor"
+      v-if="!isAnchor && !compact"
       class="mt-3"
       :offset="p.offset"
       :can-capture="anchorConnected && p.status !== 'disconnected'"

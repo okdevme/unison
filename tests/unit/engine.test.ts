@@ -276,6 +276,43 @@ describe('propagation', () => {
     e.pause()
     expect(last('a')).toMatchObject({ time: 101, paused: true })
   })
+
+  it('global seek moves everyone and keeps the play state', () => {
+    const e = syncedPair()
+    e.seek(300)
+    expect(e.phase).toBe('paused')
+    expect(e.timelineAt(now)).toBe(300)
+    expect(last('a')).toMatchObject({ time: 300, paused: true })
+    expect(last('f')).toMatchObject({ time: 270, paused: true })
+
+    e.play()
+    now += 2000
+    e.seek(50)
+    expect(e.phase).toBe('playing')
+    expect(last('a')).toMatchObject({ time: 50, paused: false })
+    expect(last('f')).toMatchObject({ time: 20, paused: false })
+  })
+
+  it('global rate change drives everyone from the current position', () => {
+    const e = syncedPair()
+    e.play()
+    now += 4000
+    e.setRate(2)
+    expect(e.clock).toMatchObject({ time: 104, rate: 2 })
+    expect(last('a')).toMatchObject({ rate: 2, baseRate: 2 })
+    expect(last('f')).toMatchObject({ time: 74, rate: 2 })
+    now += 1000
+    expect(e.timelineAt(now)).toBe(106)
+  })
+
+  it('ignores global seeks and rates that make no sense', () => {
+    const e = syncedPair()
+    e.seek(Number.NaN)
+    e.setRate(0)
+    e.setRate(-1)
+    expect(sent).toHaveLength(0)
+    expect(e.clock).toMatchObject({ time: 100, rate: 1 })
+  })
 })
 
 describe('drift correction', () => {

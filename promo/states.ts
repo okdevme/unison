@@ -41,8 +41,11 @@ function participant(
     role,
     title: video.title,
     url: `https://${video.url}`,
+    urlKey: `https://${video.url}`,
     favIconUrl: video.favicon,
     tabId,
+    frameId: 0,
+    playing: false,
     duration: video.duration,
     ...rest,
   }
@@ -54,33 +57,45 @@ const anchor = (time: number) => participant(reaction, REACTION_TAB, 'anchor', {
 export const pickMain: ViewState = {
   phase: 'paused',
   timeline: 0,
+  rate: 1,
   finished: false,
   participants: [],
   activeTab: tab(reaction, REACTION_TAB, offset),
+  highlighted: null,
 }
 
 /** Reaction is the main video, the movie tab is active. */
 export const addMovie: ViewState = {
   phase: 'paused',
   timeline: offset,
+  rate: 1,
   finished: false,
   participants: [
     anchor(offset),
   ],
   activeTab: tab(movie, MOVIE_TAB, 0),
+  highlighted: null,
 }
 
 /** Both play in sync. */
 export const synced: ViewState = {
   phase: 'playing',
   timeline: syncedAt,
+  rate: 1,
   finished: false,
   participants: [
-    anchor(syncedAt),
-    participant(movie, MOVIE_TAB, 'follower', { status: 'synced', offset, time: syncedAt - offset }),
+    {
+      ...anchor(syncedAt),
+      playing: true,
+    },
+    {
+      ...participant(movie, MOVIE_TAB, 'follower', { status: 'synced', offset, time: syncedAt - offset }),
+      playing: true,
+    },
   ],
   activeTab: {
     ...tab(movie, MOVIE_TAB, syncedAt - offset, 'follower'),
     candidates: [],
   },
+  highlighted: null,
 }

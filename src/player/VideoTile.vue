@@ -1,0 +1,124 @@
+<script setup lang="ts">
+import type { Mirror } from './mirror'
+import type { Rect } from '@/core/layout'
+import type { ParticipantView } from '@/core/protocol'
+import { Loader2, MonitorPause, MonitorX, RotateCcw, ShieldOff } from '@lucide/vue'
+import { computed, ref, watch } from 'vue'
+import { Button } from '@/components/ui/button'
+import { formatTime } from '@/lib/time'
+import { cn } from '@/lib/utils'
+
+/** The picture of one video in its slot, with its subtitles and what keeps it from showing. */
+const props = defineProps<{
+  participant: ParticipantView
+  mirror: Mirror | undefined
+  /** Where the picture sits inside the slot, px. */
+  picture: Rect
+  subtitles: boolean
+  highlighted: boolean
+  /** Hidden from the player: shown faded in the editor. */
+  faded?: boolean
+}>()
+const emit = defineEmits<{ wake: [], reopen: [] }>()
+
+const video = ref<HTMLVideoElement>()
+
+watch([
+  video,
+  () => props.mirror?.stream ?? null,
+], ([el, stream]) => {
+  if (!el || el.srcObject === stream)
+    return
+  el.srcObject = stream
+  if (stream)
+    el.play().catch(() => {})
+}, { immediate: true })
+
+const notice = computed(() => {
+  const p = props.participant
+  const m = props.mirror
+  if (p.status === 'disconnected') {
+    return p.tabId === null
+      ? { icon: RotateCcw, text: 'The tab of this video is closed.', action: 'reopen' as const }
+      : { icon: Loader2, spin: true, text: 'Reconnecting…' }
+  }
+  if (m?.issue === 'protected')
+    return { icon: ShieldOff, text: 'This video is protected: it can only be watched in its tab.' }
+  if (m?.issue === 'cross-origin')
+    return { icon: ShieldOff, text: 'This site doesn’t let other tabs show its video. It keeps playing in its tab.' }
+  if (m?.issue === 'unsupported')
+    return { icon: MonitorX, text: 'This browser can’t show this video here. It keeps playing in its tab.' }
+  if (m?.frozen)
+    return { icon: MonitorPause, text: 'The browser paused this picture while its tab is in the background.', action: 'wake' as const }
+  if (!m?.stream)
+    return { icon: Loader2, spin: true, text: 'Connecting…' }
+  return null
+})
+
+/** Before its start or after its end the video is held on its first or last frame. */
+const idle = computed(() => {
+  const p = props.participant
+  if (p.status === 'out-of-range' && p.offset !== null)
+    return `Starts at ${formatTime(p.offset)}`
+  if (p.status === 'finished')
+    return 'Finished'
+  if (p.status === 'awaiting-offset')
+    return 'Awaiting offset'
+  return null
+})
+
+const captionSize = computed(() => `${Math.min(40, Math.max(11, props.picture.h * 0.045))}px`)
+</script>
+
+<template>
+  <div
+    :class="cn(
+      'absolute overflow-hidden rounded-lg bg-black transition-opacity',
+      highlighted && 'ring-primary ring-3',
+      faded && 'opacity-40',
+    )"
+    :style="{ left: `${picture.x}px`, top: `${picture.y}px`, width: `${picture.w}px`, height: `${picture.h}px` }"
+  >
+    <video
+      ref="video"
+      class="size-full object-contain transition-opacity"
+      :class="idle && idle !== 'Awaiting offset' && 'opacity-50'"
+      muted
+      autoplay
+      playsinline
+      disablepictureinpicture
+      draggable="false"
+    />
+
+    <div
+      v-if="subtitles && mirror?.subtitles && !notice"
+      class="pointer-events-none absolute inset-x-[6%] bottom-[7%] text-center leading-snug font-medium whitespace-pre-line text-white"
+      :style="{ fontSize: captionSize }"
+    >
+      <span class="rounded-[0.2em] bg-black/75 box-decoration-clone px-[0.35em] py-[0.05em]">{{ mirror.subtitles }}</span>
+    </div>
+
+    <div
+      v-if="idle && !notice"
+      class="text-foreground pointer-events-none absolute bottom-2 left-2 rounded-md bg-black/60 px-2 py-0.5 text-xs font-medium backdrop-blur-sm"
+    >
+      {{ idle }}
+    </div>
+
+    <div
+      v-if="notice"
+      class="text-muted-foreground absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/70 p-4 text-center text-xs leading-relaxed"
+    >
+      <component :is="notice.icon" class="size-5 shrink-0" :class="notice.spin && 'animate-spin'" />
+      <p v-if="picture.h > 90" class="max-w-64 text-balance">
+        {{ notice.text }}
+      </p>
+      <Button v-if="notice.action === 'wake'" size="sm" variant="secondary" data-no-drag @click.stop="emit('wake')">
+        Show picture
+      </Button>
+      <Button v-else-if="notice.action === 'reopen'" size="sm" variant="secondary" data-no-drag @click.stop="emit('reopen')">
+        Open the video
+      </Button>
+    </div>
+  </div>
+</template>

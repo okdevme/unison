@@ -1,18 +1,23 @@
 <script setup lang="ts">
 import type { TooltipContentProps } from 'reka-ui'
 import { ref } from 'vue'
+import { Kbd } from '@/components/ui/kbd'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
-const props = defineProps<{
+export interface TipProps {
   text: string
   /** Never show the tooltip. */
   disabled?: boolean
   /** Secondary line below the text. */
   hint?: string
+  /** Keyboard shortcut of the action, already formatted for display. */
+  shortcut?: string
   side?: TooltipContentProps['side']
   /** Only show the tooltip when the trigger's text is cut off by `truncate`. */
   truncated?: boolean
-}>()
+}
+
+const props = defineProps<TipProps>()
 
 const open = ref(false)
 const trigger = ref<InstanceType<typeof TooltipTrigger>>()
@@ -35,7 +40,12 @@ function update(value: boolean) {
       <slot />
     </TooltipTrigger>
     <TooltipContent :side="side" class="max-w-64 break-words">
-      <div>{{ text }}</div>
+      <div class="flex items-center gap-2">
+        <span>{{ text }}</span>
+        <Kbd v-if="shortcut">
+          {{ shortcut }}
+        </Kbd>
+      </div>
       <div v-if="hint" class="text-background/70 mt-0.5 text-[11px]">
         {{ hint }}
       </div>

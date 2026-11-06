@@ -22,6 +22,24 @@ buffers or shows an ad, the others pause and everything resumes together with th
 
 The **side panel** button in the popup opens Unison in a panel that stays open while you interact with the page.
 
+### Unison Player
+
+Once a main video and at least one synced video are set up, **Open Unison Player** at the bottom of the popup opens
+(or brings back) a tab that shows all videos together. The videos keep playing in their own tabs, which also keep
+the sound: the player shows their pictures and subtitles and controls playback for all of them.
+
+- **Player mode**: regular player controls, a timeline with a lane per video, and the cards of the videos at the top
+  (drag them to swap slots, the eye hides a video from the player while it keeps playing). Hovering a video shows its
+  card with the offset controls. Videos can be dragged and resized right away; edges and centers snap, resizing keeps
+  the picture ratio unless Ctrl is held. Double-click expands a video.
+- **Layouts**: **Auto** fits the videos to the window. Changing it starts a new unsaved layout; unsaved layouts and
+  changes are marked with a yellow dot and can be saved from its hover card. The picked layout is remembered for the
+  main video and as the default.
+- **Edit mode** (pencil button or `E`, `Esc` to leave): slots in stacking order, the layout list, name, aspect ratio
+  and undo/redo. Removing a slot removes its video from Unison.
+- `?` lists every keyboard shortcut; playback keys follow YouTube (`K`/`Space`, `J`/`L`, arrows, `0`–`9`, `<`/`>`,
+  `,`/`.`, `F`, `C`).
+
 ## How it works
 
 ```
@@ -45,6 +63,11 @@ content script (every frame) ── runtime messages ──► background (SyncE
     A video that plays to its end finishes normally. Once every video has finished, the timeline stops, and
     "Play all again" starts over from the start of the earliest video.
   - Disconnected videos are retried until their tab is closed or they are removed; the others keep playing.
+- **Unison Player** (`src/player`, page `player.html`) is another UI client of the background. For each bound video
+  it opens a port straight to the video's frame; the content script captures the element (`captureStream()`) and
+  sends the picture over a local WebRTC connection, along with the picture size and the shown subtitles (the showing
+  text track, or the caption element of the site's player). Layout geometry lives in `src/core/layout.ts`; saved
+  layouts and player preferences are kept in `storage.local`.
 
 ### Persistence and reconnection
 
@@ -104,3 +127,11 @@ pnpm promo:render --theme light   # promo/out/light/*.png; pass scene ids to ren
 - Firefox has no Chrome-style side panel; the sidebar is used instead.
 - After a browser restart, the browser may block programmatic playback until you click a video once; such videos
   are marked “Needs a click”.
+- Unison Player:
+  - Protected (DRM) videos and cross-origin videos served without CORS can't be shown; they keep playing in their
+    tabs.
+  - Chrome stops decoding videos whose tab stayed in the background for a while before the player started showing
+    them. The player detects the still picture and offers **Show picture**, which flashes the tab once.
+  - Pictures arrive slightly later than the sound of the tabs (WebRTC latency). There are no volume controls yet.
+  - Firefox support is best effort: `mozCaptureStream` silences the element, so the content script plays the
+    captured sound back in the tab.

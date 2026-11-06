@@ -13,6 +13,10 @@ defineProps<{
   candidate?: boolean
   /** The video lives in the window's active tab. */
   active?: boolean
+  /** The video is hovered here or in another Unison UI. */
+  highlighted?: boolean
+  /** See-through background, for cards shown over videos. */
+  translucent?: boolean
   actionsAlign: 'top' | 'center'
 }>()
 </script>
@@ -20,9 +24,10 @@ defineProps<{
 <template>
   <div
     :class="cn(
-      'rounded-lg border p-3',
-      candidate ? 'hover:border-primary/50 border-dashed transition-colors' : 'bg-card shadow-xs',
+      'rounded-lg border p-3 transition-colors',
+      candidate ? 'hover:border-primary/50 border-dashed' : translucent ? 'bg-background/60 backdrop-blur-md' : 'bg-card shadow-xs',
       active && 'border-primary/40',
+      highlighted && 'border-primary ring-primary/30 ring-2',
     )"
   >
     <div class="flex items-start gap-2.5">

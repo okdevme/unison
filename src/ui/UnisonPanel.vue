@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { CandidateView, UiMessage, ViewState } from '@/core/protocol'
-import { Loader2, PanelRight, Pause, Play, RotateCcw, Square } from '@lucide/vue'
+import { Loader2, MonitorPlay, PanelRight, Pause, Play, RotateCcw, Square } from '@lucide/vue'
 import { computed } from 'vue'
 import icon from '@/assets/icon.svg'
 import {
@@ -23,7 +23,7 @@ import Tip from './Tip.vue'
 
 /** The Unison UI for a given view state; commands are emitted, not sent. */
 const props = defineProps<{ mode: 'popup' | 'sidepanel', state: ViewState | null }>()
-const emit = defineEmits<{ send: [message: UiMessage], openSidePanel: [] }>()
+const emit = defineEmits<{ send: [message: UiMessage], openSidePanel: [], openPlayer: [] }>()
 
 const state = computed(() => props.state)
 const send = (message: UiMessage) => emit('send', message)
@@ -41,6 +41,13 @@ function add(c: CandidateView) {
     tabId: c.tabId,
     frameId: c.frameId,
     candidateId: c.candidateId,
+  })
+}
+
+function hover(participantId: string, on: boolean) {
+  send({
+    type: 'hover',
+    participantId: on ? participantId : null,
   })
 }
 
@@ -133,6 +140,8 @@ function highlight(c: CandidateView | null) {
             :anchor-connected="anchor.status !== 'disconnected'"
             :followers="followers.length"
             :active="state.activeTab?.participantId === anchor.id"
+            :highlighted="state.highlighted === anchor.id"
+            @hover="hover(anchor.id, $event)"
             @remove="send({ type: 'remove', participantId: anchor.id })"
             @focus="send({ type: 'focus', participantId: anchor.id })"
             @reopen="send({ type: 'reopen', participantId: anchor.id })"
@@ -158,9 +167,12 @@ function highlight(c: CandidateView | null) {
             :anchor-connected="anchor.status !== 'disconnected'"
             :followers="0"
             :active="state.activeTab?.participantId === f.id"
+            :highlighted="state.highlighted === f.id"
+            @hover="hover(f.id, $event)"
             @remove="send({ type: 'remove', participantId: f.id })"
             @focus="send({ type: 'focus', participantId: f.id })"
             @reopen="send({ type: 'reopen', participantId: f.id })"
+            @toggle="send({ type: 'toggle', participantId: f.id })"
             @set-offset="send({ type: 'set-offset', participantId: f.id, offset: $event })"
             @clear-offset="send({ type: 'clear-offset', participantId: f.id })"
             @nudge="send({ type: 'nudge', participantId: f.id, delta: $event })"
@@ -179,6 +191,12 @@ function highlight(c: CandidateView | null) {
       <div v-else class="text-muted-foreground flex items-center justify-center gap-2 p-8 text-sm">
         <Loader2 class="size-4 animate-spin" /> Connecting…
       </div>
+      <footer v-if="state && anchor && followers.length" class="border-t p-4 pt-3">
+        <Button class="w-full" variant="secondary" @click="emit('openPlayer')">
+          <MonitorPlay />
+          Open Unison Player
+        </Button>
+      </footer>
     </div>
   </TooltipProvider>
 </template>

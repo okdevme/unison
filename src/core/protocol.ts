@@ -15,6 +15,8 @@ export type BackgroundMessage
   = | { type: 'bind', participantId: string, candidateId: string }
     | { type: 'unbind', participantId: string }
     | { type: 'apply', participantId: string, command: ApplyCommand }
+    /** Play or pause the video as if the user clicked it, so that the engine sees a user action. */
+    | { type: 'toggle', participantId: string }
     | { type: 'poll', participantId: string }
     | { type: 'highlight', candidateId: string | null }
     | { type: 'rescan' }
@@ -37,9 +39,14 @@ export interface ParticipantView {
   role: Role
   title: string
   url: string
+  /** Identifies the same video across sessions. */
+  urlKey: string
   favIconUrl?: string
   tabId: number | null
+  frameId: number
   status: ParticipantStatus
+  /** The video itself plays, whatever the timeline does (e.g. a video awaiting its offset). */
+  playing: boolean
   offset: number | null
   time: number | null
   duration: number | null
@@ -59,10 +66,14 @@ export interface ActiveTabView {
 export interface ViewState {
   phase: Phase
   timeline: number
+  /** Timeline playback rate. */
+  rate: number
   /** Every video has played to its end. */
   finished: boolean
   participants: ParticipantView[]
   activeTab: ActiveTabView | null
+  /** Participant whose card is hovered in any Unison UI. */
+  highlighted: string | null
 }
 
 export type UiMessage
@@ -75,9 +86,36 @@ export type UiMessage
     | { type: 'nudge', participantId: string, delta: number }
     | { type: 'capture-offset', participantId: string }
     | { type: 'highlight', tabId: number, frameId: number, candidateId: string | null }
+    | { type: 'hover', participantId: string | null }
     | { type: 'focus', participantId: string }
     | { type: 'reopen', participantId: string }
+    | { type: 'toggle', participantId: string }
     | { type: 'play' }
     | { type: 'pause' }
+    | { type: 'seek', time: number }
+    | { type: 'set-rate', rate: number }
 
 export interface BackgroundUiMessage { type: 'state', state: ViewState }
+
+// --------------------------------------------------- player <-> content script
+
+/** Port opened by the Unison Player to the frame of a bound video to receive its picture. */
+export const MIRROR_PORT = 'unison-mirror'
+
+export type MirrorRequest
+  = | { type: 'start', participantId: string }
+    | { type: 'answer', sdp: string }
+    | { type: 'ice', candidate: RTCIceCandidateInit }
+
+/** Why a video cannot be shown in the player. */
+export type MirrorIssue = 'protected' | 'cross-origin' | 'unsupported'
+
+export type MirrorEvent
+  = | { type: 'offer', sdp: string }
+    | { type: 'ice', candidate: RTCIceCandidateInit }
+    | { type: 'size', width: number, height: number }
+    | { type: 'subtitles', text: string | null }
+    /** The browser stopped decoding the picture because the tab is in the background. */
+    | { type: 'frozen', frozen: boolean }
+    /** Sent first on every connection; null when the picture can be shown. */
+    | { type: 'issue', issue: MirrorIssue | null }

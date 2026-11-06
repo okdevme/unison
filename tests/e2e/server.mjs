@@ -6,7 +6,7 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../fixtures')
-const types = { '.html': 'text/html', '.webm': 'video/webm' }
+const types = { '.html': 'text/html', '.webm': 'video/webm', '.vtt': 'text/vtt' }
 const port = Number(process.env.PORT ?? 4517)
 
 createServer((req, res) => {

@@ -380,6 +380,11 @@ export class Hub {
     port.onDisconnect.addListener(() => {
       this.clients.delete(client)
       this.clearHighlights()
+      // A popup closed while one of its cards was hovered.
+      if (this.hovered?.client === client) {
+        this.hovered = null
+        this.schedulePush()
+      }
     })
     port.onMessage.addListener(message => void this.onUiMessage(client, message as UiMessage))
     for (const message of early)
@@ -387,6 +392,8 @@ export class Hub {
   }
 
   private highlighted: { tabId: number, frameId: number } | null = null
+  /** Participant hovered in some UI, highlighted in every UI. */
+  private hovered: { participantId: string, client: UiClient } | null = null
 
   private clearHighlights(): void {
     if (!this.highlighted)
@@ -442,6 +449,20 @@ export class Hub {
           this.sendToFrame(message.tabId, message.frameId, { type: 'highlight', candidateId: message.candidateId })
         }
         break
+      case 'hover': {
+        this.clearHighlights()
+        const p = message.participantId
+          ? this.engine.get(message.participantId)
+          : undefined
+        this.hovered = p
+          ? { participantId: p.id, client }
+          : null
+        if (p?.tabId != null && p.candidateId && this.engine.isConnected(p.id)) {
+          this.highlighted = { tabId: p.tabId, frameId: p.frameId }
+          this.sendToFrame(p.tabId, p.frameId, { type: 'highlight', candidateId: p.candidateId })
+        }
+        break
+      }
       case 'focus': {
         const p = this.engine.get(message.participantId)
         if (p?.tabId != null) {
@@ -462,11 +483,23 @@ export class Hub {
         }
         break
       }
+      case 'toggle': {
+        const p = this.engine.get(message.participantId)
+        if (p?.tabId != null && this.engine.isConnected(p.id))
+          this.sendToFrame(p.tabId, p.frameId, { type: 'toggle', participantId: p.id })
+        break
+      }
       case 'play':
         this.engine.play()
         break
       case 'pause':
         this.engine.pause()
+        break
+      case 'seek':
+        this.engine.seek(message.time)
+        break
+      case 'set-rate':
+        this.engine.setRate(message.rate)
         break
     }
     this.updateTimer()
@@ -523,6 +556,11 @@ export class Hub {
   }
 
   private unbind(p: ParticipantRecord): void {
+    // A removed card gets no mouseleave.
+    if (this.hovered?.participantId === p.id) {
+      this.hovered = null
+      this.clearHighlights()
+    }
     if (p.tabId !== null)
       this.sendToFrame(p.tabId, p.frameId, { type: 'unbind', participantId: p.id })
   }
@@ -535,9 +573,12 @@ export class Hub {
       role: record.role,
       title: record.title,
       url: record.url,
+      urlKey: record.urlKey,
       favIconUrl: record.favIconUrl,
       tabId: record.tabId,
+      frameId: record.frameId,
       status,
+      playing: status !== 'disconnected' && engine.lastReport(record.id)?.paused === false,
       offset: record.offset,
       time,
       duration: duration ?? (record.duration > 0
@@ -573,12 +614,17 @@ export class Hub {
         restricted: !!url && !/^(?:https?|file):/.test(url),
       }
     }
+    const hovered = this.hovered?.participantId
     return {
       phase: engine.phase,
       timeline: engine.timelineAt(now),
+      rate: engine.clock.rate,
       finished: engine.phase === 'paused' && engine.finished,
       participants,
       activeTab,
+      highlighted: hovered && engine.get(hovered)
+        ? hovered
+        : null,
     }
   }
 

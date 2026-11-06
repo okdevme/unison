@@ -1,10 +1,13 @@
+import type { Browser } from 'wxt/browser'
 import type { ContentScriptContext } from 'wxt/utils/content-script-context'
-import type { BackgroundMessage, BindResponse, ContentMessage, PollResponse } from '@/core/protocol'
+import type { BackgroundMessage, BindResponse, ContentMessage, MirrorRequest, PollResponse } from '@/core/protocol'
 import type { Candidate } from '@/core/types'
 import { browser } from 'wxt/browser'
+import { MIRROR_PORT } from '@/core/protocol'
 import { VideoController } from './controller'
 import { describe, findVideos, signature, videoId } from './detector'
 import { Highlighter } from './highlight'
+import { MirrorSource } from './mirror'
 
 const SCAN_INTERVAL_MS = 1500
 
@@ -20,6 +23,8 @@ export class Agent {
   private lastSignature = ''
   private scanTimer: number | null = null
   private highlighter = new Highlighter()
+  /** Unison Player connections showing the bound video. */
+  private mirrors = new Set<MirrorSource>()
 
   constructor(private ctx: ContentScriptContext) {}
 
@@ -42,13 +47,34 @@ export class Agent {
       return false
     }
     browser.runtime.onMessage.addListener(listener)
+    const onConnect = (port: Browser.runtime.Port) => {
+      if (port.name === MIRROR_PORT)
+        this.acceptMirror(port)
+    }
+    browser.runtime.onConnect.addListener(onConnect)
     this.ctx.onInvalidated(() => {
       browser.runtime.onMessage.removeListener(listener)
-      this.binding?.controller.dispose()
-      this.binding = null
+      browser.runtime.onConnect.removeListener(onConnect)
+      this.unbind()
       this.highlighter.clear()
     })
     this.scan()
+  }
+
+  /** The player names the participant it wants; it is shown only while this frame plays it. */
+  private acceptMirror(port: Browser.runtime.Port): void {
+    const start = (message: unknown) => {
+      port.onMessage.removeListener(start)
+      const request = message as MirrorRequest
+      if (request.type !== 'start' || this.binding?.participantId !== request.participantId) {
+        port.disconnect()
+        return
+      }
+      const mirror = new MirrorSource(port, this.binding.controller.video)
+      this.mirrors.add(mirror)
+      port.onDisconnect.addListener(() => this.mirrors.delete(mirror))
+    }
+    port.onMessage.addListener(start)
   }
 
   private handle(message: BackgroundMessage): BindResponse | PollResponse | { ok: boolean } | undefined {
@@ -63,6 +89,11 @@ export class Agent {
         if (this.binding?.participantId !== message.participantId)
           return { ok: false }
         this.binding.controller.apply(message.command)
+        return { ok: true }
+      case 'toggle':
+        if (this.binding?.participantId !== message.participantId)
+          return { ok: false }
+        this.binding.controller.toggle()
         return { ok: true }
       case 'poll':
         if (this.binding?.participantId !== message.participantId)
@@ -113,6 +144,9 @@ export class Agent {
   }
 
   private unbind(): void {
+    for (const mirror of this.mirrors)
+      mirror.close()
+    this.mirrors.clear()
     this.binding?.controller.dispose()
     this.binding = null
   }
