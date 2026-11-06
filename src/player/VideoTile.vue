@@ -111,7 +111,7 @@ const captionSize = computed(() => `${Math.min(40, Math.max(11, props.picture.h 
       class="pointer-events-none absolute inset-x-[6%] bottom-[7%] text-center leading-snug font-medium whitespace-pre-line text-white"
       :style="{ fontSize: captionSize }"
     >
-      <span class="rounded-[0.2em] bg-black/75 box-decoration-clone px-[0.35em] py-[0.05em]">{{ mirror.subtitles }}</span>
+      <span class="rounded-[0.2em] bg-black/75 inline-block px-[0.35em] py-[0.05em]">{{ mirror.subtitles }}</span>
     </div>
 
     <div

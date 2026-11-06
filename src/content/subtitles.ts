@@ -49,8 +49,9 @@ function clean(text: string): string | null {
     : null
 }
 
+/** Rendered, and not part of the controls. Leaves out `<track id="...subtitles-1">` elements and closed menus. */
 function looksLikeCaptions(el: HTMLElement): boolean {
-  return !el.closest(CONTROLS) && !el.querySelector(CONTROLS)
+  return el.getClientRects().length > 0 && !el.closest(CONTROLS) && !el.querySelector(CONTROLS)
 }
 
 /** Caption element of the player around `video`: known players first, then elements named like captions. */

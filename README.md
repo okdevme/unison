@@ -66,7 +66,9 @@ content script (every frame) ── runtime messages ──► background (SyncE
 - **Unison Player** (`src/player`, page `player.html`) is another UI client of the background. For each bound video
   it opens a port straight to the video's frame; the content script captures the element (`captureStream()`) and
   sends the picture over a local WebRTC connection, along with the picture size and the shown subtitles (the showing
-  text track, or the caption element of the site's player). The player reports the device pixels each picture is
+  text track, or the caption element of the site's player). Hidden tabs get no animation frames, and many players
+  draw their subtitles in them, so while mirrored, a hidden page's frame callbacks run from a timer instead
+  (`src/content/animation.ts`, in the page's own world). The player reports the device pixels each picture is
   shown at, and the tab encodes it at that size (never larger than the original), at a high bitrate, with a hardware
   encoder when the device has one and without WebRTC's own resolution/frame-rate adaptation (`src/core/encoding.ts`).
   Pictures no tile shows are paused. Layout geometry lives in `src/core/layout.ts`; saved layouts and player

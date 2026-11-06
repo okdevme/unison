@@ -3,6 +3,7 @@ import type { Encoding, Size } from '@/core/encoding'
 import type { MirrorEvent, MirrorIssue, MirrorRequest } from '@/core/protocol'
 import { encodingFor, rankCodecs } from '@/core/encoding'
 import { highBitrate } from '@/core/sdp'
+import { keepAnimating } from './animation'
 import { SubtitleReader } from './subtitles'
 
 type Capturable = HTMLVideoElement & {
@@ -106,6 +107,8 @@ export class MirrorSource {
   private stream: MediaStream | null = null
   private firefox = false
   private subtitles: SubtitleReader | null = null
+  /** Players draw their subtitles in animation frames, which hidden tabs don't get otherwise. */
+  private readonly animating = keepAnimating()
   /** Signaling is handled in order: a candidate must not overtake the description it belongs to. */
   private queue: Promise<unknown> = Promise.resolve()
   /** Device pixels the player shows the picture at; null until it tells. */
@@ -153,6 +156,7 @@ export class MirrorSource {
     clearInterval(this.timer)
     this.abort.abort()
     this.subtitles?.dispose()
+    this.animating()
     this.pc.close()
     // Firefox captures are reused: stopping them would silence the page.
     if (this.stream && !this.firefox) {

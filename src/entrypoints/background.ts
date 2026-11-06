@@ -54,18 +54,24 @@ export default defineBackground(() => {
 
 /** Content scripts are not injected into tabs that were open before install/update. */
 async function injectIntoOpenTabs(): Promise<void> {
-  const files = ['/content-scripts/content.js' as const]
   const tabs = await browser.tabs.query({
     url: ['http://*/*', 'https://*/*', 'file:///*'],
   })
   await Promise.allSettled(
-    tabs.map(tab =>
+    tabs.flatMap(tab =>
       tab.id === undefined || tab.discarded
-        ? undefined
-        : browser.scripting.executeScript({
-            target: { tabId: tab.id, allFrames: true },
-            files,
-          }),
+        ? []
+        : [
+            browser.scripting.executeScript({
+              target: { tabId: tab.id, allFrames: true },
+              files: ['/content-scripts/content.js'],
+            }),
+            browser.scripting.executeScript({
+              target: { tabId: tab.id, allFrames: true },
+              files: ['/content-scripts/animation.js'],
+              world: 'MAIN',
+            }),
+          ],
     ),
   )
 }
