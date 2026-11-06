@@ -3,7 +3,7 @@ import type { Mirror } from './mirror'
 import type { Rect } from '@/core/layout'
 import type { ParticipantView } from '@/core/protocol'
 import { Loader2, MonitorPause, MonitorX, RotateCcw, ShieldOff } from '@lucide/vue'
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { formatTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
@@ -33,6 +33,22 @@ watch([
   if (stream)
     el.play().catch(() => {})
 }, { immediate: true })
+
+// The tab sends the picture at the size it is shown at.
+const tile = {}
+watch([
+  () => props.mirror,
+  () => props.picture.w,
+  () => props.picture.h,
+], ([mirror, w, h], old) => {
+  if (old?.[0] && old[0] !== mirror)
+    old[0].show(tile, null)
+  mirror?.show(tile, {
+    width: Math.round(w * devicePixelRatio),
+    height: Math.round(h * devicePixelRatio),
+  })
+}, { immediate: true })
+onBeforeUnmount(() => props.mirror?.show(tile, null))
 
 const notice = computed(() => {
   const p = props.participant

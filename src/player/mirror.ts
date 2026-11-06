@@ -1,4 +1,5 @@
 import type { Browser } from 'wxt/browser'
+import type { Size } from '@/core/encoding'
 import type { MirrorEvent, MirrorIssue, MirrorRequest, ParticipantView } from '@/core/protocol'
 import { onScopeDispose, shallowReactive, watch } from 'vue'
 import { browser } from 'wxt/browser'
@@ -15,10 +16,21 @@ export interface Mirror {
   /** Size of the original picture, 0 until known. */
   width: number
   height: number
+  /**
+   * Report the device pixels a tile shows the picture at, null once it no longer does. The tab sends the picture at
+   * the largest size shown and pauses it while no tile shows it.
+   */
+  show: (tile: object, view: Size | null) => void
 }
 
 const RETRY_MS = 1000
 const MAX_RETRY_MS = 8000
+/**
+ * Sizes are sent once they settle, as each one can make the tab reconfigure its encoder: quickly when the picture must
+ * grow, slowly when it could shrink or pause, so switching layouts back and forth leaves the encoder alone.
+ */
+const GROW_DELAY_MS = 250
+const SHRINK_DELAY_MS = 3000
 
 /** One connection to a tab at a time, reconnecting until closed. */
 class MirrorSink {
@@ -27,6 +39,9 @@ class MirrorSink {
   private queue: Promise<unknown> = Promise.resolve()
   private retry: ReturnType<typeof setTimeout> | null = null
   private delay = RETRY_MS
+  private viewTimer: ReturnType<typeof setTimeout> | null = null
+  /** The size the tab was last told, for this connection. */
+  private sentView: Size | null = null
   private closed = false
 
   constructor(
@@ -34,6 +49,7 @@ class MirrorSink {
     readonly tabId: number,
     readonly frameId: number,
     private readonly state: Mirror,
+    private readonly view: () => Size,
   ) {
     this.connect()
   }
@@ -42,7 +58,34 @@ class MirrorSink {
     this.closed = true
     if (this.retry)
       clearTimeout(this.retry)
+    if (this.viewTimer)
+      clearTimeout(this.viewTimer)
     this.teardown()
+  }
+
+  viewChanged(): void {
+    if (this.viewTimer)
+      clearTimeout(this.viewTimer)
+    this.viewTimer = null
+    const view = this.view()
+    const sent = this.sentView
+    if (sent && view.width === sent.width && view.height === sent.height)
+      return
+    const grows = !sent || view.width > sent.width || view.height > sent.height
+    this.viewTimer = setTimeout(() => {
+      this.viewTimer = null
+      this.postView()
+    }, grows
+      ? GROW_DELAY_MS
+      : SHRINK_DELAY_MS)
+  }
+
+  private postView(): void {
+    this.sentView = this.view()
+    this.post({
+      type: 'view',
+      ...this.sentView,
+    })
   }
 
   private connect(): void {
@@ -83,6 +126,7 @@ class MirrorSink {
         this.reconnect()
     })
     this.post({ type: 'start', participantId: this.participantId })
+    this.postView()
   }
 
   private async onMessage(pc: RTCPeerConnection, message: MirrorEvent): Promise<void> {
@@ -154,6 +198,18 @@ class MirrorSink {
 export function useMirrors(participants: () => readonly ParticipantView[]): ReadonlyMap<string, Mirror> {
   const mirrors = shallowReactive(new Map<string, Mirror>())
   const sinks = new Map<string, MirrorSink>()
+  /** Sizes shown by each tile, by participant id. */
+  const views = new Map<string, Map<object, Size>>()
+
+  /** The largest size shown, empty when no tile shows the picture. */
+  const viewOf = (id: string): Size => {
+    let best: Size = { width: 0, height: 0 }
+    for (const size of views.get(id)?.values() ?? []) {
+      if (size.width * size.height > best.width * best.height)
+        best = size
+    }
+    return best
+  }
 
   const stop = (id: string) => {
     sinks.get(id)?.close()
@@ -168,6 +224,7 @@ export function useMirrors(participants: () => readonly ParticipantView[]): Read
       if (!present.has(id)) {
         stop(id)
         mirrors.delete(id)
+        views.delete(id)
       }
     }
     for (const p of list) {
@@ -180,6 +237,17 @@ export function useMirrors(participants: () => readonly ParticipantView[]): Read
           subtitles: null,
           width: 0,
           height: 0,
+          show: (tile, view) => {
+            if (mirrors.get(p.id) !== state)
+              return
+            const shown = views.get(p.id) ?? new Map<object, Size>()
+            views.set(p.id, shown)
+            if (view)
+              shown.set(tile, view)
+            else
+              shown.delete(tile)
+            sinks.get(p.id)?.viewChanged()
+          },
         })
         mirrors.set(p.id, state)
       }
@@ -188,7 +256,7 @@ export function useMirrors(participants: () => readonly ParticipantView[]): Read
       if (sink && (!live || sink.tabId !== p.tabId || sink.frameId !== p.frameId))
         stop(p.id)
       if (live && !sinks.has(p.id))
-        sinks.set(p.id, new MirrorSink(p.id, p.tabId!, p.frameId, state))
+        sinks.set(p.id, new MirrorSink(p.id, p.tabId!, p.frameId, state, () => viewOf(p.id)))
     }
   }, { immediate: true })
 

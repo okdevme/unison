@@ -1,12 +1,13 @@
 const VIDEO_CODEC = /^a=rtpmap:(\d+) (?:VP8|VP9|H264|H265|AV1)\/90000/i
-const BITRATES = 'x-google-start-bitrate=8000;x-google-min-bitrate=1000'
+/** kbit/s. The connection is local: no reason to probe from a low start or to back off far. */
+const BITRATES = 'x-google-start-bitrate=50000;x-google-min-bitrate=10000;x-google-max-bitrate=150000'
 
 /**
- * Let a local WebRTC video start at a high bitrate. Chrome otherwise starts at a few hundred kbit/s, picks a matching
- * low resolution and keeps it for a long while. Applied to the description the sender receives; other browsers
- * ignore the parameters.
+ * Let a local WebRTC video run at a high bitrate from the start. Chrome otherwise starts at a few hundred kbit/s,
+ * picks a matching low resolution and climbs back for a long while. Applied to the description the sender receives;
+ * other browsers ignore the parameters.
  */
-export function startFast(sdp: string): string {
+export function highBitrate(sdp: string): string {
   const lines = sdp.split('\r\n')
   const video = new Set(lines.flatMap(line => VIDEO_CODEC.exec(line)?.[1] ?? []))
   const withParams = new Set(lines.flatMap(line => /^a=fmtp:(\d+) /.exec(line)?.[1] ?? []))

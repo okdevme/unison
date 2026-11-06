@@ -66,8 +66,11 @@ content script (every frame) ── runtime messages ──► background (SyncE
 - **Unison Player** (`src/player`, page `player.html`) is another UI client of the background. For each bound video
   it opens a port straight to the video's frame; the content script captures the element (`captureStream()`) and
   sends the picture over a local WebRTC connection, along with the picture size and the shown subtitles (the showing
-  text track, or the caption element of the site's player). Layout geometry lives in `src/core/layout.ts`; saved
-  layouts and player preferences are kept in `storage.local`.
+  text track, or the caption element of the site's player). The player reports the device pixels each picture is
+  shown at, and the tab encodes it at that size (never larger than the original), at a high bitrate, with a hardware
+  encoder when the device has one and without WebRTC's own resolution/frame-rate adaptation (`src/core/encoding.ts`).
+  Pictures no tile shows are paused. Layout geometry lives in `src/core/layout.ts`; saved layouts and player
+  preferences are kept in `storage.local`.
 
 ### Persistence and reconnection
 
@@ -133,5 +136,7 @@ pnpm promo:render --theme light   # promo/out/light/*.png; pass scene ids to ren
   - Chrome stops decoding videos whose tab stayed in the background for a while before the player started showing
     them. The player detects the still picture and offers **Show picture**, which flashes the tab once.
   - Pictures arrive slightly later than the sound of the tabs (WebRTC latency). There are no volume controls yet.
+  - Pictures are re-encoded by the tabs. Without a hardware encoder, large pictures (4K shown full screen) can fall
+    below the frame rate of the original.
   - Firefox support is best effort: `mozCaptureStream` silences the element, so the content script plays the
     captured sound back in the tab.

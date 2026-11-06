@@ -182,6 +182,24 @@ test('a video awaiting its offset is started from the player and joins the timel
   await expect.poll(async () => (await driver.state())?.participants.find(p => p.id === follower)?.offset ?? null).not.toBeNull()
 })
 
+test('the tabs send the pictures at the size they are shown at', async ({ context, driver, extensionId }) => {
+  // The fixture is 320 × 180: shrink the player to under half of that, as smaller changes keep the encoder.
+  const { a } = await pair(context, driver, 0)
+  await video.play(a)
+  const player = await openPlayer(context, extensionId)
+  const widths = () => player.evaluate(() => [
+    ...document.querySelectorAll('video'),
+  ].map(v => v.videoWidth))
+  await expect.poll(widths, { timeout: 15_000 }).toEqual([320, 320])
+
+  await player.setViewportSize({ width: 300, height: 170 })
+  await expect.poll(async () => Math.max(...await widths()), { timeout: 15_000 }).toBeLessThan(320)
+  // Never fewer pixels than shown.
+  await expect.poll(() => player.evaluate(() => [
+    ...document.querySelectorAll('video'),
+  ].every(v => v.videoWidth >= Math.floor(v.clientWidth * devicePixelRatio)))).toBe(true)
+})
+
 test('the popup opens one player tab', async ({ context, driver, extensionId }) => {
   await pair(context, driver)
   const popup = await context.newPage()

@@ -106,6 +106,8 @@ export type MirrorRequest
   = | { type: 'start', participantId: string }
     | { type: 'answer', sdp: string }
     | { type: 'ice', candidate: RTCIceCandidateInit }
+    /** Device pixels the picture is shown at, 0 × 0 when it isn't. The tab sends no more than that. */
+    | { type: 'view', width: number, height: number }
 
 /** Why a video cannot be shown in the player. */
 export type MirrorIssue = 'protected' | 'cross-origin' | 'unsupported'

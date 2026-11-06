@@ -1,6 +1,8 @@
 import type { Browser } from 'wxt/browser'
+import type { Encoding, Size } from '@/core/encoding'
 import type { MirrorEvent, MirrorIssue, MirrorRequest } from '@/core/protocol'
-import { startFast } from '@/core/sdp'
+import { encodingFor, rankCodecs } from '@/core/encoding'
+import { highBitrate } from '@/core/sdp'
 import { SubtitleReader } from './subtitles'
 
 type Capturable = HTMLVideoElement & {
@@ -8,9 +10,9 @@ type Capturable = HTMLVideoElement & {
   mozCaptureStream?: () => MediaStream
 }
 
-/** Plenty for a local connection; the encoder still adapts to the CPU. */
-const MAX_BITRATE = 20_000_000
 const FROZEN_CHECK_MS = 1000
+/** The picture is already sized to what the player shows: WebRTC must not shrink it or drop frames on top. */
+const KEEP_PICTURE = 'maintain-framerate-and-resolution'
 
 /** Firefox's mozCaptureStream silences the element for good, so its capture is kept and played back instead. */
 const firefoxCaptures = new WeakMap<HTMLVideoElement, MediaStream>()
@@ -24,6 +26,42 @@ function replayAudio(stream: MediaStream): void {
   stream.addEventListener('addtrack', update)
   stream.addEventListener('removetrack', update)
   update()
+}
+
+/** Put the codecs this device encodes in hardware first: software encoders fall behind on large pictures. */
+async function preferHardware(transceiver: RTCRtpTransceiver, size: Size): Promise<void> {
+  const codecs = RTCRtpSender.getCapabilities?.('video')?.codecs
+  if (!codecs || !transceiver.setCodecPreferences)
+    return
+  const hardware = new Set<RTCRtpCodec>()
+  const { maxBitrate } = encodingFor(size, null)
+  await Promise.all(codecs.map(async (codec) => {
+    try {
+      const info = await navigator.mediaCapabilities.encodingInfo({
+        type: 'webrtc',
+        video: {
+          contentType: codec.sdpFmtpLine
+            ? `${codec.mimeType};${codec.sdpFmtpLine}`
+            : codec.mimeType,
+          width: size.width,
+          height: size.height,
+          bitrate: maxBitrate,
+          framerate: 60,
+        },
+      })
+      if (info.powerEfficient)
+        hardware.add(codec)
+    }
+    catch {
+      // Not a video codec, or the browser can't tell.
+    }
+  }))
+  try {
+    transceiver.setCodecPreferences(rankCodecs(codecs, hardware))
+  }
+  catch {
+    // Keep the browser's order.
+  }
 }
 
 function capture(video: HTMLVideoElement): { stream: MediaStream, firefox: boolean } | MirrorIssue {
@@ -70,6 +108,11 @@ export class MirrorSource {
   private subtitles: SubtitleReader | null = null
   /** Signaling is handled in order: a candidate must not overtake the description it belongs to. */
   private queue: Promise<unknown> = Promise.resolve()
+  /** Device pixels the player shows the picture at; null until it tells. */
+  private view: Size | null = null
+  private negotiated = false
+  /** The encoding last given to the sender, and the size of the picture it was for. */
+  private encoding: { source: Size, encoding: Encoding } | null = null
   private frames = -1
   private stalls = 0
   private frozen = false
@@ -79,7 +122,8 @@ export class MirrorSource {
     private readonly port: Browser.runtime.Port,
     private readonly video: HTMLVideoElement,
   ) {
-    this.sender = this.pc.addTransceiver('video', { direction: 'sendonly' }).sender
+    const transceiver = this.pc.addTransceiver('video', { direction: 'sendonly' })
+    this.sender = transceiver.sender
     this.pc.addEventListener('icecandidate', (e) => {
       if (e.candidate) {
         this.post({
@@ -93,6 +137,10 @@ export class MirrorSource {
     this.timer = setInterval(() => this.checkFrozen(), FROZEN_CHECK_MS)
     this.attach()
     this.enqueue(async () => {
+      const size = this.size()
+      await preferHardware(transceiver, size.width > 0
+        ? size
+        : { width: 1920, height: 1080 })
       await this.pc.setLocalDescription()
       this.post({ type: 'offer', sdp: this.pc.localDescription!.sdp })
     })
@@ -148,13 +196,55 @@ export class MirrorSource {
     sync()
 
     const size = () => {
-      if (this.video.videoWidth > 0)
-        this.post({ type: 'size', width: this.video.videoWidth, height: this.video.videoHeight })
+      if (this.video.videoWidth > 0) {
+        this.post({
+          type: 'size',
+          ...this.size(),
+        })
+        this.configure()
+      }
     }
     this.video.addEventListener('resize', size, { signal })
     this.video.addEventListener('loadedmetadata', size, { signal })
     size()
     this.subtitles = new SubtitleReader(this.video, text => this.post({ type: 'subtitles', text }))
+  }
+
+  private size(): Size {
+    return { width: this.video.videoWidth, height: this.video.videoHeight }
+  }
+
+  /** Encode the picture at the size the player shows it, with a bitrate to match. */
+  private configure(): void {
+    this.enqueue(async () => {
+      if (this.closed || !this.negotiated)
+        return
+      const source = this.size()
+      const last = this.encoding
+      const current = last && last.source.width === source.width && last.source.height === source.height
+        ? last.encoding
+        : null
+      const target = encodingFor(source, this.view, current)
+      if (current && JSON.stringify(target) === JSON.stringify(current))
+        return
+      const sender = this.sender
+      // Parameters are only valid until the next task, so each attempt reads them again.
+      const apply = (preference?: string) => {
+        const params = sender.getParameters()
+        if (!params.encodings?.length)
+          return Promise.resolve()
+        params.encodings = params.encodings.map(e => ({
+          ...e,
+          ...target,
+        }))
+        if (preference)
+          Object.assign(params, { degradationPreference: preference })
+        return sender.setParameters(params)
+      }
+      // Older browsers don't know the preference and reject it.
+      await apply(KEEP_PICTURE).catch(() => apply()).catch(() => {})
+      this.encoding = { source, encoding: target }
+    })
   }
 
   private enqueue(task: () => Promise<void>): void {
@@ -167,13 +257,14 @@ export class MirrorSource {
     if (message.type === 'answer') {
       await this.pc.setRemoteDescription({
         type: 'answer',
-        sdp: startFast(message.sdp),
+        sdp: highBitrate(message.sdp),
       })
-      const params = this.sender.getParameters()
-      if (params.encodings?.length) {
-        params.encodings = params.encodings.map(e => ({ ...e, maxBitrate: MAX_BITRATE }))
-        await this.sender.setParameters(params).catch(() => {})
-      }
+      this.negotiated = true
+      this.configure()
+    }
+    else if (message.type === 'view') {
+      this.view = { width: message.width, height: message.height }
+      this.configure()
     }
     else if (message.type === 'ice') {
       await this.pc.addIceCandidate(message.candidate).catch(() => {})
