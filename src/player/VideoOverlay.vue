@@ -58,7 +58,7 @@ const style = computed(() => {
     >
       <template #actions>
         <PlayToggle :participant="p" @toggle="player.send({ type: 'toggle', participantId: p.id })" />
-        <Tip :text="full ? 'Fills the player' : 'Expand'">
+        <Tip v-if="!full" :text="full ? 'Fills the player' : 'Expand'">
           <span class="inline-flex">
             <Button size="icon-sm" variant="ghost" :disabled="full" aria-label="Expand" @click="player.expand(view.slot.id)">
               <Maximize2 />

@@ -6,7 +6,6 @@ import {
   Dialog,
   DialogClose,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -48,7 +47,6 @@ function submit() {
       <form class="grid gap-4" @submit.prevent="submit">
         <DialogHeader>
           <DialogTitle>Custom aspect ratio</DialogTitle>
-          <DialogDescription>Width to height of the layout, e.g. 21 : 9 or 2.39 : 1.</DialogDescription>
         </DialogHeader>
         <div class="flex items-center gap-4">
           <div class="flex flex-1 items-center gap-2">

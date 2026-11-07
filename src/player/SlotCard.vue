@@ -34,10 +34,10 @@ const emit = defineEmits<{
   <div
     :data-video-target="row.index"
     :class="cn(
-      'group flex items-center rounded-lg border transition-colors select-none',
+      'group flex items-center rounded-lg border select-none hover:border-primary has-[.video-grip:hover]:border-border!',
       row.slot ? 'bg-card/40' : 'border-dashed',
       (targeted || highlighted) && 'border-primary',
-      slotDragged && 'bg-popover shadow-md',
+      slotDragged && 'bg-popover shadow-md border-primary cursor-grabbing *:pointer-events-none',
     )"
     @mouseenter="emit('hover', true)"
     @mouseleave="emit('hover', false)"
@@ -52,8 +52,8 @@ const emit = defineEmits<{
         <GripVertical class="size-4" :class="!slotDragged && 'hidden group-hover:block'" />
         <span v-if="!slotDragged" class="group-hover:hidden">{{ number }}</span>
       </div>
-      <Tip v-else text="Create slot">
-        <Button size="icon-xs" variant="outline" class="size-6" aria-label="Create slot" @click="emit('create')">
+      <Tip v-else text="Add slot">
+        <Button size="icon-xs" variant="outline" class="size-6" aria-label="Add slot" @click="emit('create')">
           <Plus />
         </Button>
       </Tip>
@@ -61,9 +61,9 @@ const emit = defineEmits<{
     <div
       v-if="row.participant"
       :class="cn(
-        'min-w-0 flex-1 rounded-md p-1.5 transition-opacity',
+        'min-w-0 flex-1 rounded-md p-1.5 transition-opacity ring-primary has-[.video-grip:hover]:ring-1',
         (row.hidden || !row.slot) && 'opacity-50 hover:opacity-80',
-        videoDrag && 'bg-popover opacity-100 shadow-md ring-1 ring-border',
+        videoDrag && 'bg-popover opacity-100 shadow-md ring-1',
       )"
       :style="videoDrag ?? undefined"
     >
@@ -74,7 +74,7 @@ const emit = defineEmits<{
       >
         <template #handle>
           <div
-            class="text-muted-foreground hover:text-foreground flex cursor-grab touch-none items-center self-stretch active:cursor-grabbing"
+            class="video-grip text-muted-foreground hover:text-foreground flex cursor-grab touch-none items-center self-stretch active:cursor-grabbing"
             aria-label="Drag to another slot"
             @pointerdown="emit('grabVideo', $event)"
           >

@@ -17,7 +17,6 @@ interface Drag {
  */
 export function useDropDrag(attribute: string, onDrop: (from: string, to: string) => void) {
   const drag = ref<Drag | null>(null)
-  const selector = `[data-${attribute}]`
   const key = attribute.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())
 
   function onMove(e: PointerEvent) {
@@ -26,7 +25,9 @@ export function useDropDrag(attribute: string, onDrop: (from: string, to: string
       return
     d.dx = e.clientX - d.x
     d.dy = e.clientY - d.y
-    const over = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>(selector)?.dataset[key] ?? null
+    const over = (document.elementsFromPoint(e.clientX, e.clientY)
+      .find(e => e.getAttribute(`data-${attribute}`) != null && e.getAttribute(`data-${attribute}`) !== d.from) as HTMLElement | undefined)
+      ?.dataset[key] ?? null
     d.over = over === d.from
       ? null
       : over
@@ -36,7 +37,6 @@ export function useDropDrag(attribute: string, onDrop: (from: string, to: string
     window.removeEventListener('pointermove', onMove)
     window.removeEventListener('pointerup', onUp)
     window.removeEventListener('pointercancel', finish)
-    document.documentElement.style.removeProperty('cursor')
     drag.value = null
   }
 
@@ -59,7 +59,6 @@ export function useDropDrag(attribute: string, onDrop: (from: string, to: string
       dx: 0,
       dy: 0,
     }
-    document.documentElement.style.cursor = 'grabbing'
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
     window.addEventListener('pointercancel', finish)
@@ -73,7 +72,6 @@ export function useDropDrag(attribute: string, onDrop: (from: string, to: string
       transform: `translate(${d.dx}px, ${d.dy}px)`,
       position: 'relative',
       zIndex: 10,
-      pointerEvents: 'none',
     }
   }
 

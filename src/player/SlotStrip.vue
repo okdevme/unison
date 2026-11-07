@@ -20,8 +20,8 @@ const player = usePlayer()
         </Tip>
       </template>
     </SlotList>
-    <Tip v-if="player.rows.every(row => row.slot)" text="Add a slot">
-      <Button size="icon-sm" variant="outline" class="shrink-0 bg-card/60! border-border! hover:border-primary! size-9!" aria-label="Add slot" @click="player.addSlot()">
+    <Tip v-if="player.rows.every(row => row.slot)" text="Add slot">
+      <Button size="icon-sm" variant="outline" class="shrink-0 bg-card/40! border-border! hover:border-primary! size-9!" aria-label="Add slot" @click="player.addSlot()">
         <Plus class="size-3.5 text-foreground" />
       </Button>
     </Tip>

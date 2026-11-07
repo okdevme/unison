@@ -6,6 +6,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
@@ -33,16 +34,10 @@ const current = computed(() => props.id === player.selected)
 </script>
 
 <template>
-  <Tip
-    v-if="pending === 'new' || id === AUTO"
-    :text="id === AUTO ? 'Save what Auto shows as a layout' : 'Save the layout under a name'"
-    :shortcut="current ? shortcut('layout.saveAs') : undefined"
-  >
-    <Button size="sm" @click="player.saveAs(id)">
-      <Save />
-      Save as…
-    </Button>
-  </Tip>
+  <Button v-if="pending === 'new' || id === AUTO" size="sm" @click="player.saveAs(id)">
+    <Save />
+    Save as…
+  </Button>
   <div v-else-if="pending === 'changed' || always" class="flex">
     <Tip text="Save changes" :shortcut="current ? shortcut('layout.save') : undefined">
       <span class="inline-flex">
@@ -59,14 +54,15 @@ const current = computed(() => props.id === player.selected)
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" class="w-52">
+        <DropdownMenuItem :disabled="!pending" variant="destructive" @select="player.discard(id)">
+          Discard changes
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
         <DropdownMenuItem @select="player.saveAs(id)">
           Save as…
           <DropdownMenuShortcut v-if="current">
             {{ shortcut('layout.saveAs') }}
           </DropdownMenuShortcut>
-        </DropdownMenuItem>
-        <DropdownMenuItem :disabled="!pending" variant="destructive" @select="player.discard(id)">
-          Discard changes
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

@@ -177,7 +177,6 @@ export function useSortable(list: Ref<HTMLElement | null>, options: SortableOpti
         transform: `translate${axis}(${d.delta}px)`,
         zIndex: 10,
         position: 'relative',
-        pointerEvents: 'none',
       }
     }
     let shift = 0

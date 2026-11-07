@@ -54,8 +54,8 @@ const sortable = useSortable(list, {
             <LayoutCard :id="entry.id" />
           </div>
         </div>
-        <p v-if="!entries.length" class="text-muted-foreground px-1 py-4 text-center text-xs leading-relaxed">
-          {{ query.trim() ? 'No layouts match the search.' : 'Layouts you save show up here.' }}
+        <p v-if="!entries.length && query.trim()" class="text-muted-foreground px-1 py-4 text-center text-xs leading-relaxed">
+          No layouts match the search
         </p>
       </div>
     </div>

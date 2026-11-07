@@ -56,7 +56,7 @@ const selected = computed(() => (auto.value
           </span>
         </PendingHover>
         <span class="text-muted-foreground ml-auto shrink-0 text-xs tabular-nums">
-          {{ auto ? 'Fits the window' : aspectLabel(data.aspect) }}
+          {{ auto ? 'Best-fit side-by-side' : aspectLabel(data.aspect) }}
         </span>
         <span v-if="auto" class="text-muted-foreground border-border rounded border px-1 text-[10px] leading-4 font-medium">
           {{ shortcut('layout.auto') }}

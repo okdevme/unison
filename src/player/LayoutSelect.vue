@@ -67,39 +67,38 @@ function toggle(value: boolean) {
                 Auto
               </div>
               <div class="text-muted-foreground text-xs">
-                Fits the videos to the window
+                Best-fit side-by-side
               </div>
             </div>
             <Check v-if="player.isAuto" class="size-4 shrink-0" />
             <span v-else class="text-muted-foreground text-xs tracking-widest">{{ shortcut('layout.auto') }}</span>
           </button>
-          <Separator class="my-1" />
-          <button
-            v-for="layout in layouts"
-            :key="layout.id"
-            type="button"
-            :class="item"
-            @click="player.select(layout.id)"
-          >
-            <LayoutPreview :layout="layout.data" :width="56" :height="34" />
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-1.5">
-                <span :class="cn('truncate font-medium', layout.pending && 'pr-0.5 italic')">{{ layout.data.name }}</span>
-                <span v-if="layout.pending" class="bg-warning size-1.5 shrink-0 rounded-full" />
+          <template v-if="layouts.length">
+            <Separator class="my-1" />
+            <button
+              v-for="layout in layouts"
+              :key="layout.id"
+              type="button"
+              :class="item"
+              @click="player.select(layout.id)"
+            >
+              <LayoutPreview :layout="layout.data" :width="56" :height="34" />
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5">
+                  <span :class="cn('truncate font-medium', layout.pending && 'pr-0.5 italic')">{{ layout.data.name }}</span>
+                  <span v-if="layout.pending" class="bg-warning size-1.5 shrink-0 rounded-full" />
+                </div>
+                <div class="text-muted-foreground text-xs">
+                  {{ aspectLabel(layout.data.aspect) }} · {{ layout.data.slots.length }} {{ layout.data.slots.length === 1 ? 'slot' : 'slots' }}
+                </div>
               </div>
-              <div class="text-muted-foreground text-xs">
-                {{ aspectLabel(layout.data.aspect) }} · {{ layout.data.slots.length }} {{ layout.data.slots.length === 1 ? 'slot' : 'slots' }}
-              </div>
-            </div>
-            <Check v-if="layout.id === player.selected" class="size-4 shrink-0" />
-          </button>
-          <p v-if="!layouts.length" class="text-muted-foreground px-2 pt-1 pb-2 text-xs leading-relaxed">
-            Drag or resize a video to start your own layout, or open the editor.
-          </p>
+              <Check v-if="layout.id === player.selected" class="size-4 shrink-0" />
+            </button>
+          </template>
         </div>
         <div class="flex max-h-[60vh] w-80 flex-col overflow-y-auto overflow-x-hidden scrollbar-thin border-l p-1">
           <div class="text-muted-foreground truncate px-2 py-1.5 text-xs font-medium shrink-0">
-            Slots of {{ player.layout.name }}
+            Slots
           </div>
           <SlotList class="px-1 pb-1">
             <template #video-actions="{ row }">

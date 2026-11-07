@@ -30,7 +30,7 @@ function submit() {
         <DialogHeader>
           <DialogTitle>{{ request.title }}</DialogTitle>
           <DialogDescription>
-            {{ request.description ?? 'Layouts are kept in this browser.' }}
+            {{ request.description }}
           </DialogDescription>
         </DialogHeader>
         <Input v-model="name" aria-label="Name" maxlength="80" @focus="($event.target as HTMLInputElement).select()" />
