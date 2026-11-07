@@ -30,15 +30,16 @@ the sound: the player shows their pictures and subtitles and controls playback f
 
 - **Player mode**: regular player controls, a timeline with a lane per video, and the main video next to the
   play button, which opens the video list of the Unison popup. The layout button opens the layouts next to the slots
-  of the shown one (drag a video by its handle onto another slot to swap them, the eye hides a video from the player
-  while it keeps playing, **+** adds a slot for a video that has none). Hovering a video shows its
+  of the shown one: drag a slot by its number to reorder the slots (and their stacking), drag a video by its handle
+  onto another slot to swap them, the eye hides a video from the player while it keeps playing, **+** adds a slot for
+  a video that has none. Hovering a video shows its
   card with the offset controls. Videos can be dragged and resized right away; edges and centers snap, resizing keeps
   the picture ratio unless Ctrl is held. Double-click expands a video.
 - **Layouts**: **Auto** fits the videos to the window. Changing it starts a new unsaved layout; unsaved layouts and
   changes are marked with a yellow dot and can be saved from its hover card. The picked layout is remembered for the
   main video and as the default.
 - **Edit mode** (pencil button or `E`, `Esc` to leave): slots in stacking order, the layout list, name, aspect ratio
-  and undo/redo. Removing a slot removes its video from Unison.
+  and undo/redo. The slots there work like in the layout popover; removing a slot leaves its video without one.
 - `?` lists every keyboard shortcut; playback keys follow YouTube (`K`/`Space`, `J`/`L`, arrows, `0`–`9`, `<`/`>`,
   `,`/`.`, `F`, `C`).
 

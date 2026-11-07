@@ -371,21 +371,18 @@ function createPlayer() {
     order.value = fillSlots(next, layout.value.slots.length)
   }
 
-  function reorderSlots(from: number, to: number) {
-    if (from !== to) {
-      change(data => ({
-        ...data,
-        slots: moveItem(data.slots, from, to),
-      }))
-    }
+  /** Move a slot to the place of another one; its video moves along. */
+  function reorderSlots(fromSlotId: string, toSlotId: string) {
+    if (fromSlotId === toSlotId)
+      return
+    change(data => ({
+      ...data,
+      slots: moveItem(data.slots, slotIndex(data, fromSlotId), slotIndex(data, toSlotId)),
+    }))
   }
 
-  /** Removing a slot removes its video from Unison. */
-  async function removeSlot(slotId: string) {
-    const view = slots.value.find(s => s.slot.id === slotId)
-    const p = view?.participant
-    if (p && !(await confirmRemove(p)))
-      return
+  /** The video of a removed slot stays in Unison, without a slot. */
+  function removeSlot(slotId: string) {
     change((data) => {
       const index = slotIndex(data, slotId)
       return {
@@ -393,12 +390,6 @@ function createPlayer() {
         slots: data.slots.filter((_, i) => i !== index),
       }
     })
-    if (p) {
-      order.value = order.value.map(id => (id === p.id
-        ? null
-        : id))
-      send({ type: 'remove', participantId: p.id })
-    }
   }
 
   function setAspect(aspect: Aspect) {

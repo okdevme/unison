@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, Maximize2, Trash2 } from '@lucide/vue'
+import { ArrowLeft, Maximize2, X } from '@lucide/vue'
 import { formatForDisplay, useHotkey } from '@tanstack/vue-hotkeys'
 import { Button } from '@/components/ui/button'
 import { isFull } from '@/core/layout'
@@ -74,9 +74,9 @@ useHotkey('Escape', () => (player.mode = 'player'), () => ({ enabled: !menuOpen.
                     </Button>
                   </span>
                 </Tip>
-                <Tip text="Remove">
+                <Tip text="Remove slot">
                   <Button size="icon-sm" variant="ghost" aria-label="Remove slot" @click="player.removeSlot(view.slot.id)">
-                    <Trash2 />
+                    <X />
                   </Button>
                 </Tip>
               </div>

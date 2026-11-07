@@ -1,4 +1,4 @@
-import type { BrowserContext, Page } from '@playwright/test'
+import type { BrowserContext, Locator, Page } from '@playwright/test'
 import type { Driver } from './helpers'
 import { expect, openVideo, test, video } from './helpers'
 
@@ -34,6 +34,16 @@ async function drag(player: Page, slotId: string, dx: number, dy: number) {
   await player.mouse.move(x, y)
   await player.mouse.down()
   await player.mouse.move(x + dx, y + dy, { steps: 10 })
+  await player.mouse.up()
+}
+
+/** Drag `handle` with the mouse and drop it over `target`. */
+async function dragBy(player: Page, handle: Locator, target: Locator) {
+  const from = (await handle.boundingBox())!
+  const to = (await target.boundingBox())!
+  await player.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+  await player.mouse.down()
+  await player.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 10 })
   await player.mouse.up()
 }
 
@@ -130,7 +140,7 @@ test('a video added to a saved layout without free slots gets a slot of its own'
   await expect.poll(() => pictures(player), { timeout: 15_000 }).toBe(3)
 })
 
-test('the editor adds and removes slots with undo, and removing a slot removes its video', async ({ context, driver, extensionId }) => {
+test('the editor adds, reorders and removes slots with undo, and a removed slot frees its video', async ({ context, driver, extensionId }) => {
   const { follower } = await pair(context, driver)
   const player = await openPlayer(context, extensionId)
   await expect.poll(() => pictures(player), { timeout: 15_000 }).toBe(2)
@@ -145,8 +155,17 @@ test('the editor adds and removes slots with undo, and removing a slot removes i
   await player.keyboard.press('Control+Shift+z')
   await expect(player.locator('[data-slot-id]')).toHaveCount(3)
 
-  await player.getByRole('button', { name: 'Remove slot' }).nth(1).click()
-  await expect.poll(async () => (await driver.state())?.participants.some(p => p.id === follower)).toBe(false)
+  const cards = player.locator('[data-video-target]')
+  await dragBy(player, cards.nth(0).getByLabel('Drag to reorder the slots'), cards.nth(1))
+  await expect(cards.nth(0)).toContainText('Fixture second')
+  await expect(cards.nth(1)).toContainText('Fixture main')
+
+  await player.getByRole('button', { name: 'Remove slot' }).nth(2).click()
+  await expect(player.locator('[data-slot-id]')).toHaveCount(2)
+  await player.getByRole('button', { name: 'Remove slot' }).nth(0).click()
+  await expect(player.locator('[data-slot-id]')).toHaveCount(1)
+  expect((await driver.state())?.participants.some(p => p.id === follower)).toBe(true)
+  await player.getByRole('button', { name: 'Create slot' }).click()
   await expect(player.locator('[data-slot-id]')).toHaveCount(2)
 
   await player.keyboard.press('Escape')
@@ -178,7 +197,7 @@ test('a video awaiting its offset is started from the player and joins the timel
 
   const tile = (await player.locator(`[data-slot-id="auto:${follower}"]`).boundingBox())!
   await player.mouse.move(tile.x + tile.width / 2, tile.y + tile.height / 2)
-  await player.getByRole('button', { name: 'Play this video' }).click()
+  await player.getByRole('button', { name: 'Play', exact: true }).click()
   await expect.poll(() => video.paused(b)).toBe(false)
   await expect.poll(async () => (await driver.state())?.participants.find(p => p.id === follower)?.offset ?? null).not.toBeNull()
 })
@@ -225,23 +244,33 @@ test('the layout popover swaps videos between slots and adds slots for videos wi
 
   await layoutButton(player).click()
   const list = player.locator('[data-slot="popover-content"]')
-  await expect(list.locator('[data-swap-target]')).toHaveCount(2)
-  await expect(list.locator('[data-swap-target]').first().getByLabel('Main video')).toHaveCount(1)
+  await expect(list.locator('[data-video-target]')).toHaveCount(2)
+  await expect(list.locator('[data-video-target]').first().getByLabel('Main video')).toHaveCount(1)
 
-  const handles = list.getByLabel('Drag to another slot')
-  const from = (await handles.nth(1).boundingBox())!
-  const to = (await handles.nth(0).boundingBox())!
-  await player.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
-  await player.mouse.down()
-  await player.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 10 })
-  await player.mouse.up()
+  const cards = list.locator('[data-video-target]')
+  await dragBy(player, cards.nth(1).getByLabel('Drag to another slot'), cards.nth(0))
   await expect.poll(firstSlot).toBe(`auto:${follower}`)
+  // Only the video moved: its card is the first slot now.
+  await expect(cards.nth(0)).toContainText('Fixture second')
 
-  await list.getByRole('button', { name: 'Hide from the player' }).first().click()
+  await list.getByRole('button', { name: 'Hide', exact: true }).first().click()
   await expect(player.locator('[data-slot-id]')).toHaveCount(1)
-  await list.getByRole('button', { name: 'Add a slot' }).click()
+  await list.getByRole('button', { name: 'Create slot' }).click()
   await expect(player.locator('[data-slot-id]')).toHaveCount(2)
-  await expect(list.getByRole('button', { name: 'Add a slot' })).toHaveCount(0)
+  await expect(list.getByRole('button', { name: 'Create slot' })).toHaveCount(0)
+
+  // Moving a slot makes room for it among the others, and the unsaved layout it starts keeps the popover open.
+  await list.evaluate(el => el.setAttribute('data-test-mark', ''))
+  const handle = (await cards.nth(0).getByLabel('Drag to reorder the slots').boundingBox())!
+  const second = (await cards.nth(1).boundingBox())!
+  await player.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
+  await player.mouse.down()
+  await player.mouse.move(handle.x + handle.width / 2, second.y + second.height, { steps: 10 })
+  await expect(cards.nth(1)).toHaveCSS('transform', /matrix\(1, 0, 0, 1, 0, -\d+/)
+  await player.mouse.up()
+  await expect(layoutButton(player)).toContainText('Untitled')
+  await expect(cards.nth(0)).toContainText('Fixture main')
+  await expect(list).toHaveAttribute('data-test-mark', '')
 })
 
 test('the main video opens the videos with their offset controls', async ({ context, driver, extensionId }) => {
@@ -254,6 +283,6 @@ test('the main video opens the videos with their offset controls', async ({ cont
   const list = player.locator('[data-slot="popover-content"]')
   await expect(list.getByRole('heading', { name: 'Synced videos' })).toBeVisible()
   await expect(list.getByText('Fixture second')).toBeVisible()
-  await expect(list.getByRole('button', { name: 'Play this video' })).toBeVisible()
-  await expect(list.getByRole('button', { name: 'Hide from the player' })).toHaveCount(0)
+  await expect(list.getByRole('button', { name: 'Play', exact: true })).toBeVisible()
+  await expect(list.getByRole('button', { name: 'Hide', exact: true })).toHaveCount(0)
 })

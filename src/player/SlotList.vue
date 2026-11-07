@@ -1,90 +1,77 @@
 <script setup lang="ts">
 import type { SlotRow } from './player'
-import { Eye, EyeOff, GripVertical, Plus } from '@lucide/vue'
-import { computed } from 'vue'
-import { Button } from '@/components/ui/button'
+import { computed, ref } from 'vue'
 import { cn } from '@/lib/utils'
-import ParticipantCard from '@/ui/ParticipantCard.vue'
-import Tip from '@/ui/Tip.vue'
 import { usePlayer } from './player'
-import { useSwap } from './useSwap'
+import SlotCard from './SlotCard.vue'
+import { useDropDrag } from './useDropDrag'
+import { useSortable } from './useSortable'
 
-/** The slots of the shown layout and the videos without one. Dragging a video onto another slot swaps them. */
+/**
+ * The slots of the shown layout and the videos without one. A slot is moved by its number between the others, which
+ * changes its stacking; a video is moved by its own handle onto another slot, swapping the two.
+ */
+const props = defineProps<{ horizontal?: boolean }>()
+defineSlots<{
+  'video-actions': (props: { row: SlotRow }) => any
+  'slot-actions': (props: { row: SlotRow }) => any
+}>()
+
 const player = usePlayer()
-const swap = useSwap((from, to) => player.swapVideos(from, to))
-const dragging = computed(() => swap.drag.value !== null)
+const videos = useDropDrag('video-target', (from, to) => player.swapVideos(Number(from), Number(to)))
+// The slots come first, so that sortable item i is the slot of row i.
+const list = ref<HTMLElement | null>(null)
+const slotIds = computed(() => player.rows.flatMap(r => (r.slot
+  ? [r.slot.id]
+  : [])))
+const slots = useSortable(list, {
+  axis: props.horizontal
+    ? 'x'
+    : 'y',
+  onMove: (from, to) => player.reorderSlots(slotIds.value[from], slotIds.value[to]),
+  onDrag: index => index !== null && player.hover(null),
+})
+const dragging = computed(() => videos.drag.value !== null || slots.drag.value !== null)
 
-function grab(e: PointerEvent, row: SlotRow) {
+function grabVideo(e: PointerEvent, row: SlotRow) {
   player.hover(null)
-  swap.onPointerDown(e, row.index)
+  videos.onPointerDown(e, String(row.index))
+}
+
+function hover(row: SlotRow, on: boolean) {
+  if (!dragging.value) {
+    player.hover(on
+      ? row.participant?.id ?? null
+      : null)
+  }
 }
 </script>
 
 <template>
-  <div class="space-y-1.5">
-    <div
+  <div ref="list" :class="cn(horizontal ? 'flex gap-2' : 'flex flex-col gap-1.5')">
+    <SlotCard
       v-for="(row, i) in player.rows"
       :key="row.participant?.id ?? row.slot!.id"
-      :data-swap-target="row.index"
-      :class="cn(
-        'flex items-center rounded-lg border transition-colors',
-        row.slot ? 'bg-card/40' : 'border-dashed',
-        (swap.drag.value?.over === row.index || (!dragging && row.participant && player.highlighted === row.participant.id)) && 'border-primary',
-      )"
-      @mouseenter="!dragging && player.hover(row.participant?.id ?? null)"
-      @mouseleave="!dragging && player.hover(null)"
+      :class="horizontal && 'w-64 shrink-0'"
+      :data-sortable="row.slot ? '' : undefined"
+      :style="row.slot ? slots.itemStyle(i) : undefined"
+      :row="row"
+      :number="i + 1"
+      :highlighted="!dragging && !!row.participant && player.highlighted === row.participant.id"
+      :targeted="videos.drag.value?.over === String(row.index)"
+      :video-drag="videos.drag.value?.from === String(row.index) ? videos.itemStyle(String(row.index)) : null"
+      :slot-dragged="!!row.slot && slots.drag.value?.from === i"
+      @grab-slot="slots.onPointerDown($event, i)"
+      @grab-video="grabVideo($event, row)"
+      @create="player.showVideo(row.participant!.id)"
+      @hover="hover(row, $event)"
     >
-      <div class="p-1.5 pr-0">
-        <span
-          v-if="row.slot"
-          class="bg-muted flex size-6 shrink-0 items-center justify-center rounded-md text-xs font-medium tabular-nums"
-        >{{ i + 1 }}</span>
-        <Tip v-else text="Create slot">
-          <Button size="icon-xs" variant="outline" class="size-6" aria-label="Create slot" @click="player.showVideo(row.participant!.id)">
-            <Plus />
-          </Button>
-        </Tip>
-      </div>
-      <div
-        v-if="row.participant"
-        :class="cn(
-          'min-w-0 flex-1 rounded-md transition-opacity p-1.5',
-          (row.hidden || !row.slot) && 'opacity-50 hover:opacity-80',
-          swap.drag.value?.from === row.index && 'bg-popover opacity-100 shadow-md ring-1 ring-border',
-        )"
-        :style="swap.itemStyle(row.index)"
-      >
-        <ParticipantCard
-          mini
-          :confirm-remove="false"
-          :participant="row.participant"
-          :anchor-connected="player.anchor?.status !== 'disconnected'"
-          :followers="player.followers.length"
-          :active="false"
-          @remove="player.remove(row.participant.id)"
-        >
-          <template #handle>
-            <div
-              class="text-muted-foreground hover:text-foreground flex cursor-grab touch-none items-center self-stretch active:cursor-grabbing"
-              aria-label="Drag to another slot"
-              @pointerdown="grab($event, row)"
-            >
-              <GripVertical class="size-4" />
-            </div>
-          </template>
-          <template v-if="row.slot" #actions>
-            <Tip :text="row.hidden ? 'Show' : 'Hide'">
-              <Button size="icon-xs" variant="ghost" :aria-label="row.hidden ? 'Show' : 'Hide'" @click="player.toggleHidden(row.participant.id)">
-                <EyeOff v-if="row.hidden" class="size-4" />
-                <Eye v-else class="size-4" />
-              </Button>
-            </Tip>
-          </template>
-        </ParticipantCard>
-      </div>
-      <div v-else class="text-muted-foreground flex h-6 min-w-0 flex-1 items-center text-sm pl-2.5">
-        Empty
-      </div>
-    </div>
+      <template v-if="$slots['video-actions']" #video-actions>
+        <slot name="video-actions" :row="row" />
+      </template>
+      <template v-if="$slots['slot-actions']" #slot-actions>
+        <slot name="slot-actions" :row="row" />
+      </template>
+    </SlotCard>
   </div>
 </template>

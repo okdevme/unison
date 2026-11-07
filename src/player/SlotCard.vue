@@ -1,0 +1,96 @@
+<script setup lang="ts">
+import type { CSSProperties } from 'vue'
+import type { SlotRow } from './player'
+import { GripVertical, Plus } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
+import ParticipantCard from '@/ui/ParticipantCard.vue'
+import Tip from '@/ui/Tip.vue'
+
+/**
+ * A slot with its video, or a video without a slot. The number turns into the handle that moves the slot, the video
+ * has a handle of its own to move it to another slot.
+ */
+defineProps<{
+  row: SlotRow
+  number: number
+  highlighted: boolean
+  /** A dragged video would land here. */
+  targeted: boolean
+  /** The video is being dragged, with this style. */
+  videoDrag: CSSProperties | null
+  /** The slot is being dragged. */
+  slotDragged: boolean
+}>()
+const emit = defineEmits<{
+  grabSlot: [e: PointerEvent]
+  grabVideo: [e: PointerEvent]
+  create: []
+  hover: [on: boolean]
+}>()
+</script>
+
+<template>
+  <div
+    :data-video-target="row.index"
+    :class="cn(
+      'group flex items-center rounded-lg border transition-colors select-none',
+      row.slot ? 'bg-card/40' : 'border-dashed',
+      (targeted || highlighted) && 'border-primary',
+      slotDragged && 'bg-popover shadow-md',
+    )"
+    @mouseenter="emit('hover', true)"
+    @mouseleave="emit('hover', false)"
+  >
+    <div class="p-1.5 pr-0">
+      <div
+        v-if="row.slot"
+        class="bg-muted flex size-6 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-xs font-medium tabular-nums active:cursor-grabbing"
+        aria-label="Drag to reorder the slots"
+        @pointerdown="emit('grabSlot', $event)"
+      >
+        <GripVertical class="size-4" :class="!slotDragged && 'hidden group-hover:block'" />
+        <span v-if="!slotDragged" class="group-hover:hidden">{{ number }}</span>
+      </div>
+      <Tip v-else text="Create slot">
+        <Button size="icon-xs" variant="outline" class="size-6" aria-label="Create slot" @click="emit('create')">
+          <Plus />
+        </Button>
+      </Tip>
+    </div>
+    <div
+      v-if="row.participant"
+      :class="cn(
+        'min-w-0 flex-1 rounded-md p-1.5 transition-opacity',
+        (row.hidden || !row.slot) && 'opacity-50 hover:opacity-80',
+        videoDrag && 'bg-popover opacity-100 shadow-md ring-1 ring-border',
+      )"
+      :style="videoDrag ?? undefined"
+    >
+      <ParticipantCard
+        mini
+        :participant="row.participant"
+        :active="false"
+      >
+        <template #handle>
+          <div
+            class="text-muted-foreground hover:text-foreground flex cursor-grab touch-none items-center self-stretch active:cursor-grabbing"
+            aria-label="Drag to another slot"
+            @pointerdown="emit('grabVideo', $event)"
+          >
+            <GripVertical class="size-4" />
+          </div>
+        </template>
+        <template v-if="row.slot && $slots['video-actions']" #actions>
+          <slot name="video-actions" />
+        </template>
+      </ParticipantCard>
+    </div>
+    <div v-else class="text-muted-foreground flex h-6 min-w-0 flex-1 items-center pl-2.5 text-sm">
+      Empty
+    </div>
+    <div v-if="row.slot && $slots['slot-actions']" class="flex shrink-0 pr-1.5">
+      <slot name="slot-actions" />
+    </div>
+  </div>
+</template>

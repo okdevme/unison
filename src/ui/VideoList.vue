@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import type { UiMessage, ViewState } from '@/core/protocol'
 import { computed } from 'vue'
+import PlayToggle from './actions/PlayToggle.vue'
+import RemoveButton from './actions/RemoveButton.vue'
+import TabButton from './actions/TabButton.vue'
 import ParticipantCard from './ParticipantCard.vue'
 
 /** The main video and the synced videos, with what can be done to them; commands are emitted, not sent. */
@@ -32,15 +35,24 @@ function hover(participantId: string, on: boolean) {
       v-if="anchor"
       :participant="anchor"
       :anchor-connected="anchor.status !== 'disconnected'"
-      :followers="followers.length"
       :active="state.activeTab?.participantId === anchor.id"
       :highlighted="state.highlighted === anchor.id"
-      :confirm-remove="confirmRemove"
       @hover="hover(anchor.id, $event)"
-      @remove="send({ type: 'remove', participantId: anchor.id })"
-      @focus="send({ type: 'focus', participantId: anchor.id })"
-      @reopen="send({ type: 'reopen', participantId: anchor.id })"
-    />
+    >
+      <template #actions>
+        <TabButton
+          :participant="anchor"
+          @focus="send({ type: 'focus', participantId: anchor.id })"
+          @reopen="send({ type: 'reopen', participantId: anchor.id })"
+        />
+        <RemoveButton
+          :participant="anchor"
+          :followers="followers.length"
+          :confirm="confirmRemove"
+          @remove="send({ type: 'remove', participantId: anchor.id })"
+        />
+      </template>
+    </ParticipantCard>
     <slot v-else name="no-anchor" />
   </section>
 
@@ -53,20 +65,24 @@ function hover(participantId: string, on: boolean) {
       :key="f.id"
       :participant="f"
       :anchor-connected="anchor.status !== 'disconnected'"
-      :followers="0"
       :active="state.activeTab?.participantId === f.id"
       :highlighted="state.highlighted === f.id"
-      :confirm-remove="confirmRemove"
       @hover="hover(f.id, $event)"
-      @remove="send({ type: 'remove', participantId: f.id })"
-      @focus="send({ type: 'focus', participantId: f.id })"
-      @reopen="send({ type: 'reopen', participantId: f.id })"
-      @toggle="send({ type: 'toggle', participantId: f.id })"
       @set-offset="send({ type: 'set-offset', participantId: f.id, offset: $event })"
       @clear-offset="send({ type: 'clear-offset', participantId: f.id })"
       @nudge="send({ type: 'nudge', participantId: f.id, delta: $event })"
       @capture="send({ type: 'capture-offset', participantId: f.id })"
-    />
+    >
+      <template #actions>
+        <PlayToggle :participant="f" @toggle="send({ type: 'toggle', participantId: f.id })" />
+        <TabButton
+          :participant="f"
+          @focus="send({ type: 'focus', participantId: f.id })"
+          @reopen="send({ type: 'reopen', participantId: f.id })"
+        />
+        <RemoveButton :participant="f" :followers="0" @remove="send({ type: 'remove', participantId: f.id })" />
+      </template>
+    </ParticipantCard>
     <slot name="add" />
   </section>
 </template>

@@ -6,6 +6,7 @@ import { useElementSize } from '@vueuse/core'
 import { computed, ref } from 'vue'
 import { Button } from '@/components/ui/button'
 import { isFull } from '@/core/layout'
+import PlayToggle from '@/ui/actions/PlayToggle.vue'
 import ParticipantCard from '@/ui/ParticipantCard.vue'
 import Tip from '@/ui/Tip.vue'
 import { usePlayer } from './player'
@@ -47,21 +48,16 @@ const style = computed(() => {
   <div ref="panel" class="pointer-events-auto absolute" :style="style">
     <ParticipantCard
       translucent
-      :confirm-remove="false"
       :participant="p"
       :anchor-connected="player.anchor?.status !== 'disconnected'"
-      :followers="player.followers.length"
       :active="false"
-      @remove="player.remove(p.id)"
-      @focus="player.send({ type: 'focus', participantId: p.id })"
-      @reopen="player.send({ type: 'reopen', participantId: p.id })"
-      @toggle="player.send({ type: 'toggle', participantId: p.id })"
       @set-offset="player.send({ type: 'set-offset', participantId: p.id, offset: $event })"
       @clear-offset="player.send({ type: 'clear-offset', participantId: p.id })"
       @nudge="player.send({ type: 'nudge', participantId: p.id, delta: $event })"
       @capture="player.send({ type: 'capture-offset', participantId: p.id })"
     >
       <template #actions>
+        <PlayToggle :participant="p" @toggle="player.send({ type: 'toggle', participantId: p.id })" />
         <Tip :text="full ? 'Fills the player' : 'Expand'">
           <span class="inline-flex">
             <Button size="icon-sm" variant="ghost" :disabled="full" aria-label="Expand" @click="player.expand(view.slot.id)">

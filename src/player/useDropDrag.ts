@@ -2,9 +2,9 @@ import type { CSSProperties } from 'vue'
 import { onBeforeUnmount, ref } from 'vue'
 
 interface Drag {
-  from: number
-  /** Target under the pointer, other than the dragged one. */
-  over: number | null
+  from: string
+  /** Target under the pointer, other than the dragged item. */
+  over: string | null
   x: number
   y: number
   dx: number
@@ -12,11 +12,13 @@ interface Drag {
 }
 
 /**
- * Drag an item by its handle onto a `[data-swap-target="<index>"]` element to swap the two. The dragged item follows
- * the pointer; nothing changes until the drop.
+ * Drag an item by its handle onto an element carrying `data-<attribute>="<key>"`. The dragged item follows the
+ * pointer; `onDrop` runs with both keys on release over another target, nothing changes before.
  */
-export function useSwap(onSwap: (from: number, to: number) => void) {
+export function useDropDrag(attribute: string, onDrop: (from: string, to: string) => void) {
   const drag = ref<Drag | null>(null)
+  const selector = `[data-${attribute}]`
+  const key = attribute.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())
 
   function onMove(e: PointerEvent) {
     const d = drag.value
@@ -24,10 +26,7 @@ export function useSwap(onSwap: (from: number, to: number) => void) {
       return
     d.dx = e.clientX - d.x
     d.dy = e.clientY - d.y
-    const target = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-swap-target]')
-    const over = target
-      ? Number(target.dataset.swapTarget)
-      : null
+    const over = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>(selector)?.dataset[key] ?? null
     d.over = over === d.from
       ? null
       : over
@@ -44,16 +43,16 @@ export function useSwap(onSwap: (from: number, to: number) => void) {
   function onUp() {
     const d = drag.value
     finish()
-    if (d && d.over !== null)
-      onSwap(d.from, d.over)
+    if (d?.over != null)
+      onDrop(d.from, d.over)
   }
 
-  function onPointerDown(e: PointerEvent, index: number) {
+  function onPointerDown(e: PointerEvent, from: string) {
     if (e.button !== 0)
       return
     e.preventDefault()
     drag.value = {
-      from: index,
+      from,
       over: null,
       x: e.clientX,
       y: e.clientY,
@@ -66,9 +65,9 @@ export function useSwap(onSwap: (from: number, to: number) => void) {
     window.addEventListener('pointercancel', finish)
   }
 
-  function itemStyle(index: number): CSSProperties {
+  function itemStyle(item: string): CSSProperties {
     const d = drag.value
-    if (d?.from !== index)
+    if (d?.from !== item)
       return {}
     return {
       transform: `translate(${d.dx}px, ${d.dy}px)`,
