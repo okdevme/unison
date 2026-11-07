@@ -601,17 +601,6 @@ export function syncOrder(order: Order, ids: readonly string[], slots: number): 
   }
 }
 
-/** Reorder the videos among the slots they occupy, as if the list of videos was sorted by dragging. */
-export function moveVideo(order: Order, from: number, to: number): Order {
-  const occupied = order.flatMap((id, i) => (id === null
-    ? []
-    : [i]))
-  const ids = moveItem(occupied.map(i => order[i]!), from, to)
-  const next = [...order]
-  occupied.forEach((slot, k) => (next[slot] = ids[k]))
-  return next
-}
-
 // ------------------------------------------------------------------ naming
 
 /** "Untitled", then "Untitled 2", "Untitled 3", ... skipping taken names. */

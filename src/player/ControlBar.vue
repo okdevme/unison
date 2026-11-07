@@ -10,6 +10,7 @@ import { usePlayer } from './player'
 import SpeedMenu from './SpeedMenu.vue'
 import Timeline from './Timeline.vue'
 import { useShortcut } from './useShortcut'
+import VideoMenu from './VideoMenu.vue'
 
 /** Player controls: playback on the left, the view and layouts on the right. */
 const emit = defineEmits<{ menu: [open: boolean] }>()
@@ -36,6 +37,7 @@ const playLabel = computed(() => (player.phase !== 'paused'
           </Button>
         </span>
       </Tip>
+      <VideoMenu v-if="player.participants.length" @menu="emit('menu', $event)" />
       <div class="ml-1 flex items-center gap-2 font-mono text-sm text-white/90 tabular-nums">
         <span>{{ formatTime(player.playhead) }}</span>
         <span class="text-white/50">/</span>

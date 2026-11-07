@@ -28,8 +28,8 @@ const props = withDefaults(defineProps<{
   active: boolean
   /** Hovered here or in another Unison UI. */
   highlighted?: boolean
-  /** Without the offset controls. */
-  compact?: boolean
+  /** One row with the given actions and Remove only, see VideoCard. */
+  mini?: boolean
   /** See-through background, for cards shown over videos. */
   translucent?: boolean
   /** Ask before removing the main video with others; off when the parent asks itself. */
@@ -59,7 +59,10 @@ const host = computed(() => {
 })
 const name = computed(() => p.value.title || host.value || 'Video')
 /** A video awaiting its offset plays on its own: starting it at the right moment sets the offset. */
-const canToggle = computed(() => !props.compact && p.value.offset === null && p.value.status !== 'disconnected')
+const button = computed(() => (props.mini
+  ? 'icon-xs'
+  : 'icon-sm'))
+const canToggle = computed(() => !props.mini && p.value.offset === null && p.value.status !== 'disconnected')
 </script>
 
 <template>
@@ -70,10 +73,16 @@ const canToggle = computed(() => !props.compact && p.value.offset === null && p.
     :active="active"
     :highlighted="highlighted"
     :translucent="translucent"
+    :main="isAnchor"
+    :mini="mini"
     actions-align="top"
     @mouseenter="emit('hover', true)"
     @mouseleave="emit('hover', false)"
   >
+    <template v-if="$slots.handle" #handle>
+      <slot name="handle" />
+    </template>
+
     <template #meta>
       <span class="font-mono tabular-nums">{{ formatTime(p.time) }} / {{ formatTime(p.duration) }}</span>
       <StatusBadge :status="p.status" />
@@ -83,29 +92,30 @@ const canToggle = computed(() => !props.compact && p.value.offset === null && p.
       <slot name="actions" />
       <Tip
         v-if="canToggle"
-        :text="p.playing ? 'Pause this video' : 'Play this video'"
-        hint="Starting it while the main video plays sets the offset"
+        :text="p.playing ? 'Pause' : 'Play'"
       >
-        <Button size="icon-sm" variant="ghost" :aria-label="p.playing ? 'Pause this video' : 'Play this video'" @click="emit('toggle')">
-          <Pause v-if="p.playing" />
-          <Play v-else />
+        <Button size="icon-sm" variant="ghost" :aria-label="p.playing ? 'Pause' : 'Play'" @click="emit('toggle')">
+          <Pause v-if="p.playing" class="size-4" />
+          <Play v-else class="size-4" />
         </Button>
       </Tip>
-      <Tip v-if="p.status === 'disconnected' && p.tabId === null" text="Open the video in a new tab">
-        <Button size="icon-sm" variant="ghost" aria-label="Open the video in a new tab" @click="emit('reopen')">
-          <RotateCcw />
-        </Button>
-      </Tip>
-      <Tip v-else text="Go to tab">
-        <Button size="icon-sm" variant="ghost" aria-label="Go to tab" @click="emit('focus')">
-          <ArrowUpRight />
-        </Button>
-      </Tip>
+      <template v-if="!mini">
+        <Tip v-if="p.status === 'disconnected' && p.tabId === null" text="Open in a new tab">
+          <Button size="icon-sm" variant="ghost" aria-label="Open in a new tab" @click="emit('reopen')">
+            <RotateCcw class="size-4" />
+          </Button>
+        </Tip>
+        <Tip v-else text="Go to tab">
+          <Button size="icon-sm" variant="ghost" aria-label="Go to tab" @click="emit('focus')">
+            <ArrowUpRight class="size-4" />
+          </Button>
+        </Tip>
+      </template>
       <AlertDialog v-if="isAnchor && followers > 0 && confirmRemove">
         <Tip text="Remove and stop syncing">
           <AlertDialogTrigger as-child>
-            <Button size="icon-sm" variant="ghost" aria-label="Remove and stop syncing">
-              <Trash2 />
+            <Button :size="button" variant="ghost" aria-label="Remove and stop syncing">
+              <Trash2 class="size-4" />
             </Button>
           </AlertDialogTrigger>
         </Tip>
@@ -113,7 +123,7 @@ const canToggle = computed(() => !props.compact && p.value.offset === null && p.
           <AlertDialogHeader>
             <AlertDialogTitle>Remove the main video?</AlertDialogTitle>
             <AlertDialogDescription>
-              All synced videos are removed from Unison as well. The videos themselves are not affected.
+              All synced videos are removed from Unison as well.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -125,14 +135,14 @@ const canToggle = computed(() => !props.compact && p.value.offset === null && p.
         </AlertDialogContent>
       </AlertDialog>
       <Tip v-else :text="isAnchor && followers > 0 ? 'Remove and stop syncing' : 'Remove from Unison'">
-        <Button size="icon-sm" variant="ghost" :aria-label="isAnchor && followers > 0 ? 'Remove and stop syncing' : 'Remove from Unison'" @click="emit('remove')">
-          <Trash2 />
+        <Button :size="button" variant="ghost" :aria-label="isAnchor && followers > 0 ? 'Remove and stop syncing' : 'Remove from Unison'" @click="emit('remove')">
+          <Trash2 class="size-4" />
         </Button>
       </Tip>
     </template>
 
     <OffsetControl
-      v-if="!isAnchor && !compact"
+      v-if="!isAnchor && !mini"
       class="mt-3"
       :offset="p.offset"
       :can-capture="anchorConnected && p.status !== 'disconnected'"

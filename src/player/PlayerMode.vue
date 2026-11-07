@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { Rect } from '@/core/layout'
 import { Clapperboard, Loader2 } from '@lucide/vue'
 import { useElementBounding, useIdle } from '@vueuse/core'
 import { computed, onBeforeUnmount, ref } from 'vue'
@@ -8,7 +7,6 @@ import ControlBar from './ControlBar.vue'
 import LayoutCanvas from './LayoutCanvas.vue'
 import { usePlayer } from './player'
 import VideoOverlay from './VideoOverlay.vue'
-import VideoStrip from './VideoStrip.vue'
 import VideoTile from './VideoTile.vue'
 
 /** Watching: the videos fill the window, controls show on activity. Videos can be moved and resized right here. */
@@ -28,18 +26,8 @@ function menu(open: boolean) {
     : -1))
 }
 
-const strip = ref<HTMLElement>()
 const bar = ref<HTMLElement>()
-const stripBox = useElementBounding(strip)
 const barBox = useElementBounding(bar)
-
-/** Rows of the canvas that the strip and the controls leave free, in canvas px. */
-function free(canvas: Rect) {
-  return {
-    top: (strip.value ? stripBox.bottom.value : 0) - canvas.y,
-    bottom: barBox.top.value - canvas.y,
-  }
-}
 
 /** A click plays or pauses unless it turns out to be a double click. */
 let tapTimer: ReturnType<typeof setTimeout> | null = null
@@ -97,7 +85,7 @@ onBeforeUnmount(() => {
         />
       </template>
       <template #overlay="{ view, rect, canvas }">
-        <VideoOverlay v-if="controls" :key="view.participant!.id" :view="view" :rect="rect" :canvas="canvas" :free="free(canvas)" />
+        <VideoOverlay v-if="controls" :key="view.participant!.id" :view="view" :rect="rect" :canvas="canvas" :bottom="barBox.top.value - canvas.y" />
       </template>
     </LayoutCanvas>
 
@@ -124,23 +112,7 @@ onBeforeUnmount(() => {
       <Loader2 class="size-12 animate-spin text-white/80 drop-shadow" />
     </div>
 
-    <!-- Only the controls themselves take the pointer: the videos under the shades stay draggable. -->
-    <div
-      v-if="player.cards.length"
-      class="pointer-events-none absolute inset-x-0 top-0 bg-linear-to-b from-black/60 to-transparent px-3 pt-3 pb-10 transition-opacity duration-300"
-      :class="controls ? 'opacity-100' : 'opacity-0'"
-    >
-      <div
-        ref="strip"
-        class="w-fit max-w-full"
-        :class="controls && 'pointer-events-auto'"
-        @pointerenter="overControls = true"
-        @pointerleave="overControls = false"
-      >
-        <VideoStrip />
-      </div>
-    </div>
-
+    <!-- Only the controls themselves take the pointer: the videos under the shade stay draggable. -->
     <div
       class="pointer-events-none absolute inset-x-0 bottom-0 bg-linear-to-t from-black/80 via-black/40 to-transparent pt-16 transition-opacity duration-300"
       :class="controls ? 'opacity-100' : 'opacity-0'"

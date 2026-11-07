@@ -13,7 +13,6 @@ import {
   expandSlot,
   fillSlots,
   moveItem,
-  moveVideo,
   newSlotRect,
   ratio,
   remapOrder,
@@ -44,11 +43,13 @@ export interface SlotView {
   hidden: boolean
 }
 
-export interface CardView {
-  participant: ParticipantView
+/** A slot of the shown layout, or a video the layout has no slot for. */
+export interface SlotRow {
+  /** Position in the order of the videos. */
+  index: number
+  slot: Slot | null
+  participant: ParticipantView | null
   hidden: boolean
-  /** The shown layout has a slot for the video. */
-  slotted: boolean
 }
 
 const newId = () => crypto.randomUUID()
@@ -192,22 +193,26 @@ function createPlayer() {
     })
   })
 
-  const cards = computed<CardView[]>(() => {
-    const count = layout.value.slots.length
-    return order.value.flatMap((id, index) => {
-      const participant = id === null
-        ? undefined
-        : byId.value.get(id)
-      return participant
-        ? [
-            {
-              participant,
-              hidden: hidden.value.includes(participant.id),
-              slotted: isAuto.value || index < count,
-            },
-          ]
-        : []
-    })
+  /** The slots, then the videos without one: hidden ones in Auto, those beyond the last slot otherwise. */
+  const rows = computed<SlotRow[]>(() => {
+    const row = (index: number, slot: Slot | null): SlotRow => {
+      const participant = byId.value.get(order.value[index] ?? '') ?? null
+      return {
+        index,
+        slot,
+        participant,
+        hidden: !!participant && hidden.value.includes(participant.id),
+      }
+    }
+    if (isAuto.value) {
+      return [
+        ...slots.value.map(v => row(order.value.indexOf(v.participant!.id), v.slot)),
+        ...hidden.value.filter(present).map(id => row(order.value.indexOf(id), null)),
+      ]
+    }
+    const length = Math.max(layout.value.slots.length, order.value.length)
+    return Array.from({ length }, (_, i) => row(i, layout.value.slots[i] ?? null))
+      .filter(r => r.slot || r.participant)
   })
 
   function capacity(): number {
@@ -355,15 +360,13 @@ function createPlayer() {
       }
       return next
     })
+    // Each video swaps places with the one in its new slot.
     const start = layout.value.slots.length - ids.length
-    const next = order.value.map(id => (id !== null && ids.includes(id)
-      ? null
-      : id))
+    const next = [...order.value]
     ids.forEach((id, k) => {
-      const taken = next[start + k]
+      const from = next.indexOf(id)
+      next[from] = next[start + k] ?? null
       next[start + k] = id
-      if (taken)
-        next.push(taken)
     })
     order.value = fillSlots(next, layout.value.slots.length)
   }
@@ -527,17 +530,40 @@ function createPlayer() {
 
   // -------------------------------------------------------------- videos
 
-  function moveCard(from: number, to: number) {
-    order.value = moveVideo(order.value, from, to)
+  /** Swap the videos at two positions of the order; in Auto they swap being hidden too. */
+  function swapVideos(a: number, b: number) {
+    const next = [...order.value]
+    while (next.length <= Math.max(a, b))
+      next.push(null)
+    const [x, y] = [next[a], next[b]]
+    next[a] = y
+    next[b] = x
+    if (isAuto.value && x && y && hidden.value.includes(x) !== hidden.value.includes(y)) {
+      hidden.value = hidden.value.includes(x)
+        ? [
+            ...hidden.value.filter(h => h !== x),
+            y,
+          ]
+        : [
+            ...hidden.value.filter(h => h !== y),
+            x,
+          ]
+    }
+    order.value = fillSlots(next, capacity())
   }
 
   /** Hide a video from the player, or show it again; it keeps playing either way. */
   function toggleHidden(id: string) {
-    if (!isAuto.value && order.value.indexOf(id) >= layout.value.slots.length)
-      return giveSlots([id])
     hidden.value = hidden.value.includes(id)
       ? hidden.value.filter(h => h !== id)
       : [...hidden.value, id]
+  }
+
+  /** Show a video without a slot: a new slot of the layout, or a place in Auto. */
+  function showVideo(id: string) {
+    if (!isAuto.value && order.value.indexOf(id) >= layout.value.slots.length)
+      giveSlots([id])
+    hidden.value = hidden.value.filter(h => h !== id)
   }
 
   async function confirmRemove(p: ParticipantView): Promise<boolean> {
@@ -545,7 +571,7 @@ function createPlayer() {
       return true
     return dialogs.ask({
       title: 'Remove the main video?',
-      description: 'All synced videos are removed from Unison as well. The videos themselves are not affected.',
+      description: 'All synced videos are removed from Unison as well.',
       action: 'Remove all',
     })
   }
@@ -742,7 +768,7 @@ function createPlayer() {
     layout,
     pending,
     slots,
-    cards,
+    rows,
     stage,
     screenAspect,
     canUndo,
@@ -773,8 +799,9 @@ function createPlayer() {
     createLayout,
     removeLayout,
     moveLayout,
-    moveCard,
+    swapVideos,
     toggleHidden,
+    showVideo,
     wake,
     togglePlay,
     seek,

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Film } from '@lucide/vue'
+import { Crown, Film } from '@lucide/vue'
 import { cn } from '@/lib/utils'
 import Tip from './Tip.vue'
 
@@ -17,37 +17,49 @@ defineProps<{
   highlighted?: boolean
   /** See-through background, for cards shown over videos. */
   translucent?: boolean
+  /** The main video, marked with a crown. */
+  main?: boolean
+  /** Only the icon, the name and the actions, in one row and without a frame of its own. */
+  mini?: boolean
   actionsAlign: 'top' | 'center'
 }>()
 </script>
 
 <template>
   <div
-    :class="cn(
+    :class="mini ? undefined : cn(
       'rounded-lg border p-3 transition-colors',
       candidate ? 'hover:border-primary/50 border-dashed' : translucent ? 'bg-background/60 backdrop-blur-md' : 'bg-card shadow-xs',
       active && 'border-primary/40',
       highlighted && 'border-primary ring-primary/30 ring-2',
     )"
   >
-    <div class="flex items-start gap-2.5">
+    <div :class="cn('flex', mini ? 'items-center gap-1' : 'items-start gap-2.5')">
+      <slot name="handle" />
       <Tip :text="host ?? ''" :disabled="!host">
-        <div class="bg-muted mt-0.5 flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-md">
+        <div
+          :class="cn('bg-muted flex shrink-0 items-center justify-center overflow-hidden rounded-md', mini ? 'size-6 bg-transparent' : 'mt-0.5 size-7')"
+        >
           <img v-if="favIconUrl" :src="favIconUrl" alt="" class="size-4" draggable="false">
           <Film v-else class="text-muted-foreground size-4" />
         </div>
       </Tip>
       <div class="min-w-0 flex-1">
-        <Tip :text="name" truncated>
-          <div class="truncate text-sm leading-tight font-medium">
-            {{ name }}
-          </div>
-        </Tip>
-        <div class="text-muted-foreground mt-1 flex min-h-5 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+        <div class="flex items-center gap-1.5">
+          <Tip :text="name" truncated>
+            <div class="min-w-0 truncate text-sm leading-tight font-medium">
+              {{ name }}
+            </div>
+          </Tip>
+          <Tip v-if="main" text="Main video">
+            <Crown class="size-3.5 shrink-0 fill-amber-400 text-amber-400" aria-label="Main video" />
+          </Tip>
+        </div>
+        <div v-if="!mini" class="text-muted-foreground mt-1 flex min-h-5 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
           <slot name="meta" />
         </div>
       </div>
-      <div class="flex shrink-0" :class="actionsAlign === 'center' ? 'self-center' : '-mr-1 -mt-1'">
+      <div class="flex shrink-0" :class="mini || actionsAlign === 'center' ? 'self-center' : '-mr-1 -mt-1'">
         <slot name="actions" />
       </div>
     </div>

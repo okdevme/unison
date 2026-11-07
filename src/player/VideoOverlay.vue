@@ -16,8 +16,8 @@ const props = defineProps<{
   /** The slot, in canvas px. */
   rect: Rect
   canvas: Rect
-  /** Canvas rows free of controls, px from the canvas top. */
-  free: { top: number, bottom: number }
+  /** Top of the player controls, px from the canvas top. */
+  bottom: number
 }>()
 
 const WIDTH = 340
@@ -34,11 +34,10 @@ function clamp(v: number, min: number, max: number) {
 
 const style = computed(() => {
   const width = Math.min(WIDTH, props.canvas.w - 2 * MARGIN)
-  const top = Math.max(MARGIN, props.free.top + MARGIN)
-  const bottom = Math.min(props.canvas.h, props.free.bottom) - MARGIN - height.value
+  const bottom = Math.min(props.canvas.h, props.bottom) - MARGIN - height.value
   return {
     left: `${clamp(props.rect.x + props.rect.w - width - MARGIN, MARGIN, props.canvas.w - width - MARGIN)}px`,
-    top: `${clamp(props.rect.y + MARGIN, top, bottom)}px`,
+    top: `${clamp(props.rect.y + MARGIN, MARGIN, bottom)}px`,
     width: `${width}px`,
   }
 })

@@ -22,5 +22,6 @@ const defaults = {
 body {
   user-select: none;
   overflow: hidden;
+  color-scheme: dark;
 }
 </style>

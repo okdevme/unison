@@ -7,7 +7,6 @@ import {
   copyName,
   expandSlot,
   FULL,
-  moveVideo,
   newSlotRect,
   remapOrder,
   snapMove,
@@ -197,10 +196,6 @@ describe('slots', () => {
     })
     expect(syncOrder(['a', 'b', 'c'], ['a', 'c'], 3).order).toEqual(['a', null, 'c'])
     expect(syncOrder(['a', 'b', 'c'], ['a', 'c'], 2).order).toEqual(['a', 'c'])
-  })
-
-  it('reorders videos among the slots they occupy', () => {
-    expect(moveVideo(['a', null, 'b', 'c'], 2, 0)).toEqual(['c', null, 'a', 'b'])
   })
 
   it('places new slots in the bottom-right corner, shifted while taken', () => {

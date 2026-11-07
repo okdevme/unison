@@ -164,7 +164,8 @@ test('hovering a card highlights the video in every Unison UI', async ({ context
   await expect(player.locator('.ring-primary')).toHaveCount(0)
 
   await player.mouse.move(600, 600)
-  await player.getByText('Fixture main').first().hover()
+  await player.getByRole('button', { name: 'Videos', exact: true }).click()
+  await player.locator('[data-slot="popover-content"]').getByText('Fixture main').hover()
   await expect.poll(async () => (await driver.state())?.highlighted).toBe(anchor)
 })
 
@@ -213,4 +214,46 @@ test('the popup opens one player tab', async ({ context, driver, extensionId }) 
   await again.goto(`chrome-extension://${extensionId}/popup.html`)
   await again.getByRole('button', { name: 'Open Unison Player' }).click()
   await expect.poll(() => context.pages().filter(p => p.url().includes('player.html')).length).toBe(1)
+})
+
+test('the layout popover swaps videos between slots and adds slots for videos without one', async ({ context, driver, extensionId }) => {
+  const { anchor, follower } = await pair(context, driver)
+  const player = await openPlayer(context, extensionId)
+  await expect.poll(() => pictures(player), { timeout: 15_000 }).toBe(2)
+  const firstSlot = () => player.locator('[data-slot-id]').first().getAttribute('data-slot-id')
+  expect(await firstSlot()).toBe(`auto:${anchor}`)
+
+  await layoutButton(player).click()
+  const list = player.locator('[data-slot="popover-content"]')
+  await expect(list.locator('[data-swap-target]')).toHaveCount(2)
+  await expect(list.locator('[data-swap-target]').first().getByLabel('Main video')).toHaveCount(1)
+
+  const handles = list.getByLabel('Drag to another slot')
+  const from = (await handles.nth(1).boundingBox())!
+  const to = (await handles.nth(0).boundingBox())!
+  await player.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+  await player.mouse.down()
+  await player.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 10 })
+  await player.mouse.up()
+  await expect.poll(firstSlot).toBe(`auto:${follower}`)
+
+  await list.getByRole('button', { name: 'Hide from the player' }).first().click()
+  await expect(player.locator('[data-slot-id]')).toHaveCount(1)
+  await list.getByRole('button', { name: 'Add a slot' }).click()
+  await expect(player.locator('[data-slot-id]')).toHaveCount(2)
+  await expect(list.getByRole('button', { name: 'Add a slot' })).toHaveCount(0)
+})
+
+test('the main video opens the videos with their offset controls', async ({ context, driver, extensionId }) => {
+  await pair(context, driver, null)
+  const player = await openPlayer(context, extensionId)
+  const trigger = player.getByRole('button', { name: 'Videos', exact: true })
+  await expect(trigger).toContainText('Fixture main')
+  await expect(trigger).toContainText('+1')
+  await trigger.click()
+  const list = player.locator('[data-slot="popover-content"]')
+  await expect(list.getByRole('heading', { name: 'Synced videos' })).toBeVisible()
+  await expect(list.getByText('Fixture second')).toBeVisible()
+  await expect(list.getByRole('button', { name: 'Play this video' })).toBeVisible()
+  await expect(list.getByRole('button', { name: 'Hide from the player' })).toHaveCount(0)
 })

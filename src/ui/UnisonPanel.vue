@@ -18,8 +18,8 @@ import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import CurrentTab from './CurrentTab.vue'
-import ParticipantCard from './ParticipantCard.vue'
 import Tip from './Tip.vue'
+import VideoList from './VideoList.vue'
 
 /** The Unison UI for a given view state; commands are emitted, not sent. */
 const props = defineProps<{ mode: 'popup' | 'sidepanel', state: ViewState | null }>()
@@ -41,13 +41,6 @@ function add(c: CandidateView) {
     tabId: c.tabId,
     frameId: c.frameId,
     candidateId: c.candidateId,
-  })
-}
-
-function hover(participantId: string, on: boolean) {
-  send({
-    type: 'hover',
-    participantId: on ? participantId : null,
   })
 }
 
@@ -130,63 +123,27 @@ function highlight(c: CandidateView | null) {
       </header>
 
       <main v-if="state" class="flex-1 space-y-5 overflow-y-auto p-4">
-        <section class="space-y-2">
-          <h2 class="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-            Main video
-          </h2>
-          <ParticipantCard
-            v-if="anchor"
-            :participant="anchor"
-            :anchor-connected="anchor.status !== 'disconnected'"
-            :followers="followers.length"
-            :active="state.activeTab?.participantId === anchor.id"
-            :highlighted="state.highlighted === anchor.id"
-            @hover="hover(anchor.id, $event)"
-            @remove="send({ type: 'remove', participantId: anchor.id })"
-            @focus="send({ type: 'focus', participantId: anchor.id })"
-            @reopen="send({ type: 'reopen', participantId: anchor.id })"
-          />
-          <CurrentTab
-            v-else
-            :tab="state.activeTab"
-            :has-anchor="false"
-            hint="Open a tab with a video to sync other videos with."
-            @add="add"
-            @highlight="highlight"
-          />
-        </section>
-
-        <section v-if="anchor" class="space-y-2">
-          <h2 class="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-            Synced videos
-          </h2>
-          <ParticipantCard
-            v-for="f in followers"
-            :key="f.id"
-            :participant="f"
-            :anchor-connected="anchor.status !== 'disconnected'"
-            :followers="0"
-            :active="state.activeTab?.participantId === f.id"
-            :highlighted="state.highlighted === f.id"
-            @hover="hover(f.id, $event)"
-            @remove="send({ type: 'remove', participantId: f.id })"
-            @focus="send({ type: 'focus', participantId: f.id })"
-            @reopen="send({ type: 'reopen', participantId: f.id })"
-            @toggle="send({ type: 'toggle', participantId: f.id })"
-            @set-offset="send({ type: 'set-offset', participantId: f.id, offset: $event })"
-            @clear-offset="send({ type: 'clear-offset', participantId: f.id })"
-            @nudge="send({ type: 'nudge', participantId: f.id, delta: $event })"
-            @capture="send({ type: 'capture-offset', participantId: f.id })"
-          />
-          <CurrentTab
-            v-if="showAddSlot"
-            :tab="state.activeTab"
-            :has-anchor="true"
-            hint="Open a tab with another video to sync it with the main video."
-            @add="add"
-            @highlight="highlight"
-          />
-        </section>
+        <VideoList :state="state" @send="send">
+          <template #no-anchor>
+            <CurrentTab
+              :tab="state.activeTab"
+              :has-anchor="false"
+              hint="Open a tab with a video to sync other videos with."
+              @add="add"
+              @highlight="highlight"
+            />
+          </template>
+          <template #add>
+            <CurrentTab
+              v-if="showAddSlot"
+              :tab="state.activeTab"
+              :has-anchor="true"
+              hint="Open a tab with another video to sync it with the main video."
+              @add="add"
+              @highlight="highlight"
+            />
+          </template>
+        </VideoList>
       </main>
       <div v-else class="text-muted-foreground flex items-center justify-center gap-2 p-8 text-sm">
         <Loader2 class="size-4 animate-spin" /> Connecting…
