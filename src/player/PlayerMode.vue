@@ -30,8 +30,18 @@ function menu(open: boolean) {
 const bar = ref<HTMLElement>()
 const barBox = useElementBounding(bar)
 
+/** A click plays or pauses unless it turns out to be a double click. */
+let tapTimer: ReturnType<typeof setTimeout> | null = null
 function tap() {
-  player.togglePlay()
+  if (tapTimer) {
+    clearTimeout(tapTimer)
+    tapTimer = null
+    return
+  }
+  tapTimer = setTimeout(() => {
+    tapTimer = null
+    player.togglePlay()
+  }, 200)
 }
 
 function doubleTap() {
@@ -80,8 +90,7 @@ function doubleTap() {
         </EmptyMedia>
         <EmptyTitle>No videos yet</EmptyTitle>
         <EmptyDescription>
-          Open a tab with a video and add it in the Unison popup, then add the videos to sync with it.
-          They show up here.
+          Open a tab with a video and add it in the Unison popup to begin.
         </EmptyDescription>
       </EmptyHeader>
     </Empty>
