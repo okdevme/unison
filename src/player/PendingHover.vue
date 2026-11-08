@@ -19,7 +19,6 @@ const player = usePlayer()
 const pending = computed(() => (props.id === AUTO
   ? null
   : player.library.pending(props.id)))
-const name = computed(() => player.library.data(props.id)?.name ?? '')
 const open = ref(false)
 const menu = ref(false)
 </script>
@@ -35,19 +34,11 @@ const menu = ref(false)
     <HoverCardTrigger as-child>
       <slot />
     </HoverCardTrigger>
-    <HoverCardContent :side="side ?? 'top'" class="w-72 p-3">
+    <HoverCardContent :side="side ?? 'top'" :collision-padding="10" class="w-72 p-3 flex justify-between items-center">
       <p class="text-sm font-medium">
         {{ pending === 'new' ? 'Unsaved layout' : 'Unsaved changes' }}
       </p>
-      <p class="text-muted-foreground mt-1 text-xs leading-relaxed">
-        <template v-if="pending === 'new'">
-          “{{ name }}” isn’t saved yet. Save it to pick it again later.
-        </template>
-        <template v-else>
-          “{{ name }}” has changes that aren’t saved.
-        </template>
-      </p>
-      <div class="mt-3 flex justify-end">
+      <div class="flex justify-end">
         <SaveActions :id="id" @menu="menu = $event" />
       </div>
     </HoverCardContent>
