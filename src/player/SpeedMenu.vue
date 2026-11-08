@@ -31,11 +31,11 @@ function toggle(value: boolean) {
     <span class="inline-flex">
       <DropdownMenu :open="open" @update:open="toggle">
         <DropdownMenuTrigger as-child>
-          <Button variant="ghost" class="h-9 min-w-12 px-2 font-mono tabular-nums" :disabled="!player.anchor" aria-label="Playback speed">
+          <Button variant="ghost" class="h-9 min-w-9 px-2 font-mono tabular-nums" :disabled="!player.anchor" aria-label="Playback speed">
             {{ label(player.rate) }}
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent side="top" align="end" :side-offset="10" class="w-36">
+        <DropdownMenuContent side="top" class="w-36">
           <DropdownMenuLabel class="text-muted-foreground text-xs font-medium">
             Speed
           </DropdownMenuLabel>

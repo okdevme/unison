@@ -27,25 +27,33 @@ const playLabel = computed(() => (player.phase !== 'paused'
 <template>
   <div class="px-4 pb-3">
     <Timeline />
-    <div class="flex items-center gap-1">
-      <Tip :text="playLabel" :shortcut="shortcut('playback.toggle')">
-        <span class="inline-flex">
-          <Button variant="ghost" size="icon" :disabled="!player.anchor" :aria-label="playLabel" @click="player.togglePlay()">
-            <Pause v-if="player.phase !== 'paused'" class="size-5 fill-current" />
-            <RotateCcw v-else-if="player.finished" class="size-5" />
-            <Play v-else class="size-5 fill-current" />
-          </Button>
-        </span>
-      </Tip>
-      <VideoMenu v-if="player.participants.length" @menu="emit('menu', $event)" />
-      <div class="ml-1 flex items-center gap-2 font-mono text-sm text-white/90 tabular-nums">
-        <span>{{ formatTime(player.playhead) }}</span>
-        <span class="text-white/50">/</span>
-        <span class="text-white/70">{{ formatTime(player.range.end) }}</span>
-        <Loader2 v-if="player.phase === 'buffering'" class="size-4 animate-spin text-white/70" />
+    <div class="flex items-center justify-between gap-1">
+      <div class="flex items-center gap-1 flex-1">
+        <Tip :text="playLabel" :shortcut="shortcut('playback.toggle')">
+          <span class="inline-flex">
+            <Button variant="ghost" size="icon" :disabled="!player.anchor" :aria-label="playLabel" @click="player.togglePlay()">
+              <Pause v-if="player.phase !== 'paused'" class="size-5 fill-current" />
+              <RotateCcw v-else-if="player.finished" class="size-5" />
+              <Play v-else class="size-5 fill-current" />
+            </Button>
+          </span>
+        </Tip>
+        <VideoMenu
+          v-if="player.participants.length"
+          @menu="emit('menu', $event)"
+        />
       </div>
 
-      <div class="ml-auto flex items-center gap-1">
+      <div class="flex justify-center items-center gap-1 shrink-0">
+        <div class="ml-1 flex items-center gap-2 font-mono text-sm text-white/90 tabular-nums">
+          <span>{{ formatTime(player.playhead) }}</span>
+          <span class="text-white/50">/</span>
+          <span class="text-white/70">{{ formatTime(player.range.end) }}</span>
+          <Loader2 v-if="player.phase === 'buffering'" class="size-4 animate-spin text-white/70" />
+        </div>
+      </div>
+
+      <div class="flex items-center justify-end gap-1 flex-1">
         <Tip :text="player.prefs.subtitles ? 'Hide subtitles' : 'Show subtitles'" :shortcut="shortcut('view.subtitles')">
           <Button
             variant="ghost"

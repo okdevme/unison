@@ -56,7 +56,7 @@ function toggle(value: boolean) {
           </PendingHover>
         </span>
       </PopoverAnchor>
-      <PopoverContent side="top" align="end" :side-offset="10" class="flex w-auto max-w-[calc(100vw-2rem)] p-0 overflow-hidden">
+      <PopoverContent side="top" :collision-padding="10" class="flex w-auto max-w-[calc(100vw-2rem)] p-0 overflow-hidden">
         <div class="flex max-h-[60vh] w-80 flex-col overflow-y-auto scrollbar-thin p-1">
           <div class="text-muted-foreground px-2 py-1.5 text-xs font-medium shrink-0">
             Layouts
