@@ -52,6 +52,8 @@ export interface ParticipantView {
   duration: number | null
 }
 
+export type TabKind = 'candidate' | 'extension' | 'player'
+
 export interface ActiveTabView {
   tabId: number
   title: string
@@ -59,6 +61,7 @@ export interface ActiveTabView {
   /** Participant already living in this tab. */
   participantId: string | null
   candidates: CandidateView[]
+  kind: TabKind
   /** Content scripts cannot run here (browser pages, web store, ...). */
   restricted: boolean
 }

@@ -32,8 +32,10 @@ const anchor = computed(() => state.value?.participants.find(p => p.role === 'an
 const followers = computed(() => state.value?.participants.filter(p => p.role === 'follower') ?? [])
 const phase = computed(() => state.value?.phase ?? 'paused')
 const finished = computed(() => state.value?.finished ?? false)
-/** Hide the add slot once videos are synced and this tab has nothing left to add. */
-const showAddSlot = computed(() => !followers.value.length || !state.value?.activeTab?.participantId)
+const tab = computed(() => state.value?.activeTab?.kind === 'candidate'
+  ? state.value?.activeTab ?? null
+  : null)
+const showAddSlot = computed(() => !followers.value.length || (tab.value && !tab.value?.participantId))
 
 function add(c: CandidateView) {
   send({
@@ -82,38 +84,49 @@ function highlight(c: CandidateView | null) {
           <!-- {{ formatTime(state?.timeline) }} -->
         </div>
         <div class="ml-auto flex items-center gap-1">
-          <Tip v-if="anchor" :text="phase !== 'paused' ? 'Pause all' : finished ? 'Play all again' : 'Play all'">
+          <template v-if="anchor">
+            <Tip :text="phase !== 'paused' ? 'Pause all' : finished ? 'Play all again' : 'Play all'">
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                @click="send({ type: phase === 'paused' ? 'play' : 'pause' })"
+              >
+                <Pause v-if="phase !== 'paused'" />
+                <RotateCcw v-else-if="finished" />
+                <Play v-else />
+              </Button>
+            </Tip>
+            <AlertDialog>
+              <Tip text="Stop syncing">
+                <AlertDialogTrigger as-child>
+                  <Button size="icon-sm" variant="ghost">
+                    <Square />
+                  </Button>
+                </AlertDialogTrigger>
+              </Tip>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Stop syncing?</AlertDialogTitle>
+                  <AlertDialogDescription>All videos will be removed from Unison.</AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction @click="send({ type: 'reset' })">
+                    Remove all
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </template>
+          <Tip v-else-if="state?.activeTab?.kind !== 'player'" text="Open Unison Player">
             <Button
               size="icon-sm"
               variant="ghost"
-              @click="send({ type: phase === 'paused' ? 'play' : 'pause' })"
+              @click="emit('openPlayer')"
             >
-              <Pause v-if="phase !== 'paused'" />
-              <RotateCcw v-else-if="finished" />
-              <Play v-else />
+              <MonitorPlay />
             </Button>
           </Tip>
-          <AlertDialog v-if="anchor">
-            <Tip text="Stop syncing">
-              <AlertDialogTrigger as-child>
-                <Button size="icon-sm" variant="ghost">
-                  <Square />
-                </Button>
-              </AlertDialogTrigger>
-            </Tip>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Stop syncing?</AlertDialogTitle>
-                <AlertDialogDescription>All videos will be removed from Unison.</AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction @click="send({ type: 'reset' })">
-                  Remove all
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
           <Tip v-if="mode === 'popup'" text="Open in side panel">
             <Button size="icon-sm" variant="ghost" @click="emit('openSidePanel')">
               <PanelRight />
@@ -122,13 +135,13 @@ function highlight(c: CandidateView | null) {
         </div>
       </header>
 
-      <main v-if="state" class="flex-1 space-y-5 overflow-y-auto p-4">
+      <main v-if="state" class="space-y-5 overflow-y-auto p-4">
         <VideoList :state="state" @send="send">
           <template #no-anchor>
             <CurrentTab
-              :tab="state.activeTab"
+              :tab="tab"
               :has-anchor="false"
-              hint="Open a tab with a video to sync other videos with."
+              :hint="!tab ? 'Open a tab with a video to sync other videos with.' : undefined"
               @add="add"
               @highlight="highlight"
             />
@@ -136,24 +149,26 @@ function highlight(c: CandidateView | null) {
           <template #add>
             <CurrentTab
               v-if="showAddSlot"
-              :tab="state.activeTab"
+              :tab="tab"
               :has-anchor="true"
-              hint="Open a tab with another video to sync it with the main video."
+              :hint="followers.length === 0 && (!tab || tab.participantId === anchor?.id) ? 'Open a tab with another video to sync it with the main video.' : undefined"
               @add="add"
               @highlight="highlight"
             />
           </template>
         </VideoList>
+        <Button
+          v-if="state && anchor && followers.length && state.activeTab?.kind !== 'player'"
+          class="w-full"
+          @click="emit('openPlayer')"
+        >
+          <MonitorPlay />
+          Open Unison Player
+        </Button>
       </main>
       <div v-else class="text-muted-foreground flex items-center justify-center gap-2 p-8 text-sm">
         <Loader2 class="size-4 animate-spin" /> Connecting…
       </div>
-      <footer v-if="state && anchor && followers.length" class="border-t p-4 pt-3">
-        <Button class="w-full" variant="secondary" @click="emit('openPlayer')">
-          <MonitorPlay />
-          Open Unison Player
-        </Button>
-      </footer>
     </div>
   </TooltipProvider>
 </template>

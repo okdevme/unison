@@ -608,6 +608,11 @@ export class Hub {
       activeTab = {
         tabId,
         title: tab?.title ?? '',
+        kind: url === browser.runtime.getURL('/player.html')
+          ? 'player'
+          : url.startsWith(browser.runtime.getURL('/'))
+            ? 'extension'
+            : 'candidate',
         favIconUrl: tab?.favIconUrl,
         participantId: host?.id ?? null,
         candidates: sortCandidates(candidates),

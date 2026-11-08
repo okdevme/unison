@@ -90,7 +90,7 @@ function doubleTap() {
         </EmptyMedia>
         <EmptyTitle>No videos yet</EmptyTitle>
         <EmptyDescription>
-          Open a tab with a video and add it in the Unison popup to begin.
+          Add a video to begin.
         </EmptyDescription>
       </EmptyHeader>
     </Empty>

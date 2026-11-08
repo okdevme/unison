@@ -11,6 +11,7 @@ function tab(video: SiteVideo, tabId: number, time: number, participantId: strin
     title: video.title,
     favIconUrl: video.favicon,
     participantId,
+    kind: 'candidate',
     restricted: false,
     candidates: [
       {

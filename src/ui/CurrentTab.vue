@@ -8,7 +8,7 @@ import Tip from './Tip.vue'
 import VideoCard from './VideoCard.vue'
 
 /** Videos of the active tab that can be added, or a hint when there are none. */
-const props = defineProps<{ tab: ActiveTabView | null, hasAnchor: boolean, hint: string }>()
+const props = defineProps<{ tab: ActiveTabView | null, hasAnchor: boolean, hint?: string }>()
 const emit = defineEmits<{ add: [candidate: CandidateView], highlight: [candidate: CandidateView | null] }>()
 
 const expanded = ref(false)
@@ -26,9 +26,9 @@ const reason = computed(() => {
   if (!props.tab || props.tab.participantId)
     return null
   if (props.tab.restricted)
-    return { icon: ShieldOff, text: 'Unison can’t access videos on this page.' }
+    return { icon: ShieldOff, text: 'Unison can\'t access videos on this page.' }
   if (!props.tab.candidates.length)
-    return { icon: PlayOff, text: 'No videos found in this tab. If the page has a player, start playing it once.' }
+    return { icon: PlayOff, text: 'No videos found in this tab.', note: 'If the page has a player, start playing it once.' }
   return null
 })
 
@@ -105,11 +105,19 @@ function label(index: number) {
     </button>
   </template>
 
-  <div v-else class="text-muted-foreground space-y-2 rounded-lg border border-dashed p-3 text-sm leading-relaxed">
-    <p>{{ hint }}</p>
-    <p v-if="reason" class="flex items-center gap-2 text-xs text-destructive">
-      <component :is="reason.icon" class="size-3.5 shrink-0" />
-      {{ reason.text }}
+  <div v-else-if="hint || reason" class="text-muted-foreground space-y-2 rounded-lg border border-dashed p-3 text-sm leading-relaxed">
+    <p v-if="hint">
+      {{ hint }}
+    </p>
+    <p v-if="reason" class="flex gap-2 text-sm text-destructive">
+      <component :is="reason.icon" class="size-4 shrink-0 mt-0.5" />
+      <span>
+        {{ reason.text }}
+        <template v-if="reason.note">
+          <br>
+          <span class="text-xs">{{ reason.note }}</span>
+        </template>
+      </span>
     </p>
   </div>
 </template>
