@@ -38,15 +38,17 @@ const lanes = computed(() => player.participants.flatMap((p, i) => {
   if (p.offset === null || !p.duration || p.duration <= 0)
     return []
   const start = fraction(p.offset)
+  const width = fraction(p.offset + p.duration) - start
   return [
     {
       id: p.id,
       start,
-      width: fraction(p.offset + p.duration) - start,
+      width,
+      scrubWidth: clamp(position.value - start, 0, width),
       color: laneColor(i),
     },
   ]
-}))
+}).toReversed())
 
 const hover = computed(() => {
   if (hoverX.value === null || !area.value)
@@ -154,24 +156,29 @@ function key(e: KeyboardEvent) {
     @pointerleave="hoverX = null"
     @keydown="key"
   >
-    <div class="relative h-1 rounded-full bg-white/20 transition-[height] group-hover:h-1.5">
-      <div class="bg-primary absolute inset-y-0 left-0 rounded-full" :style="{ width: `${position * 100}%` }" />
-      <div
-        v-if="hover"
-        class="absolute inset-y-0 w-px bg-white/70"
-        :style="{ left: `${hover.x}px` }"
-      />
-      <div
-        class="bg-primary absolute top-1/2 size-3.5 -translate-1/2 rounded-full shadow transition-transform"
-        :class="scrub === null && 'scale-0 group-hover:scale-100'"
-        :style="{ left: `${position * 100}%` }"
-      />
-    </div>
-    <div class="mt-1.5 flex flex-col gap-0.5">
-      <div v-for="lane in lanes" :key="lane.id" class="relative h-[3px]">
+    <div class="mt-1.5 flex flex-col-reverse gap-0.5 transition-[gap] group-hover:gap-1">
+      <div v-for="lane in lanes" :key="lane.id" class="relative h-1 transition-[height] group-hover:h-1.5">
         <div
-          :class="cn('absolute inset-y-0 rounded-full opacity-70', lane.color)"
+          :class="cn('absolute inset-y-0 rounded-full opacity-40', lane.color)"
           :style="{ left: `${lane.start * 100}%`, width: `${lane.width * 100}%` }"
+        />
+        <div
+          :class="cn('absolute inset-y-0 rounded-full', lane.color)"
+          :style="{ left: `${lane.start * 100}%`, width: `${lane.scrubWidth * 100}%` }"
+        />
+        <div
+          v-if="hover && hover.videos.some(v => v.id === lane.id)"
+          class="absolute inset-y-0 w-px bg-white/70"
+          :style="{ left: `${hover.x}px` }"
+        />
+        <div
+          class="absolute top-1/2 size-2.5 -translate-1/2 rounded-full shadow transition-transform"
+          :class="cn(
+            lane.color,
+            scrub === null && 'scale-0 group-hover:scale-100',
+            (position < lane.start || position > lane.start + lane.width) && 'scale-0!',
+          )"
+          :style="{ left: `${clamp(position, lane.start, lane.start + lane.width) * 100}%` }"
         />
       </div>
     </div>
