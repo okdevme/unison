@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useElementSize } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
 import { formatTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
@@ -8,6 +9,8 @@ import { usePlayer } from './player'
 /** The shared timeline with a lane per video showing where it plays. Hovering tells every video's position. */
 const player = usePlayer()
 const area = ref<HTMLElement>()
+const tooltip = ref<HTMLElement>()
+const tooltipSize = useElementSize(tooltip, undefined, { box: 'border-box' })
 const hoverX = ref<number | null>(null)
 /** Timeline position under the pointer while dragging, and until the seek shows up. */
 const scrub = ref<number | null>(null)
@@ -175,8 +178,9 @@ function key(e: KeyboardEvent) {
 
     <div
       v-if="hover"
+      ref="tooltip"
       class="bg-popover/95 text-popover-foreground pointer-events-none absolute bottom-full mb-2 w-max max-w-72 -translate-x-1/2 rounded-md border px-2.5 py-1.5 text-xs shadow-md backdrop-blur"
-      :style="{ left: `${clamp(hover.x, 80, hover.width - 80)}px` }"
+      :style="{ left: `${clamp(hover.x, tooltipSize.width.value / 2, hover.width - tooltipSize.width.value / 2)}px` }"
     >
       <div class="font-mono text-sm font-medium tabular-nums">
         {{ formatTime(hover.time) }}

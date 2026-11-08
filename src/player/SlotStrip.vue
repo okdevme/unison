@@ -11,7 +11,7 @@ const player = usePlayer()
 
 <template>
   <div class="flex items-center gap-2">
-    <SlotList horizontal class="min-w-0 overflow-x-auto scrollbar-none">
+    <SlotList horizontal class="min-w-0">
       <template #slot-actions="{ row }">
         <Tip text="Remove slot">
           <Button size="icon-xs" variant="ghost" aria-label="Remove slot" @click="player.removeSlot(row.slot!.id)">

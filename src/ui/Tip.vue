@@ -35,7 +35,8 @@ function update(value: boolean) {
 </script>
 
 <template>
-  <Tooltip :open="open" @update:open="update">
+  <!-- Menus and popovers focus their first control on open: only keyboard focus shows its tooltip. -->
+  <Tooltip :open="open" ignore-non-keyboard-focus @update:open="update">
     <TooltipTrigger ref="trigger" as-child>
       <slot />
     </TooltipTrigger>

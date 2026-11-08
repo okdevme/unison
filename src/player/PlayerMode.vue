@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Clapperboard, Loader2 } from '@lucide/vue'
-import { useElementBounding, useIdle } from '@vueuse/core'
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { useElementBounding, useFullscreen, useIdle } from '@vueuse/core'
+import { computed, ref } from 'vue'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import ControlBar from './ControlBar.vue'
 import LayoutCanvas from './LayoutCanvas.vue'
@@ -11,6 +11,7 @@ import VideoTile from './VideoTile.vue'
 
 /** Watching: the videos fill the window, controls show on activity. Videos can be moved and resized right here. */
 const player = usePlayer()
+const { toggle: toggleFullscreen } = useFullscreen()
 const { idle } = useIdle(2500)
 const interacting = ref(false)
 const menus = ref(0)
@@ -29,57 +30,40 @@ function menu(open: boolean) {
 const bar = ref<HTMLElement>()
 const barBox = useElementBounding(bar)
 
-/** A click plays or pauses unless it turns out to be a double click. */
-let tapTimer: ReturnType<typeof setTimeout> | null = null
 function tap() {
-  if (tapTimer) {
-    clearTimeout(tapTimer)
-    tapTimer = null
-    return
-  }
-  tapTimer = setTimeout(() => {
-    tapTimer = null
-    player.togglePlay()
-  }, 100)
+  player.togglePlay()
 }
 
-function expand(slotId: string) {
-  if (tapTimer)
-    clearTimeout(tapTimer)
-  tapTimer = null
-  player.expand(slotId)
+function doubleTap() {
+  void toggleFullscreen()
 }
-
-// function hover(view: SlotView | null) {
-//   player.hover(view?.participant?.id ?? null)
-// }
-
-onBeforeUnmount(() => {
-  if (tapTimer)
-    clearTimeout(tapTimer)
-})
 </script>
 
 <template>
-  <div class="relative h-screen w-screen overflow-hidden bg-black" :class="!controls && 'cursor-none'">
+  <div class="relative h-screen w-screen overflow-hidden bg-black">
     <LayoutCanvas
       class="absolute inset-0"
       :layout="player.layout"
       :slots="player.slots"
+      :annotated="player.slotsShown"
+      :quiet="!controls && !interacting"
       :highlighted="player.highlighted"
+      :highlighted-slot="player.hoveredSlot"
       :picture-ratio="player.pictureRatio"
       @rect="player.setRect"
-      @expand="expand"
+      @dbltap="doubleTap"
       @tap="tap"
       @interacting="interacting = $event"
     >
-      <template #tile="{ view, picture }">
+      <template #tile="{ view, picture, hovered, square }">
         <VideoTile
           :participant="view.participant!"
           :mirror="player.mirrors.get(view.participant!.id)"
           :picture="picture"
           :subtitles="player.prefs.subtitles"
           :highlighted="player.highlighted === view.participant!.id"
+          :square="square"
+          :outside="hovered && controls ? 'show' : controls ? 'fade' : 'hide'"
           @wake="player.wake(view.participant!.id)"
           @reopen="player.send({ type: 'reopen', participantId: view.participant!.id })"
         />
@@ -112,19 +96,20 @@ onBeforeUnmount(() => {
       <Loader2 class="size-12 animate-spin text-white/80 drop-shadow" />
     </div>
 
-    <!-- Only the controls themselves take the pointer: the videos under the shade stay draggable. -->
+    <!-- Only the controls themselves take the pointer: the videos under the shade stay draggable. Above the slots, whose
+         handles would otherwise cover the controls. -->
     <div
-      class="pointer-events-none absolute inset-x-0 bottom-0 bg-linear-to-t from-black/80 via-black/40 to-transparent pt-16 transition-opacity duration-300"
+      class="pointer-events-none absolute inset-x-0 bottom-0 z-40 bg-linear-to-t from-black/80 via-black/40 to-transparent pt-16 transition-opacity duration-300"
       :class="controls ? 'opacity-100' : 'opacity-0'"
+    />
+    <div
+      ref="bar"
+      class="absolute inset-x-0 bottom-0 z-40 transition-opacity duration-300"
+      :class="controls ? 'opacity-100' : 'opacity-0'"
+      @pointerenter="overControls = true"
+      @pointerleave="overControls = false"
     >
-      <div
-        ref="bar"
-        :class="controls && 'pointer-events-auto'"
-        @pointerenter="overControls = true"
-        @pointerleave="overControls = false"
-      >
-        <ControlBar @menu="menu" />
-      </div>
+      <ControlBar @menu="menu" />
     </div>
   </div>
 </template>

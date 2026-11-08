@@ -30,7 +30,7 @@ function send(message: UiMessage) {
 
 <template>
   <span class="inline-flex min-w-0">
-    <Popover :open="open" @update:open="toggle">
+    <Popover :open="open" modal @update:open="toggle">
       <PopoverTrigger as-child>
         <Button variant="ghost" class="h-9 min-w-0 gap-2 px-2.5" aria-label="Videos">
           <img v-if="player.anchor?.favIconUrl" :src="player.anchor.favIconUrl" alt="" class="size-4 shrink-0" draggable="false">

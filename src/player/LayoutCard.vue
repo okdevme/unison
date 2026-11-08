@@ -63,7 +63,7 @@ const selected = computed(() => (auto.value
         </span>
         <DropdownMenu v-else>
           <DropdownMenuTrigger as-child>
-            <Button size="icon-xs" variant="ghost" class="-mr-1" aria-label="Layout actions">
+            <Button size="icon-xs" variant="ghost" class="-mr-1" aria-label="Layout actions" @click.stop>
               <EllipsisVertical />
             </Button>
           </DropdownMenuTrigger>

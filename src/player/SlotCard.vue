@@ -34,7 +34,7 @@ const emit = defineEmits<{
   <div
     :data-video-target="row.index"
     :class="cn(
-      'group flex items-center rounded-lg border select-none hover:border-primary has-[.video-grip:hover]:border-border!',
+      'group @container flex items-center rounded-lg border select-none hover:border-primary has-[.video-grip:hover]:border-border!',
       row.slot ? 'bg-card/40' : 'border-dashed',
       (targeted || highlighted) && 'border-primary',
       slotDragged && 'bg-popover shadow-md border-primary cursor-grabbing *:pointer-events-none',
@@ -89,7 +89,8 @@ const emit = defineEmits<{
     <div v-else class="text-muted-foreground flex h-6 min-w-0 flex-1 items-center pl-2.5 text-sm">
       Empty
     </div>
-    <div v-if="row.slot && $slots['slot-actions']" class="flex shrink-0 pr-1.5">
+    <!-- Narrow cards show their actions only while hovered. -->
+    <div v-if="row.slot && $slots['slot-actions']" class="flex shrink-0 pr-1.5 @max-[9rem]:hidden @max-[9rem]:group-hover:flex">
       <slot name="slot-actions" />
     </div>
   </div>

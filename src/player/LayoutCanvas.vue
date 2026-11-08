@@ -2,8 +2,8 @@
 import type { SlotView } from './player'
 import type { Guide, Handle, LayoutData, Rect, Size } from '@/core/layout'
 import { useElementSize } from '@vueuse/core'
-import { computed, onBeforeUnmount, ref } from 'vue'
-import { fit, ratio, snapMove, snapResize, snapTargets, toPx, toUnit } from '@/core/layout'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { fit, isFull, ratio, snapMove, snapResize, snapTargets, toPx, toUnit } from '@/core/layout'
 import { cn } from '@/lib/utils'
 
 /**
@@ -13,23 +13,33 @@ import { cn } from '@/lib/utils'
 const props = defineProps<{
   layout: LayoutData
   slots: SlotView[]
-  /** Editor: empty slots and slot numbers are shown. */
+  /** Editor: slots are framed, numbered and can be added with a right click. */
   editor?: boolean
+  /** Empty slots, slot numbers and frames of pictures that don't fill their slot are shown, as in the editor. */
+  annotated?: boolean
+  /** Nothing but the pictures: no pointer, no hover frame. */
+  quiet?: boolean
   highlighted: string | null
+  /** Slot whose card is hovered elsewhere. */
+  highlightedSlot?: string | null
   pictureRatio: (participantId: string) => number
 }>()
 const emit = defineEmits<{
   rect: [slotId: string, rect: Rect]
-  expand: [slotId: string]
-  /** A slot was clicked without moving it. */
-  tap: [view: SlotView]
+  /** A slot, or the space around the slots (null), was double-clicked. */
+  dbltap: [slotId: string | null]
+  /** A slot was clicked without moving it, or the space around the slots was clicked. */
+  tap: []
+  /** Editor: a slot is asked for at this point of the canvas, in canvas units. */
+  add: [at: { x: number, y: number }]
   hover: [view: SlotView | null]
   /** A slot is being moved or resized. */
   interacting: [on: boolean]
 }>()
 
 defineSlots<{
-  tile: (props: { view: SlotView, rect: Rect, picture: Rect, hovered: boolean }) => unknown
+  /** `square`: the slot fills the player, so it has no rounded corners. */
+  tile: (props: { view: SlotView, rect: Rect, picture: Rect, hovered: boolean, square: boolean }) => unknown
   /** `canvas` is where the canvas sits in the component, `rect` where the slot sits in the canvas. */
   overlay: (props: { view: SlotView, rect: Rect, canvas: Rect }) => unknown
 }>()
@@ -62,8 +72,11 @@ const { width, height } = useElementSize(container)
 const canvas = computed(() => fit({ w: width.value, h: height.value }, ratio(props.layout.aspect)))
 const size = computed<Size>(() => ({ w: canvas.value.w, h: canvas.value.h }))
 
+const annotate = computed(() => props.editor || props.annotated)
+/** Shows its video; otherwise the slot is drawn empty, if at all. */
+const playing = (v: SlotView) => !!v.participant && (props.editor || !v.hidden)
 /** In the player only slots that show a video are drawn. */
-const shown = computed(() => props.slots.filter(v => props.editor || (v.participant && !v.hidden)))
+const shown = computed(() => props.slots.filter(v => annotate.value || playing(v)))
 
 interface Interaction {
   view: SlotView
@@ -83,6 +96,9 @@ interface Interaction {
 const active = ref<Interaction | null>(null)
 const hovered = ref<string | null>(null)
 const layer = ref<HTMLElement>()
+const plane = ref<HTMLElement>()
+/** Last pointer position over the canvas, to find the slot under it once the slots move. */
+let pointer: { x: number, y: number } | null = null
 let leaveTimer: ReturnType<typeof setTimeout> | null = null
 
 /** Typing into an overlay (e.g. an offset) keeps it open wherever the pointer goes. */
@@ -108,6 +124,15 @@ const views = computed(() => shown.value.map((view) => {
     picture: pictureOf(view, rect),
   }
 }))
+
+function square(view: SlotView) {
+  return !props.editor && isFull(view.slot.rect)
+}
+
+/** The picture is letterboxed in its slot. */
+function mismatched(rect: Rect, picture: Rect) {
+  return Math.abs(rect.w - picture.w) > 1 || Math.abs(rect.h - picture.h) > 1
+}
 
 const overlay = computed(() => {
   if (!hovered.value || active.value?.moved)
@@ -145,6 +170,55 @@ function leave() {
     hovered.value = null
     emit('hover', null)
   }, 0)
+}
+
+// Slots that move under a still pointer (expanding, swapping, switching layouts) get no pointerenter.
+watch(() => views.value.map(v => `${v.view.slot.id}:${v.rect.x},${v.rect.y},${v.rect.w},${v.rect.h}`).join(' '), () => {
+  if (!pointer || active.value)
+    return
+  const el = document.elementFromPoint(pointer.x, pointer.y)
+  if (!el || !container.value?.contains(el) || layer.value?.contains(el))
+    return
+  const id = el.closest<HTMLElement>('[data-slot-id]')?.dataset.slotId
+  const view = shown.value.find(v => v.slot.id === id)
+  if (view) {
+    enter(view)
+  }
+  else if (hovered.value && !focusedOverlay()) {
+    hovered.value = null
+    emit('hover', null)
+  }
+}, { flush: 'post' })
+
+function track(e: PointerEvent) {
+  pointer = { x: e.clientX, y: e.clientY }
+}
+
+const around = (e: Event) => e.target === container.value || e.target === plane.value
+/** The press started around the slots: a slot dragged or resized there is no click on it. */
+let pressedAround = false
+
+function press(e: PointerEvent) {
+  pressedAround = around(e)
+}
+
+function click(e: MouseEvent, event: 'tap' | 'dbltap') {
+  if (!pressedAround || !around(e))
+    return
+  if (event === 'tap')
+    emit('tap')
+  else emit('dbltap', null)
+}
+
+function onContextMenu(e: MouseEvent) {
+  if (!props.editor || layer.value?.contains(e.target as Node))
+    return
+  e.preventDefault()
+  const box = plane.value!.getBoundingClientRect()
+  emit('add', {
+    x: (e.clientX - box.left) / Math.max(1, box.width),
+    y: (e.clientY - box.top) / Math.max(1, box.height),
+  })
 }
 
 function stop() {
@@ -218,7 +292,7 @@ function onPointerUp() {
     emit('interacting', false)
   }
   else if (a.kind === 'move' && !a.overlay) {
-    emit('tap', a.view)
+    emit('tap')
   }
 }
 
@@ -243,12 +317,13 @@ function handleClass(h: Handle) {
     corner
       ? cn('bg-foreground border-background size-3 rounded-full border-2 shadow', !props.editor && 'opacity-0')
       : h === 'n' || h === 's'
-        ? 'inset-x-3 h-2'
-        : 'inset-y-3 w-2',
-    h.includes('n') && (corner ? '-top-1.5' : '-top-1'),
-    h.includes('s') && (corner ? '-bottom-1.5' : '-bottom-1'),
-    h.includes('w') && (corner ? '-left-1.5' : '-left-1'),
-    h.includes('e') && (corner ? '-right-1.5' : '-right-1'),
+        ? 'inset-x-2 h-2'
+        : 'inset-y-2 w-2',
+    // Inside the slot, so that a slot filling the window keeps them.
+    h.includes('n') && (corner ? '-top-1' : 'top-0'),
+    h.includes('s') && (corner ? '-bottom-1' : 'bottom-0'),
+    h.includes('w') && (corner ? '-left-1' : 'left-0'),
+    h.includes('e') && (corner ? '-right-1' : 'right-0'),
   )
 }
 
@@ -270,38 +345,70 @@ function guideStyle(g: Guide) {
 </script>
 
 <template>
-  <div ref="container" class="relative size-full select-none">
-    <div class="absolute" :class="editor && 'outline-border rounded-xl bg-black outline'" :style="box(canvas)">
+  <div
+    ref="container"
+    class="relative size-full select-none"
+    :class="quiet && 'cursor-none'"
+    @pointermove="track"
+    @pointerleave="pointer = null"
+    @pointerdown.capture="press"
+    @click="click($event, 'tap')"
+    @dblclick="click($event, 'dbltap')"
+  >
+    <div
+      ref="plane"
+      class="absolute"
+      :class="editor && 'outline-border rounded-xl bg-black outline'"
+      :style="box(canvas)"
+      @contextmenu="onContextMenu"
+    >
       <div
         v-for="{ view, rect, picture } in views"
         :key="view.slot.id"
         :data-slot-id="view.slot.id"
         class="absolute touch-none"
-        :class="active?.moved && active.view.slot.id === view.slot.id ? 'cursor-grabbing' : props.editor ? 'cursor-grab' : 'cursor-default'"
+        :class="active?.moved && active.view.slot.id === view.slot.id ? 'cursor-grabbing' : quiet ? 'cursor-none' : props.editor ? 'cursor-grab' : 'cursor-default'"
         :style="box(rect)"
         @pointerdown="onPointerDown($event, view, 'move')"
         @pointerenter="enter(view)"
         @pointerleave="leave"
-        @dblclick="emit('expand', view.slot.id)"
+        @dblclick="emit('dbltap', view.slot.id)"
       >
-        <slot v-if="view.participant" name="tile" :view="view" :rect="rect" :picture="picture" :hovered="hovered === view.slot.id" />
+        <slot
+          v-if="playing(view)"
+          name="tile"
+          :view="view"
+          :rect="rect"
+          :picture="picture"
+          :hovered="hovered === view.slot.id"
+          :square="square(view)"
+        />
         <div
           v-else
-          class="border-foreground/25 bg-foreground/5 text-foreground/40 absolute inset-0 flex items-center justify-center rounded-lg border-2 border-dashed text-3xl font-semibold tabular-nums"
+          :class="cn(
+            'border-foreground/25 bg-foreground/5 text-foreground/40 absolute inset-0 flex items-center justify-center rounded-lg border-2 border-dashed text-3xl font-semibold tabular-nums',
+            highlightedSlot === view.slot.id && 'border-primary text-primary bg-primary/10',
+          )"
         >
           {{ view.index + 1 }}
         </div>
+        <template v-if="annotate && playing(view)">
+          <div
+            v-if="mismatched(rect, picture)"
+            class="border-foreground/30 pointer-events-none absolute inset-0 rounded-lg border border-dashed"
+          />
+          <div
+            class="text-foreground pointer-events-none absolute top-1.5 left-1.5 rounded-md bg-black/60 px-1.5 text-xs leading-5 font-medium tabular-nums backdrop-blur-sm"
+          >
+            {{ view.index + 1 }}
+          </div>
+        </template>
         <div
-          v-if="editor && view.participant"
-          class="text-foreground pointer-events-none absolute top-1.5 left-1.5 rounded-md bg-black/60 px-1.5 text-xs leading-5 font-medium tabular-nums backdrop-blur-sm"
-        >
-          {{ view.index + 1 }}
-        </div>
-        <div
-          v-if="hovered === view.slot.id || active?.view.slot.id === view.slot.id"
-          class="outline-primary/70 pointer-events-none absolute inset-0 rounded-lg outline-1"
+          v-if="active?.view.slot.id === view.slot.id || (!quiet && hovered === view.slot.id)"
+          class="border-primary/70 pointer-events-none absolute inset-0 border"
+          :class="!square(view) && 'rounded-lg'"
         />
-        <template v-if="hovered === view.slot.id || active?.view.slot.id === view.slot.id">
+        <template v-if="active?.view.slot.id === view.slot.id || (!quiet && hovered === view.slot.id)">
           <div
             v-for="h in HANDLES"
             :key="h"

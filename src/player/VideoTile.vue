@@ -3,10 +3,11 @@ import type { Mirror } from './mirror'
 import type { Rect } from '@/core/layout'
 import type { ParticipantView } from '@/core/protocol'
 import { Loader2, MonitorPause, MonitorX, RotateCcw, ShieldOff } from '@lucide/vue'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch, watchPostEffect } from 'vue'
 import { Button } from '@/components/ui/button'
 import { formatTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
+import { videoFor } from './mirror'
 
 /** The picture of one video in its slot, with its subtitles and what keeps it from showing. */
 const props = defineProps<{
@@ -18,21 +19,29 @@ const props = defineProps<{
   highlighted: boolean
   /** Hidden from the player: shown faded in the editor. */
   faded?: boolean
+  /** Fills the player: no rounded corners. */
+  square?: boolean
+  /**
+   * How a video before its start or after its end shows in the player: hidden, faded, or fully. Unset in the editor,
+   * which only dims its picture.
+   */
+  outside?: 'hide' | 'fade' | 'show'
 }>()
+
 const emit = defineEmits<{ wake: [], reopen: [] }>()
 
-const video = ref<HTMLVideoElement>()
+const host = ref<HTMLElement>()
 
-watch([
-  video,
-  () => props.mirror?.stream ?? null,
-], ([el, stream]) => {
-  if (!el || el.srcObject === stream)
-    return
-  el.srcObject = stream
-  if (stream)
+watchPostEffect(() => {
+  const stream = props.mirror?.stream
+  const el = stream && videoFor(stream)
+  if (host.value && el && el.parentElement !== host.value)
+    host.value.replaceChildren(el)
+  else if (host.value && !el)
+    host.value.replaceChildren()
+  if (el?.paused)
     el.play().catch(() => {})
-}, { immediate: true })
+})
 
 // The tab sends the picture at the size it is shown at.
 const tile = {}
@@ -71,6 +80,9 @@ const notice = computed(() => {
   return null
 })
 
+const outsideRange = computed(() => (props.participant.status === 'out-of-range' && props.participant.offset !== null)
+  || props.participant.status === 'finished')
+
 /** Before its start or after its end the video is held on its first or last frame. */
 const idle = computed(() => {
   const p = props.participant
@@ -89,21 +101,18 @@ const captionSize = computed(() => `${Math.min(40, Math.max(11, props.picture.h 
 <template>
   <div
     :class="cn(
-      'absolute overflow-hidden rounded-lg bg-black transition-opacity',
-      highlighted && 'ring-primary ring-3',
+      'absolute overflow-hidden bg-black',
+      !square && 'rounded-lg',
       faded && 'opacity-40',
+      outsideRange && outside === 'hide' && 'opacity-0',
+      outsideRange && outside === 'fade' && 'opacity-40',
     )"
     :style="{ left: `${picture.x}px`, top: `${picture.y}px`, width: `${picture.w}px`, height: `${picture.h}px` }"
   >
-    <video
-      ref="video"
-      class="size-full object-contain transition-opacity"
-      :class="idle && idle !== 'Awaiting offset' && 'opacity-50'"
-      muted
-      autoplay
-      playsinline
-      disablepictureinpicture
-      draggable="false"
+    <div
+      ref="host"
+      class="size-full"
+      :class="!outside && idle && idle !== 'Awaiting offset' && 'opacity-50'"
     />
 
     <div
@@ -136,5 +145,12 @@ const captionSize = computed(() => `${Math.min(40, Math.max(11, props.picture.h 
         Open the video
       </Button>
     </div>
+
+    <!-- Drawn over the picture and inside it, so that a picture filling the window shows it too. -->
+    <div
+      v-if="highlighted"
+      class="border-primary pointer-events-none absolute inset-0 border-3"
+      :class="!square && 'rounded-lg'"
+    />
   </div>
 </template>

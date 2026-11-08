@@ -121,6 +121,10 @@ function createPlayer() {
   const order = ref<Order>([])
   const hidden = ref<string[]>([])
   const mode = ref<'player' | 'edit'>('player')
+  /** The slot list is open in the player: the canvas shows the slots as the editor does. */
+  const slotsShown = ref(false)
+  /** Slot whose card is hovered, to point out empty slots on the canvas. */
+  const hoveredSlot = ref<string | null>(null)
   const viewport = useWindowSize()
   const screenAspect = aspectOf(screen.width, screen.height)
 
@@ -326,19 +330,20 @@ function createPlayer() {
     }))
   }
 
-  function newSlot(data: LayoutData, pictureRatio = DEFAULT_RATIO): Slot {
+  function newSlot(data: LayoutData, pictureRatio = DEFAULT_RATIO, center?: { x: number, y: number }): Slot {
     return {
       id: newId(),
-      rect: newSlotRect(ratio(data.aspect), pictureRatio, data.slots.map(s => s.rect)),
+      rect: newSlotRect(ratio(data.aspect), pictureRatio, data.slots.map(s => s.rect), center),
     }
   }
 
-  function addSlot() {
+  /** A new empty slot on top, centered on `at` (canvas units) if given. */
+  function addSlot(at?: { x: number, y: number }) {
     change(data => ({
       ...data,
       slots: [
         ...data.slots,
-        newSlot(data),
+        newSlot(data, DEFAULT_RATIO, at),
       ],
     }))
   }
@@ -753,6 +758,8 @@ function createPlayer() {
     prefs,
     ready,
     mode,
+    slotsShown,
+    hoveredSlot,
     selected,
     isAuto,
     auto,

@@ -206,6 +206,15 @@ describe('slots', () => {
     const second = newSlotRect(16 / 9, 16 / 9, [first])
     expect(second.x).toBeLessThan(first.x)
   })
+
+  it('centers a new slot on a point, kept inside the canvas', () => {
+    const middle = newSlotRect(16 / 9, 16 / 9, [], { x: 0.5, y: 0.5 })
+    expect(middle.x + middle.w / 2).toBeCloseTo(0.5)
+    expect(middle.y + middle.h / 2).toBeCloseTo(0.5)
+    const corner = newSlotRect(16 / 9, 16 / 9, [], { x: 0.99, y: 0.01 })
+    expect(corner.x + corner.w).toBeCloseTo(1)
+    expect(corner.y).toBe(0)
+  })
 })
 
 describe('names', () => {

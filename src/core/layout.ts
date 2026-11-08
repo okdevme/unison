@@ -187,12 +187,25 @@ export function autoLayout(ratios: number[], box: Size, gap = 0): Rect[] {
 }
 
 /** Unit rect for a picture of `pictureRatio` a third of the canvas wide in the bottom-right corner. */
-export function newSlotRect(canvasRatio: number, pictureRatio: number, taken: readonly Rect[] = []): Rect {
+export function newSlotRect(
+  canvasRatio: number,
+  pictureRatio: number,
+  taken: readonly Rect[] = [],
+  center?: { x: number, y: number },
+): Rect {
   let w = 1 / 3
   let h = (w * canvasRatio) / pictureRatio
   if (h > 0.5) {
     h = 0.5
     w = (h * pictureRatio) / canvasRatio
+  }
+  if (center) {
+    return {
+      x: Math.min(Math.max(0, center.x - w / 2), 1 - w),
+      y: Math.min(Math.max(0, center.y - h / 2), 1 - h),
+      w,
+      h,
+    }
   }
   const mx = 0.03
   const my = mx * canvasRatio

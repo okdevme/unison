@@ -17,10 +17,6 @@ const player = usePlayer()
 const menuOpen = useMenuOpen()
 
 useHotkey('Escape', () => (player.mode = 'player'), () => ({ enabled: !menuOpen.value }))
-
-// function hover(view: SlotView | null) {
-//   player.hover(view?.participant?.id ?? null)
-// }
 </script>
 
 <template>
@@ -45,9 +41,11 @@ useHotkey('Escape', () => (player.mode = 'player'), () => ({ enabled: !menuOpen.
             :layout="player.layout"
             :slots="player.slots"
             :highlighted="player.highlighted"
+            :highlighted-slot="player.hoveredSlot"
             :picture-ratio="player.pictureRatio"
             @rect="player.setRect"
-            @expand="player.expand"
+            @dbltap="id => id && player.expand(id)"
+            @add="player.addSlot"
           >
             <template #tile="{ view, picture }">
               <VideoTile

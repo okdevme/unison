@@ -29,6 +29,7 @@ const item = 'hover:bg-accent focus-visible:bg-accent flex w-full items-center g
 
 function toggle(value: boolean) {
   open.value = value
+  player.slotsShown = value
   emit('menu', value)
 }
 </script>
@@ -39,7 +40,7 @@ function toggle(value: boolean) {
       The popover is anchored outside the hover card: a trigger inside the card's trigger would anchor to the card, and
       the card comes and goes with unsaved changes, which must not reopen the popover.
     -->
-    <Popover :open="open" @update:open="toggle">
+    <Popover :open="open" modal @update:open="toggle">
       <PopoverAnchor as-child>
         <span class="inline-flex">
           <PendingHover :id="player.selected" :disabled="open" tooltip="Layouts">

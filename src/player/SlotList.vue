@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { SlotRow } from './player'
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { cn } from '@/lib/utils'
 import { usePlayer } from './player'
 import SlotCard from './SlotCard.vue'
@@ -43,16 +43,22 @@ function hover(row: SlotRow, on: boolean) {
     player.hover(on
       ? row.participant?.id ?? null
       : null)
+    player.hoveredSlot = on
+      ? row.slot?.id ?? null
+      : null
   }
 }
+
+onBeforeUnmount(() => (player.hoveredSlot = null))
 </script>
 
 <template>
+  <!-- Side by side, the cards shrink to fit like browser tabs. -->
   <div ref="list" :class="cn(horizontal ? 'flex gap-2' : 'flex flex-col gap-1.5')">
     <SlotCard
       v-for="(row, i) in player.rows"
       :key="row.participant?.id ?? row.slot!.id"
-      :class="horizontal && 'w-64 shrink-0'"
+      :class="horizontal && 'w-64 min-w-24'"
       :data-sortable="row.slot ? '' : undefined"
       :style="row.slot ? slots.itemStyle(i) : undefined"
       :row="row"
