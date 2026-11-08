@@ -1,5 +1,6 @@
 import type { Layout, Rect } from '@/core/layout'
 import { browser } from 'wxt/browser'
+import { MAX_SLOTS } from '@/core/layout'
 
 const LAYOUTS_KEY = 'unison:layouts'
 const PREFS_KEY = 'unison:player'
@@ -44,7 +45,10 @@ function isLayout(v: unknown): v is Layout {
 
 function layoutsOf(value: unknown): Layout[] {
   return Array.isArray(value)
-    ? value.filter(isLayout)
+    ? value.filter(isLayout).map(layout => ({
+        ...layout,
+        slots: layout.slots.slice(0, MAX_SLOTS),
+      }))
     : []
 }
 

@@ -1,6 +1,9 @@
 import type { BrowserContext, Locator, Page } from '@playwright/test'
+import type { browser as ExtensionApi } from 'wxt/browser'
 import type { Driver } from './helpers'
 import { expect, openVideo, test, video } from './helpers'
+
+declare const chrome: typeof ExtensionApi
 
 async function openPlayer(context: BrowserContext, extensionId: string) {
   const page = await context.newPage()
@@ -354,4 +357,126 @@ test('right-clicking the editor canvas adds a slot there', async ({ context, dri
   const added = (await player.locator('[data-slot-id]').last().boundingBox())!
   expect(Math.abs(added.x + added.width / 2 - x)).toBeLessThan(2)
   await expect(player.getByText('Empty')).toBeVisible()
+})
+
+test('the editor stops at ten slots, including right-clicks, and allows adding again after undo', async ({ context, driver, extensionId }) => {
+  await pair(context, driver)
+  const player = await openPlayer(context, extensionId)
+  await player.keyboard.press('e')
+  await expect(player.locator('[data-slot-id]')).toHaveCount(2)
+  const add = player.getByRole('button', { name: 'Add slot', exact: true })
+  for (let count = 3; count <= 10; count++) {
+    await add.click()
+    await expect(player.locator('[data-slot-id]')).toHaveCount(count)
+  }
+  await expect(add).toBeDisabled()
+
+  const canvas = (await player.locator('[data-slot-id]').first().locator('xpath=..').boundingBox())!
+  await player.mouse.click(canvas.x + canvas.width * 0.2, canvas.y + canvas.height * 0.8, { button: 'right' })
+  await player.keyboard.press('Control+z')
+  await expect(player.locator('[data-slot-id]')).toHaveCount(9)
+  await expect(add).toBeEnabled()
+  await player.keyboard.press('Control+Shift+z')
+  await expect(player.locator('[data-slot-id]')).toHaveCount(10)
+  await expect(add).toBeDisabled()
+})
+
+test('only ten videos get player slots while overflow videos stay synced and can replace them', async ({ context, driver, extensionId }) => {
+  const { a } = await pair(context, driver, 0)
+  for (let i = 3; i <= 11; i++) {
+    const id = await driver.add(await openVideo(context, `video-${i}`))
+    await driver.send({ type: 'set-offset', participantId: id, offset: 0 })
+  }
+  const player = await openPlayer(context, extensionId)
+  await expect(player.locator('[data-slot-id]')).toHaveCount(10)
+  expect((await driver.state())!.participants).toHaveLength(11)
+  await driver.send({ type: 'seek', time: 25 })
+  await expect.poll(() => video.time(a)).toBeCloseTo(25, 0)
+  const overflow = context.pages().find(p => p.url().includes('name=video-11'))!
+  await expect.poll(() => video.time(overflow)).toBeCloseTo(25, 0)
+
+  await layoutButton(player).click()
+  const list = player.locator('[data-slot="popover-content"]')
+  const cards = list.locator('[data-video-target]')
+  await expect(cards).toHaveCount(11)
+  await expect(cards.last()).toContainText('Fixture video-11')
+  await expect(cards.last().getByRole('button', { name: 'Add slot' })).toBeDisabled()
+  await list.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
+  await cards.last().scrollIntoViewIfNeeded()
+  await dragBy(player, cards.last().getByLabel('Drag to another slot'), cards.nth(9))
+  await expect(cards.nth(9)).toContainText('Fixture video-11')
+  await expect(cards.last()).toContainText('Fixture video-10')
+  await cards.nth(9).getByRole('button', { name: 'Hide', exact: true }).click()
+  await expect(player.locator('[data-slot-id]')).toHaveCount(10)
+  await expect(cards.last()).toContainText('Fixture video-11')
+  await expect(cards.last().getByRole('button', { name: 'Add slot' })).toBeDisabled()
+  await player.keyboard.press('Escape')
+  await expect(list).toBeHidden()
+
+  // Cloning Auto must keep all ten shown videos, not give the hidden video an eleventh slot.
+  const slotId = (await player.locator('[data-slot-id]').first().getAttribute('data-slot-id'))!
+  await drag(player, slotId, 20, 10)
+  await expect(layoutButton(player)).toContainText('Untitled')
+  await player.setViewportSize({ width: 1920, height: 1080 })
+  await player.keyboard.press('e')
+  await expect(player.getByRole('heading', { name: 'Layouts' })).toBeVisible()
+  await expect(player.locator('[data-slot-id]')).toHaveCount(10)
+  const strip = player.locator('[data-video-target]')
+  await expect(strip).toHaveCount(11)
+  await expect(strip.last()).toContainText('Fixture video-11')
+  await expect(strip.last().getByRole('button', { name: 'Add slot' })).toBeDisabled()
+  await strip.nth(9).hover()
+  await strip.nth(9).getByRole('button', { name: 'Remove slot' }).click()
+  await expect(player.locator('[data-slot-id]')).toHaveCount(9)
+  const freed = strip.filter({ hasText: 'Fixture video-11' })
+  await expect(freed.getByRole('button', { name: 'Add slot' })).toBeEnabled()
+  await freed.getByRole('button', { name: 'Add slot' }).click()
+  await expect(player.locator('[data-slot-id]')).toHaveCount(10)
+  await expect(strip.nth(9)).toContainText('Fixture video-11')
+})
+
+test('new videos fill only the remaining player capacity and a full saved layout stays unchanged', async ({ context, driver, extensionId }) => {
+  await pair(context, driver, 0)
+  for (let i = 3; i <= 11; i++)
+    await driver.add(await openVideo(context, `video-${i}`))
+  await driver.page.evaluate(async () => {
+    await chrome.storage.local.set({
+      'unison:layouts': [
+        {
+          id: 'nine',
+          name: 'Nine',
+          aspect: { w: 16, h: 9 },
+          slots: Array.from({ length: 9 }, (_, i) => ({
+            id: `slot-${i}`,
+            rect: {
+              x: (i % 5) / 5,
+              y: Math.floor(i / 5) / 2,
+              w: 1 / 5,
+              h: 1 / 2,
+            },
+          })),
+        },
+      ],
+      'unison:player': { layout: 'nine', subtitles: true, mains: {} },
+    })
+  })
+  const player = await openPlayer(context, extensionId)
+  await expect(player.locator('[data-slot-id]')).toHaveCount(10)
+  await player.keyboard.press('Control+s')
+  await expect(layoutButton(player).locator('.bg-warning')).toHaveCount(0)
+  await player.reload()
+  await expect(layoutButton(player)).toContainText('Nine')
+  await expect(player.locator('[data-slot-id]')).toHaveCount(10)
+
+  await driver.add(await openVideo(context, 'video-12'))
+  await expect(player.locator('[data-slot-id]')).toHaveCount(10)
+  await expect(layoutButton(player).locator('.bg-warning')).toHaveCount(0)
+  await layoutButton(player).click()
+  const cards = player.locator('[data-slot="popover-content"] [data-video-target]')
+  await expect(cards).toHaveCount(12)
+  await expect(cards.nth(9)).toContainText('Fixture video-10')
+  await expect(cards.nth(10)).toContainText('Fixture video-11')
+  await expect(cards.last()).toContainText('Fixture video-12')
+  await expect(cards.last().getByRole('button', { name: 'Add slot' })).toBeDisabled()
+  expect((await driver.state())!.participants).toHaveLength(12)
 })

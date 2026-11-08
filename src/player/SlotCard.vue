@@ -3,6 +3,7 @@ import type { CSSProperties } from 'vue'
 import type { SlotRow } from './player'
 import { GripVertical, Plus } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
+import { MAX_SLOTS } from '@/core/layout'
 import { cn } from '@/lib/utils'
 import ParticipantCard from '@/ui/ParticipantCard.vue'
 import Tip from '@/ui/Tip.vue'
@@ -13,6 +14,7 @@ import Tip from '@/ui/Tip.vue'
  */
 defineProps<{
   row: SlotRow
+  canCreate: boolean
   number: number
   highlighted: boolean
   /** A dragged video would land here. */
@@ -52,10 +54,12 @@ const emit = defineEmits<{
         <GripVertical class="size-4" :class="!slotDragged && 'hidden group-hover:block'" />
         <span v-if="!slotDragged" class="group-hover:hidden">{{ number }}</span>
       </div>
-      <Tip v-else text="Add slot">
-        <Button size="icon-xs" variant="outline" class="size-6" aria-label="Add slot" @click="emit('create')">
-          <Plus />
-        </Button>
+      <Tip v-else :text="canCreate ? 'Add slot' : `Maximum ${MAX_SLOTS} slots`">
+        <span class="inline-flex">
+          <Button size="icon-xs" variant="outline" class="size-6" :disabled="!canCreate" aria-label="Add slot" @click="emit('create')">
+            <Plus />
+          </Button>
+        </span>
       </Tip>
     </div>
     <div

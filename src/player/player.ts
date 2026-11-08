@@ -12,6 +12,7 @@ import {
   DEFAULT_RATIO,
   expandSlot,
   fillSlots,
+  MAX_SLOTS,
   moveItem,
   newSlotRect,
   ratio,
@@ -154,7 +155,7 @@ function createPlayer() {
   }
 
   const present = (id: string | null): id is string => id !== null && byId.value.has(id)
-  const visible = computed(() => order.value.filter(id => present(id) && !hidden.value.includes(id)) as string[])
+  const visible = computed(() => (order.value.filter(id => present(id) && !hidden.value.includes(id)) as string[]).slice(0, MAX_SLOTS))
 
   /** The automatic layout of the visible videos for a canvas of `box` px. */
   function autoFor(box: Size): LayoutData {
@@ -183,6 +184,9 @@ function createPlayer() {
   const pending = computed(() => (isAuto.value
     ? null
     : library.pending(selected.value)))
+  const canAddSlot = computed(() => (isAuto.value
+    ? order.value.filter(present).length
+    : layout.value.slots.length) < MAX_SLOTS)
 
   const slots = computed<SlotView[]>(() => {
     const ids = isAuto.value ? visible.value : order.value
@@ -197,7 +201,7 @@ function createPlayer() {
     })
   })
 
-  /** The slots, then the videos without one: hidden ones in Auto, those beyond the last slot otherwise. */
+  /** The slots, then every video without one, including hidden and overflow videos in Auto. */
   const rows = computed<SlotRow[]>(() => {
     const row = (index: number, slot: Slot | null): SlotRow => {
       const participant = byId.value.get(order.value[index] ?? '') ?? null
@@ -209,9 +213,10 @@ function createPlayer() {
       }
     }
     if (isAuto.value) {
+      const placed = new Set(visible.value)
       return [
         ...slots.value.map(v => row(order.value.indexOf(v.participant!.id), v.slot)),
-        ...hidden.value.filter(present).map(id => row(order.value.indexOf(id), null)),
+        ...order.value.filter(id => present(id) && !placed.has(id)).map(id => row(order.value.indexOf(id), null)),
       ]
     }
     const length = Math.max(layout.value.slots.length, order.value.length)
@@ -220,7 +225,7 @@ function createPlayer() {
   })
 
   function capacity(): number {
-    return isAuto.value ? Infinity : layout.value.slots.length
+    return isAuto.value ? MAX_SLOTS : layout.value.slots.length
   }
 
   /** Remember a picked layout as the default, for everything and for the current main video. */
@@ -262,10 +267,21 @@ function createPlayer() {
   /** A new layout showing what Auto shows; the videos keep their places. */
   function fromAuto(source: LayoutData): LayoutData {
     const ids = order.value.filter(present)
-    order.value = ids
+    // Keep every shown video, then hidden ones while there is room. Overflow stays available without a slot.
+    const placed = new Set(source.slots.map(s => s.id.slice(AUTO.length + 1)))
+    for (const id of ids) {
+      if (placed.size >= MAX_SLOTS)
+        break
+      placed.add(id)
+    }
+    const slotted = ids.filter(id => placed.has(id))
+    order.value = [
+      ...slotted,
+      ...ids.filter(id => !placed.has(id)),
+    ]
     const canvas = ratio(source.aspect)
     const rects: Rect[] = []
-    const slots = ids.map((id) => {
+    const slots = slotted.map((id) => {
       const shown = source.slots.find(s => s.id === autoSlotId(id))
       const rect = shown
         ? { ...shown.rect }
@@ -339,6 +355,8 @@ function createPlayer() {
 
   /** A new empty slot on top, centered on `at` (canvas units) if given. */
   function addSlot(at?: { x: number, y: number }) {
+    if (!canAddSlot.value)
+      return
     change(data => ({
       ...data,
       slots: [
@@ -350,6 +368,7 @@ function createPlayer() {
 
   /** New slots for videos that have none, at the end. */
   function giveSlots(ids: string[]) {
+    ids = ids.slice(0, MAX_SLOTS - layout.value.slots.length)
     if (!ids.length)
       return
     change((data) => {
@@ -550,13 +569,24 @@ function createPlayer() {
 
   /** Hide a video from the player, or show it again; it keeps playing either way. */
   function toggleHidden(id: string) {
-    hidden.value = hidden.value.includes(id)
-      ? hidden.value.filter(h => h !== id)
-      : [...hidden.value, id]
+    if (hidden.value.includes(id))
+      showVideo(id)
+    else hidden.value = [...hidden.value, id]
+  }
+
+  function canShowVideo(id: string): boolean {
+    const index = order.value.indexOf(id)
+    if (index < 0 || !present(id))
+      return false
+    return isAuto.value
+      ? visible.value.includes(id) || visible.value.length < MAX_SLOTS
+      : index < layout.value.slots.length || canAddSlot.value
   }
 
   /** Show a video without a slot: a new slot of the layout, or a place in Auto. */
   function showVideo(id: string) {
+    if (!canShowVideo(id))
+      return
     if (!isAuto.value && order.value.indexOf(id) >= layout.value.slots.length)
       giveSlots([id])
     hidden.value = hidden.value.filter(h => h !== id)
@@ -771,6 +801,7 @@ function createPlayer() {
     screenAspect,
     canUndo,
     canRedo,
+    canAddSlot,
     phase,
     rate,
     finished,
@@ -799,6 +830,7 @@ function createPlayer() {
     moveLayout,
     swapVideos,
     toggleHidden,
+    canShowVideo,
     showVideo,
     wake,
     togglePlay,

@@ -36,6 +36,8 @@ export interface Layout extends LayoutData {
 }
 
 export const FULL: Rect = { x: 0, y: 0, w: 1, h: 1 }
+/** Maximum slots in a player layout; synced videos remain unlimited. */
+export const MAX_SLOTS = 10
 
 export const ASPECT_PRESETS: readonly Aspect[] = [
   { w: 16, h: 9 },

@@ -28,6 +28,9 @@ Once a main video and at least one synced video are set up, **Open Unison Player
 (or brings back) a tab that shows all videos together. The videos keep playing in their own tabs, which also keep
 the sound: the player shows their pictures and subtitles and controls playback for all of them.
 
+Player layouts have at most **10 slots**, including Auto. More videos can stay synced in Unison; videos without a
+slot remain in the layout's video list and can be dragged onto an existing slot to replace its video.
+
 - **Player mode**: regular player controls, a timeline with a lane per video, and the main video next to the
   play button, which opens the video list of the Unison popup. The layout button opens the layouts next to the slots
   of the shown one: drag a slot by its number to reorder the slots (and their stacking), drag a video by its handle

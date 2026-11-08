@@ -62,6 +62,7 @@ onBeforeUnmount(() => (player.hoveredSlot = null))
       :data-sortable="row.slot ? '' : undefined"
       :style="row.slot ? slots.itemStyle(i) : undefined"
       :row="row"
+      :can-create="!!row.participant && player.canShowVideo(row.participant.id)"
       :number="i + 1"
       :highlighted="!dragging && !!row.participant && player.highlighted === row.participant.id"
       :targeted="videos.drag.value?.over === String(row.index)"

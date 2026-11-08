@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Plus, X } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
+import { MAX_SLOTS } from '@/core/layout'
 import Tip from '@/ui/Tip.vue'
 import { usePlayer } from './player'
 import SlotList from './SlotList.vue'
@@ -20,10 +21,12 @@ const player = usePlayer()
         </Tip>
       </template>
     </SlotList>
-    <Tip v-if="player.rows.every(row => row.slot)" text="Add slot">
-      <Button size="icon-sm" variant="outline" class="shrink-0 bg-card/40! border-border! hover:border-primary! size-9!" aria-label="Add slot" @click="player.addSlot()">
-        <Plus class="size-3.5 text-foreground" />
-      </Button>
+    <Tip v-if="player.rows.every(row => row.slot)" :text="player.canAddSlot ? 'Add slot' : `Maximum ${MAX_SLOTS} slots`">
+      <span class="inline-flex shrink-0">
+        <Button size="icon-sm" variant="outline" class="shrink-0 bg-card/40! border-border! hover:border-primary! size-9!" :disabled="!player.canAddSlot" aria-label="Add slot" @click="player.addSlot()">
+          <Plus class="size-3.5 text-foreground" />
+        </Button>
+      </span>
     </Tip>
   </div>
 </template>
