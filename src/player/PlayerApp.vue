@@ -12,7 +12,8 @@ const defaults = {
 
 <template>
   <HotkeysProvider :app-hotkeys="playerHotkeys" :default-options="defaults">
-    <TooltipProvider :delay-duration="500">
+    <!-- Tooltips take no pointer (main.css): they close as soon as it leaves their trigger. -->
+    <TooltipProvider :delay-duration="500" disable-hoverable-content>
       <PlayerRoot />
     </TooltipProvider>
   </HotkeysProvider>

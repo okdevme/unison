@@ -162,6 +162,15 @@ function enter(view: SlotView) {
   emit('hover', view)
 }
 
+/**
+ * Done typing into an overlay: it follows the pointer again. Other focus losses don't matter, such as a focused button
+ * of an overlay replaced by another one when the pointer enters another slot.
+ */
+function onFocusOut(e: FocusEvent) {
+  if ((e.target as Element | null)?.matches('input, textarea, [contenteditable]'))
+    leave()
+}
+
 /** Leaving a slot for its overlay keeps it hovered. */
 function leave() {
   if (leaveTimer)
@@ -437,7 +446,7 @@ function guideStyle(g: Guide) {
         class="pointer-events-none absolute inset-0 z-30"
         @pointermove="enter(overlay.view)"
         @pointerleave="leave"
-        @focusout="leave"
+        @focusout="onFocusOut"
         @pointerdown="onPointerDown($event, overlay.view, 'move', true)"
       >
         <slot name="overlay" :view="overlay.view" :rect="overlay.rect" :canvas="canvas" />

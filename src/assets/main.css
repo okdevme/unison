@@ -85,3 +85,8 @@
     @apply bg-background text-foreground antialiased;
   }
 }
+
+/* Tooltips only show text: they take no pointer, so one over a card in the player doesn't count as leaving the card. */
+[data-reka-popper-content-wrapper]:has(> [data-slot='tooltip-content']) {
+  pointer-events: none;
+}

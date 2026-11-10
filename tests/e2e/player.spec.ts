@@ -276,6 +276,41 @@ test('the card of a hovered video hides and unhides it', async ({ context, drive
   await expect.poll(() => tileOpacity(player, follower)).toBe('1')
 })
 
+test('the card of a hovered video stays over its tooltips and follows the pointer after a click', async ({ context, driver, extensionId }) => {
+  const { anchor, follower } = await pair(context, driver, 0)
+  const player = await openPlayer(context, extensionId)
+  await expect.poll(() => pictures(player), { timeout: 15_000 }).toBe(2)
+  const cardOf = (name: string) => player.locator('.pointer-events-auto', { hasText: name })
+  const center = async (slotId: string) => {
+    const box = (await player.locator(`[data-slot-id="${slotId}"]`).boundingBox())!
+    return [box.x + box.width / 2, box.y + box.height / 2] as const
+  }
+
+  await player.mouse.move(...await center(`auto:${follower}`))
+  const card = cardOf('Fixture second')
+  // A tooltip shown over the card takes no pointer: moving onto it does not hide the card.
+  await card.getByRole('slider', { name: 'Volume' }).hover()
+  const tip = (await player.locator('[data-slot="tooltip-content"]').boundingBox())!
+  // Records whether a card is shown after every DOM change, to catch it flashing away and back.
+  await player.evaluate(() => {
+    const w = window as unknown as { cardShown: boolean[] }
+    w.cardShown = []
+    new MutationObserver(() => w.cardShown.push(!!document.querySelector('.pointer-events-auto')))
+      .observe(document.body, { childList: true, subtree: true })
+  })
+  await player.mouse.move(tip.x + tip.width / 2, tip.y + tip.height / 2, { steps: 5 })
+  await player.mouse.move(tip.x + tip.width / 2 + 2, tip.y + tip.height / 2 + 1, { steps: 5 })
+  await player.waitForTimeout(200)
+  expect(await player.evaluate(() => (window as unknown as { cardShown: boolean[] }).cardShown)).not.toContain(false)
+  await expect(card).toBeVisible()
+
+  // A clicked button keeps the focus; the card it is in still gives way to the next hovered video's card.
+  await card.getByRole('button', { name: 'Pause', exact: true }).click()
+  await player.mouse.move(...await center(`auto:${anchor}`))
+  await expect(cardOf('Fixture main')).toBeVisible()
+  await expect(card).toHaveCount(0)
+})
+
 test('a synced video is paused apart from the others and joins the timeline when played again', async ({ context, driver, extensionId }) => {
   const { a, b, follower } = await pair(context, driver, 0)
   const player = await openPlayer(context, extensionId)
