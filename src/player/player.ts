@@ -155,11 +155,12 @@ function createPlayer() {
   }
 
   const present = (id: string | null): id is string => id !== null && byId.value.has(id)
-  const visible = computed(() => (order.value.filter(id => present(id) && !hidden.value.includes(id)) as string[]).slice(0, MAX_SLOTS))
+  /** Videos Auto has room for, hidden ones included: they keep their place, shown like inactive videos. */
+  const placed = computed(() => (order.value.filter(present) as string[]).slice(0, MAX_SLOTS))
 
-  /** The automatic layout of the visible videos for a canvas of `box` px. */
+  /** The automatic layout of the placed videos for a canvas of `box` px. */
   function autoFor(box: Size): LayoutData {
-    const ids = visible.value
+    const ids = placed.value
     const rects = autoLayout(ids.map(pictureRatio), box, AUTO_GAP).map(r => toUnit(r, box))
     return {
       name: 'Auto',
@@ -189,7 +190,7 @@ function createPlayer() {
     : layout.value.slots.length) < MAX_SLOTS)
 
   const slots = computed<SlotView[]>(() => {
-    const ids = isAuto.value ? visible.value : order.value
+    const ids = isAuto.value ? placed.value : order.value
     return layout.value.slots.map((slot, index) => {
       const participant = byId.value.get(ids[index] ?? '') ?? null
       return {
@@ -201,7 +202,7 @@ function createPlayer() {
     })
   })
 
-  /** The slots, then every video without one, including hidden and overflow videos in Auto. */
+  /** The slots, then every video without one, such as overflow videos in Auto. */
   const rows = computed<SlotRow[]>(() => {
     const row = (index: number, slot: Slot | null): SlotRow => {
       const participant = byId.value.get(order.value[index] ?? '') ?? null
@@ -213,10 +214,10 @@ function createPlayer() {
       }
     }
     if (isAuto.value) {
-      const placed = new Set(visible.value)
+      const slotted = new Set(placed.value)
       return [
         ...slots.value.map(v => row(order.value.indexOf(v.participant!.id), v.slot)),
-        ...order.value.filter(id => present(id) && !placed.has(id)).map(id => row(order.value.indexOf(id), null)),
+        ...order.value.filter(id => present(id) && !slotted.has(id)).map(id => row(order.value.indexOf(id), null)),
       ]
     }
     const length = Math.max(layout.value.slots.length, order.value.length)
@@ -267,17 +268,17 @@ function createPlayer() {
   /** A new layout showing what Auto shows; the videos keep their places. */
   function fromAuto(source: LayoutData): LayoutData {
     const ids = order.value.filter(present)
-    // Keep every shown video, then hidden ones while there is room. Overflow stays available without a slot.
-    const placed = new Set(source.slots.map(s => s.id.slice(AUTO.length + 1)))
+    // Keep every video of the source, then others while there is room. Overflow stays available without a slot.
+    const kept = new Set(source.slots.map(s => s.id.slice(AUTO.length + 1)))
     for (const id of ids) {
-      if (placed.size >= MAX_SLOTS)
+      if (kept.size >= MAX_SLOTS)
         break
-      placed.add(id)
+      kept.add(id)
     }
-    const slotted = ids.filter(id => placed.has(id))
+    const slotted = ids.filter(id => kept.has(id))
     order.value = [
       ...slotted,
-      ...ids.filter(id => !placed.has(id)),
+      ...ids.filter(id => !kept.has(id)),
     ]
     const canvas = ratio(source.aspect)
     const rects: Rect[] = []
@@ -545,7 +546,7 @@ function createPlayer() {
 
   // -------------------------------------------------------------- videos
 
-  /** Swap the videos at two positions of the order; in Auto they swap being hidden too. */
+  /** Swap the videos at two positions of the order. */
   function swapVideos(a: number, b: number) {
     const next = [...order.value]
     while (next.length <= Math.max(a, b))
@@ -553,25 +554,17 @@ function createPlayer() {
     const [x, y] = [next[a], next[b]]
     next[a] = y
     next[b] = x
-    if (isAuto.value && x && y && hidden.value.includes(x) !== hidden.value.includes(y)) {
-      hidden.value = hidden.value.includes(x)
-        ? [
-            ...hidden.value.filter(h => h !== x),
-            y,
-          ]
-        : [
-            ...hidden.value.filter(h => h !== y),
-            x,
-          ]
-    }
     order.value = fillSlots(next, capacity())
   }
 
-  /** Hide a video from the player, or show it again; it keeps playing either way. */
+  /**
+   * Hide a video in the player, or show it again. A hidden video keeps its slot and playing, and shows like an inactive
+   * video: hidden along with the controls, faded until hovered.
+   */
   function toggleHidden(id: string) {
-    if (hidden.value.includes(id))
-      showVideo(id)
-    else hidden.value = [...hidden.value, id]
+    hidden.value = hidden.value.includes(id)
+      ? hidden.value.filter(h => h !== id)
+      : [...hidden.value, id]
   }
 
   function canShowVideo(id: string): boolean {
@@ -579,17 +572,16 @@ function createPlayer() {
     if (index < 0 || !present(id))
       return false
     return isAuto.value
-      ? visible.value.includes(id) || visible.value.length < MAX_SLOTS
+      ? placed.value.includes(id) || placed.value.length < MAX_SLOTS
       : index < layout.value.slots.length || canAddSlot.value
   }
 
-  /** Show a video without a slot: a new slot of the layout, or a place in Auto. */
+  /** Show a video without a slot in a new slot of the layout. */
   function showVideo(id: string) {
     if (!canShowVideo(id))
       return
     if (!isAuto.value && order.value.indexOf(id) >= layout.value.slots.length)
       giveSlots([id])
-    hidden.value = hidden.value.filter(h => h !== id)
   }
 
   async function confirmRemove(p: ParticipantView): Promise<boolean> {

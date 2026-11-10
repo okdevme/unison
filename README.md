@@ -34,12 +34,12 @@ slot remain in the layout's video list and can be dragged onto an existing slot 
 - **Player mode**: regular player controls, a timeline with a lane per video, and the main video next to the
   play button, which opens the video list of the Unison popup. The layout button opens the layouts next to the slots
   of the shown one: drag a slot by its number to reorder the slots (and their stacking), drag a video by its handle
-  onto another slot to swap them, the eye hides a video from the player while it keeps playing, **+** adds a slot for
+  onto another slot to swap them, the eye hides a video while it keeps playing and its place, **+** adds a slot for
   a video that has none. While it is open the canvas shows the slots as the editor does. Hovering a video shows its
   card with the offset controls. Videos can be dragged and resized right away; edges and centers snap, resizing keeps
   the picture ratio unless Ctrl is held. A click plays or pauses, a double click toggles full screen. Inactive videos,
   which take no part in the sync right now (awaiting their offset, reconnecting, before their start or after their
-  end), are hidden while the controls are, and faded until hovered.
+  end) and hidden videos are hidden while the controls are, and faded until hovered.
 - **Layouts**: **Auto** fits the videos to the window. Changing it starts a new unsaved layout; unsaved layouts and
   changes are marked with a yellow dot and can be saved from its hover card. The picked layout is remembered for the
   main video and as the default.

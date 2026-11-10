@@ -18,8 +18,8 @@ const props = defineProps<{
   picture: Rect
   subtitles: boolean
   highlighted: boolean
-  /** Hidden from the player: shown faded in the editor. */
-  faded?: boolean
+  /** Hidden by the user: faded in the editor, shown like an inactive video in the player. */
+  hidden?: boolean
   /** Fills the player: no rounded corners. */
   square?: boolean
   /**
@@ -88,7 +88,7 @@ const INACTIVE = new Set<ParticipantStatus>([
   'out-of-range',
   'finished',
 ])
-const isInactive = computed(() => INACTIVE.has(props.participant.status))
+const isInactive = computed(() => props.hidden || INACTIVE.has(props.participant.status))
 
 /** Before its start or after its end the video is held on its first or last frame. */
 const idle = computed(() => {
@@ -110,7 +110,7 @@ const captionSize = computed(() => `${Math.min(40, Math.max(11, props.picture.h 
     :class="cn(
       'absolute overflow-hidden bg-black',
       !square && 'rounded-lg',
-      faded && 'opacity-40',
+      hidden && !inactive && 'opacity-40',
       isInactive && inactive === 'hide' && 'opacity-0',
       isInactive && inactive === 'fade' && 'opacity-40',
     )"

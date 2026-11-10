@@ -54,7 +54,7 @@ useHotkey('Escape', () => (player.mode = 'player'), () => ({ enabled: !menuOpen.
                 :picture="picture"
                 :subtitles="player.prefs.subtitles"
                 :highlighted="player.highlighted === view.participant!.id"
-                :faded="view.hidden"
+                :hidden="view.hidden"
                 @wake="player.wake(view.participant!.id)"
                 @reopen="player.send({ type: 'reopen', participantId: view.participant!.id })"
               />

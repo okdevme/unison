@@ -73,8 +73,8 @@ const canvas = computed(() => fit({ w: width.value, h: height.value }, ratio(pro
 const size = computed<Size>(() => ({ w: canvas.value.w, h: canvas.value.h }))
 
 const annotate = computed(() => props.editor || props.annotated)
-/** Shows its video; otherwise the slot is drawn empty, if at all. */
-const playing = (v: SlotView) => !!v.participant && (props.editor || !v.hidden)
+/** Shows its video; otherwise the slot is drawn empty, if at all. Hidden videos are shown, the tile decides how. */
+const playing = (v: SlotView) => !!v.participant
 /** In the player only slots that show a video are drawn. */
 const shown = computed(() => props.slots.filter(v => annotate.value || playing(v)))
 

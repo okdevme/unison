@@ -19,6 +19,11 @@ function pictures(player: Page) {
   ].filter(v => v.srcObject && v.videoWidth > 0).length)
 }
 
+/** Opacity of the picture of a video in the player. */
+function tileOpacity(player: Page, participantId: string) {
+  return player.locator(`[data-slot-id="auto:${participantId}"] > div`).first().evaluate(el => getComputedStyle(el).opacity)
+}
+
 async function pair(context: BrowserContext, driver: Driver, offset: number | null = 10, query = ['', '']) {
   const a = await openVideo(context, 'main', query[0])
   const b = await openVideo(context, 'second', query[1])
@@ -225,11 +230,6 @@ test('the card of a hovered video keeps the controls shown while the pointer res
   await expect(card).toBeHidden({ timeout: 5000 })
 })
 
-/** Opacity of the picture of a video in the player. */
-function tileOpacity(player: Page, participantId: string) {
-  return player.locator(`[data-slot-id="auto:${participantId}"] > div`).first().evaluate(el => getComputedStyle(el).opacity)
-}
-
 test('inactive videos are faded with the controls and hidden without them', async ({ context, driver, extensionId }) => {
   const { a, anchor, follower } = await pair(context, driver, null)
   const player = await openPlayer(context, extensionId)
@@ -282,8 +282,8 @@ test('the popup opens one player tab', async ({ context, driver, extensionId }) 
   await expect.poll(() => context.pages().filter(p => p.url().includes('player.html')).length).toBe(1)
 })
 
-test('the layout popover swaps videos between slots and adds slots for videos without one', async ({ context, driver, extensionId }) => {
-  const { anchor, follower } = await pair(context, driver)
+test('the layout popover swaps videos between slots and hides them in place', async ({ context, driver, extensionId }) => {
+  const { anchor, follower } = await pair(context, driver, 0)
   const player = await openPlayer(context, extensionId)
   await expect.poll(() => pictures(player), { timeout: 15_000 }).toBe(2)
   const firstSlot = () => player.locator('[data-slot-id]').first().getAttribute('data-slot-id')
@@ -302,11 +302,14 @@ test('the layout popover swaps videos between slots and adds slots for videos wi
   // Only the video moved: its card is the first slot now.
   await expect(cards.nth(0)).toContainText('Fixture second')
 
+  // A hidden video keeps its slot and is faded while the controls show.
   await list.getByRole('button', { name: 'Hide', exact: true }).first().click()
-  await expect(player.locator('[data-slot-id]')).toHaveCount(1)
-  await list.getByRole('button', { name: 'Add slot' }).click()
   await expect(player.locator('[data-slot-id]')).toHaveCount(2)
+  await expect.poll(() => tileOpacity(player, follower)).toBe('0.4')
+  expect(await tileOpacity(player, anchor)).toBe('1')
   await expect(list.getByRole('button', { name: 'Add slot' })).toHaveCount(0)
+  await list.getByRole('button', { name: 'Show', exact: true }).click()
+  await expect.poll(() => tileOpacity(player, follower)).toBe('1')
 
   // Moving a slot makes room for it among the others, and the unsaved layout it starts keeps the popover open.
   await list.evaluate(el => el.setAttribute('data-test-mark', ''))
@@ -450,14 +453,16 @@ test('only ten videos get player slots while overflow videos stay synced and can
   await dragBy(player, cards.last().getByLabel('Drag to another slot'), cards.nth(9))
   await expect(cards.nth(9)).toContainText('Fixture video-11')
   await expect(cards.last()).toContainText('Fixture video-10')
+  // A hidden video keeps its place: the overflow video gets none.
   await cards.nth(9).getByRole('button', { name: 'Hide', exact: true }).click()
   await expect(player.locator('[data-slot-id]')).toHaveCount(10)
-  await expect(cards.last()).toContainText('Fixture video-11')
+  await expect(cards.nth(9)).toContainText('Fixture video-11')
+  await expect(cards.last()).toContainText('Fixture video-10')
   await expect(cards.last().getByRole('button', { name: 'Add slot' })).toBeDisabled()
   await player.keyboard.press('Escape')
   await expect(list).toBeHidden()
 
-  // Cloning Auto must keep all ten shown videos, not give the hidden video an eleventh slot.
+  // Cloning Auto must keep all ten placed videos, the hidden one too, not give the overflow video an eleventh slot.
   const slotId = (await player.locator('[data-slot-id]').first().getAttribute('data-slot-id'))!
   await drag(player, slotId, 20, 10)
   await expect(layoutButton(player)).toContainText('Untitled')
@@ -467,7 +472,8 @@ test('only ten videos get player slots while overflow videos stay synced and can
   await expect(player.locator('[data-slot-id]')).toHaveCount(10)
   const strip = player.locator('[data-video-target]')
   await expect(strip).toHaveCount(11)
-  await expect(strip.last()).toContainText('Fixture video-11')
+  await expect(strip.nth(9)).toContainText('Fixture video-11')
+  await expect(strip.last()).toContainText('Fixture video-10')
   await expect(strip.last().getByRole('button', { name: 'Add slot' })).toBeDisabled()
   await strip.nth(9).hover()
   await strip.nth(9).getByRole('button', { name: 'Remove slot' }).click()
