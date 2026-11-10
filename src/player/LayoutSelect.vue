@@ -103,8 +103,8 @@ function toggle(value: boolean) {
           </div>
           <SlotList class="px-1 pb-1">
             <template #video-actions="{ row }">
-              <Tip :text="row.hidden ? 'Show' : 'Hide'">
-                <Button size="icon-xs" variant="ghost" :aria-label="row.hidden ? 'Show' : 'Hide'" @click="player.toggleHidden(row.participant!.id)">
+              <Tip :text="row.hidden ? 'Unhide' : 'Hide'">
+                <Button size="icon-xs" variant="ghost" :aria-label="row.hidden ? 'Unhide' : 'Hide'" @click="player.toggleHidden(row.participant!.id)">
                   <EyeOff v-if="row.hidden" class="size-4" />
                   <Eye v-else class="size-4" />
                 </Button>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { SlotView } from './player'
 import type { Rect } from '@/core/layout'
-import { Maximize2 } from '@lucide/vue'
+import { Eye, EyeOff, Maximize2 } from '@lucide/vue'
 import { useElementSize } from '@vueuse/core'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { Button } from '@/components/ui/button'
@@ -67,6 +67,12 @@ const style = computed(() => {
     >
       <template #actions>
         <PlayToggle :participant="p" @toggle="player.send({ type: 'toggle', participantId: p.id })" />
+        <Tip :text="view.hidden ? 'Unhide' : 'Hide'">
+          <Button size="icon-sm" variant="ghost" :aria-label="view.hidden ? 'Unhide' : 'Hide'" @click="player.toggleHidden(p.id)">
+            <EyeOff v-if="view.hidden" />
+            <Eye v-else />
+          </Button>
+        </Tip>
         <Tip v-if="!full" :text="full ? 'Fills the player' : 'Expand'">
           <span class="inline-flex">
             <Button size="icon-sm" variant="ghost" :disabled="full" aria-label="Expand" @click="player.expand(view.slot.id)">

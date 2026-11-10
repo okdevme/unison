@@ -102,7 +102,10 @@ let pointer: { x: number, y: number } | null = null
 let leaveTimer: ReturnType<typeof setTimeout> | null = null
 
 /** Typing into an overlay (e.g. an offset) keeps it open wherever the pointer goes. */
-const focusedOverlay = () => !!layer.value?.contains(document.activeElement)
+function focusedOverlay() {
+  return !!layer.value?.contains(document.activeElement)
+    && !!document.activeElement?.matches('input, textarea, [contenteditable]')
+}
 
 function rectOf(view: SlotView): Rect {
   return active.value?.view.slot.id === view.slot.id

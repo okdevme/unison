@@ -249,6 +249,26 @@ test('inactive videos are faded with the controls and hidden without them', asyn
   await expect.poll(() => tileOpacity(player, follower)).toBe('1')
 })
 
+test('the card of a hovered video hides and unhides it', async ({ context, driver, extensionId }) => {
+  const { follower } = await pair(context, driver, 0)
+  const player = await openPlayer(context, extensionId)
+  await expect.poll(() => pictures(player), { timeout: 15_000 }).toBe(2)
+
+  const tile = (await player.locator(`[data-slot-id="auto:${follower}"]`).boundingBox())!
+  const hover = () => player.mouse.move(tile.x + tile.width / 2, tile.y + tile.height / 2)
+  await hover()
+  await player.getByRole('button', { name: 'Hide', exact: true }).click()
+  // Shown in full while hovered, faded once the pointer leaves.
+  expect(await tileOpacity(player, follower)).toBe('1')
+  await player.mouse.move(640, 5)
+  await expect.poll(() => tileOpacity(player, follower)).toBe('0.4')
+
+  await hover()
+  await player.getByRole('button', { name: 'Unhide', exact: true }).click()
+  await player.mouse.move(640, 5)
+  await expect.poll(() => tileOpacity(player, follower)).toBe('1')
+})
+
 test('the tabs send the pictures at the size they are shown at', async ({ context, driver, extensionId }) => {
   // The fixture is 320 × 180: shrink the player to under half of that, as smaller changes keep the encoder.
   const { a } = await pair(context, driver, 0)
@@ -308,7 +328,7 @@ test('the layout popover swaps videos between slots and hides them in place', as
   await expect.poll(() => tileOpacity(player, follower)).toBe('0.4')
   expect(await tileOpacity(player, anchor)).toBe('1')
   await expect(list.getByRole('button', { name: 'Add slot' })).toHaveCount(0)
-  await list.getByRole('button', { name: 'Show', exact: true }).click()
+  await list.getByRole('button', { name: 'Unhide', exact: true }).click()
   await expect.poll(() => tileOpacity(player, follower)).toBe('1')
 
   // Moving a slot makes room for it among the others, and the unsaved layout it starts keeps the popover open.
