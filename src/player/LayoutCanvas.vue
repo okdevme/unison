@@ -373,7 +373,7 @@ function guideStyle(g: Guide) {
         :class="active?.moved && active.view.slot.id === view.slot.id ? 'cursor-grabbing' : quiet ? 'cursor-none' : props.editor ? 'cursor-grab' : 'cursor-default'"
         :style="box(rect)"
         @pointerdown="onPointerDown($event, view, 'move')"
-        @pointerenter="enter(view)"
+        @pointermove="enter(view)"
         @pointerleave="leave"
         @dblclick="emit('dbltap', view.slot.id)"
       >
@@ -435,7 +435,7 @@ function guideStyle(g: Guide) {
         v-if="overlay"
         ref="layer"
         class="pointer-events-none absolute inset-0 z-30"
-        @pointerenter="enter(overlay.view)"
+        @pointermove="enter(overlay.view)"
         @pointerleave="leave"
         @focusout="leave"
         @pointerdown="onPointerDown($event, overlay.view, 'move', true)"

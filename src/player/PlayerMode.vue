@@ -131,7 +131,7 @@ function doubleTap() {
       ref="bar"
       class="absolute inset-x-0 bottom-0 z-40 transition-opacity duration-300"
       :class="controls ? 'opacity-100' : 'opacity-0'"
-      @pointerenter="overControls = true"
+      @pointermove="overControls = true"
       @pointerleave="overControls = false"
     >
       <ControlBar @menu="menu" />
