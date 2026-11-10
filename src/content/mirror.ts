@@ -18,8 +18,15 @@ const KEEP_PICTURE = 'maintain-framerate-and-resolution'
 /** Firefox's mozCaptureStream silences the element for good, so its capture is kept and played back instead. */
 const firefoxCaptures = new WeakMap<HTMLVideoElement, MediaStream>()
 
-function replayAudio(stream: MediaStream): void {
+/** The replay follows the element's volume: the capture itself is taken before it. */
+function replayAudio(video: HTMLVideoElement, stream: MediaStream): void {
   const audio = new Audio()
+  const sound = () => {
+    audio.volume = video.volume
+    audio.muted = video.muted
+  }
+  video.addEventListener('volumechange', sound)
+  sound()
   const update = () => {
     audio.srcObject = new MediaStream(stream.getAudioTracks())
     audio.play().catch(() => {})
@@ -79,7 +86,7 @@ function capture(video: HTMLVideoElement): { stream: MediaStream, firefox: boole
       if (!stream) {
         stream = v.mozCaptureStream()
         firefoxCaptures.set(video, stream)
-        replayAudio(stream)
+        replayAudio(video, stream)
       }
       return { stream, firefox: true }
     }

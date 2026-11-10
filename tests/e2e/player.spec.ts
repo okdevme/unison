@@ -34,11 +34,11 @@ async function pair(context: BrowserContext, driver: Driver, offset: number | nu
   return { a, b, anchor, follower }
 }
 
-/** Drag the middle of a slot by (dx, dy). */
-async function drag(player: Page, slotId: string, dx: number, dy: number) {
+/** Drag a slot by (dx, dy), from its middle unless `at` (fractions of its size) says otherwise. */
+async function drag(player: Page, slotId: string, dx: number, dy: number, at = { x: 0.5, y: 0.5 }) {
   const box = (await player.locator(`[data-slot-id="${slotId}"]`).boundingBox())!
-  const x = box.x + box.width / 2
-  const y = box.y + box.height / 2
+  const x = box.x + box.width * at.x
+  const y = box.y + box.height * at.y
   await player.mouse.move(x, y)
   await player.mouse.down()
   await player.mouse.move(x + dx, y + dy, { steps: 10 })
@@ -316,6 +316,72 @@ test('a synced video is paused apart from the others and joins the timeline when
   expect(await video.paused(a)).toBe(false)
 })
 
+test('sets the sound of a video from its card', async ({ context, driver, extensionId }) => {
+  const { a, b, anchor, follower } = await pair(context, driver, 0)
+  const player = await openPlayer(context, extensionId)
+  await expect.poll(() => pictures(player), { timeout: 15_000 }).toBe(2)
+  const sound = () => b.evaluate(() => {
+    const v = document.querySelector('video')!
+    return {
+      volume: Math.round(v.volume * 100),
+      muted: v.muted,
+    }
+  })
+
+  // The main video has one too.
+  const main = (await player.locator(`[data-slot-id="auto:${anchor}"]`).boundingBox())!
+  await player.mouse.move(main.x + main.width / 2, main.y + main.height / 2)
+  await expect(player.locator('.pointer-events-auto', { hasText: 'Fixture main' }).getByRole('slider', { name: 'Volume' })).toBeVisible()
+
+  const tile = (await player.locator(`[data-slot-id="auto:${follower}"]`).boundingBox())!
+  const card = player.locator('.pointer-events-auto', { hasText: 'Fixture second' })
+  await player.mouse.move(tile.x + tile.width / 2, tile.y + tile.height / 2)
+  const slider = card.getByRole('slider', { name: 'Volume' })
+  // The fixtures start muted: the slider shows 0 and the icon unmutes at the level the video had.
+  await expect(slider).toHaveAttribute('aria-valuenow', '0')
+  await card.getByRole('button', { name: 'Unmute', exact: true }).click()
+  await expect.poll(sound).toEqual({ volume: 100, muted: false })
+  await expect(slider).toHaveAttribute('aria-valuenow', '100')
+
+  // A click on the track sets the level and shows it above the thumb.
+  const track = (await card.locator('[data-slot="slider"]').boundingBox())!
+  await player.mouse.click(track.x + track.width * 0.25, track.y + track.height / 2)
+  await expect.poll(async () => Math.abs((await sound()).volume - 25)).toBeLessThanOrEqual(2)
+  const level = Number(await slider.getAttribute('aria-valuenow'))
+  await expect(player.getByRole('tooltip')).toHaveText(`${level}%`)
+
+  // Arrows step by 5 % and do not seek the player.
+  const timeline = async () => (await driver.state())!.timeline
+  const before = await timeline()
+  await slider.focus()
+  await player.keyboard.press('ArrowLeft')
+  await expect.poll(async () => (await sound()).volume).toBe(level - 5)
+  await player.keyboard.press('ArrowRight')
+  await player.keyboard.press('ArrowRight')
+  await expect.poll(async () => (await sound()).volume).toBe(level + 5)
+  expect(await timeline()).toBe(before)
+  expect(await video.time(a)).toBe(before)
+
+  // Changes made in the tab show up in the card.
+  await b.evaluate(() => (document.querySelector('video')!.volume = 0.6))
+  await expect(slider).toHaveAttribute('aria-valuenow', '60')
+
+  await card.getByRole('button', { name: 'Mute', exact: true }).click()
+  await expect.poll(sound).toEqual({ volume: 60, muted: true })
+  await expect(slider).toHaveAttribute('aria-valuenow', '0')
+  // Dragging a muted video above 0 unmutes it.
+  await player.mouse.click(track.x + track.width * 0.5, track.y + track.height / 2)
+  await expect.poll(async () => (await sound()).muted).toBe(false)
+
+  // The video list has one for each video, but none for a disconnected one.
+  const panel = await context.newPage()
+  await panel.goto(`chrome-extension://${extensionId}/sidepanel.html`)
+  await expect(panel.getByRole('slider', { name: 'Volume' })).toHaveCount(2)
+  await b.goto('about:blank')
+  await expect.poll(async () => (await driver.state())!.participants.find(p => p.id === follower)?.status).toBe('disconnected')
+  await expect(panel.getByRole('slider', { name: 'Volume' })).toHaveCount(1)
+})
+
 test('the tabs send the pictures at the size they are shown at', async ({ context, driver, extensionId }) => {
   // The fixture is 320 × 180: shrink the player to under half of that, as smaller changes keep the encoder.
   const { a } = await pair(context, driver, 0)
@@ -548,7 +614,8 @@ test('only ten videos get player slots while overflow videos stay synced and can
 
   // Cloning Auto must keep all ten placed videos, the hidden one too, not give the overflow video an eleventh slot.
   const slotId = (await player.locator('[data-slot-id]').first().getAttribute('data-slot-id'))!
-  await drag(player, slotId, 20, 10)
+  // The card of the hovered video covers the middle of such a small slot.
+  await drag(player, slotId, 20, 10, { x: 0.1, y: 0.9 })
   await expect(layoutButton(player)).toContainText('Untitled')
   await player.setViewportSize({ width: 1920, height: 1080 })
   await player.keyboard.press('e')

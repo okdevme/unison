@@ -64,6 +64,7 @@ const style = computed(() => {
       @clear-offset="player.send({ type: 'clear-offset', participantId: p.id })"
       @nudge="player.send({ type: 'nudge', participantId: p.id, delta: $event })"
       @capture="player.send({ type: 'capture-offset', participantId: p.id })"
+      @set-volume="player.send({ type: 'set-volume', participantId: p.id, ...$event })"
     >
       <template #actions>
         <PlayToggle

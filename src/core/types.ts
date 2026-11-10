@@ -47,6 +47,9 @@ export interface PlaybackReport {
   ended: boolean
   /** The site resets playbackRate, so drift can only be corrected by seeking. */
   rateLocked: boolean
+  /** 0..1, independent of `muted`. */
+  volume: number
+  muted: boolean
 }
 
 export type UserEventKind = 'play' | 'started' | 'pause' | 'seek' | 'rate'

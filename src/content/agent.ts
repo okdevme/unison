@@ -95,6 +95,11 @@ export class Agent {
           return { ok: false }
         this.binding.controller.toggle()
         return { ok: true }
+      case 'volume':
+        if (this.binding?.participantId !== message.participantId)
+          return { ok: false }
+        this.binding.controller.setVolume(message.volume, message.muted)
+        return { ok: true }
       case 'poll':
         if (this.binding?.participantId !== message.participantId)
           return { ok: false }

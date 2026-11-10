@@ -50,6 +50,7 @@ export class VideoController {
     on('seeking', () => this.onSeeking())
     on('seeked', () => this.onSeeked())
     on('ratechange', () => this.onRateChange())
+    on('volumechange', () => this.sendReport())
     on('waiting', () => {
       this.waiting = true
       this.sendReport()
@@ -103,6 +104,8 @@ export class VideoController {
       blocked: this.blocked,
       ended: v.ended,
       rateLocked: this.rateLocked,
+      volume: v.volume,
+      muted: v.muted,
     }
   }
 
@@ -167,6 +170,24 @@ export class VideoController {
     if (this.video.paused)
       this.video.play().catch(() => {})
     else this.video.pause()
+  }
+
+  /** Sets the sound of the video; reported back through 'volumechange'. */
+  setVolume(volume?: number, muted?: boolean): void {
+    const v = this.video
+    if (volume !== undefined && Number.isFinite(volume))
+      v.volume = Math.min(1, Math.max(0, volume))
+    if (muted !== undefined && muted !== v.muted) {
+      // The autoplay policy may pause a video unmuted without a user gesture in its page: that pause is not the
+      // user's, and resuming it is left to the engine (which reports it as blocked if play() is refused).
+      const playing = !v.paused
+      if (!muted && playing)
+        this.expect.pause = Date.now() + EXPECT_MS
+      v.muted = muted
+      // Chrome pauses right in the setter; a video still playing keeps a later user pause from being swallowed.
+      if (playing && !v.paused)
+        this.expect.pause = 0
+    }
   }
 
   sendReport(): void {

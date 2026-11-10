@@ -94,7 +94,11 @@ export class Hub {
       }
       case 'report':
         if (this.reattach(message.participantId, tabId, frameId, message.report)) {
+          const before = this.engine.lastReport(message.participantId)
           this.engine.onReport(message.participantId, message.report)
+          // Periodic pushes only run during playback: show sound changes of a paused video too.
+          if (before?.volume !== message.report.volume || before.muted !== message.report.muted)
+            this.schedulePush()
         }
         break
       case 'event':
@@ -492,6 +496,18 @@ export class Hub {
       case 'set-paused':
         this.engine.setPaused(message.participantId, message.paused)
         break
+      case 'set-volume': {
+        const p = this.engine.get(message.participantId)
+        if (p?.tabId != null && this.engine.isConnected(p.id)) {
+          this.sendToFrame(p.tabId, p.frameId, {
+            type: 'volume',
+            participantId: p.id,
+            volume: message.volume,
+            muted: message.muted,
+          })
+        }
+        break
+      }
       case 'play':
         this.engine.play()
         break
@@ -571,23 +587,30 @@ export class Hub {
   private view(windowId: number | null): ViewState {
     const engine = this.engine
     const now = Date.now()
-    const participants = engine.snapshot().map(({ record, status, time, duration }) => ({
-      id: record.id,
-      role: record.role,
-      title: record.title,
-      url: record.url,
-      urlKey: record.urlKey,
-      favIconUrl: record.favIconUrl,
-      tabId: record.tabId,
-      frameId: record.frameId,
-      status,
-      playing: status !== 'disconnected' && engine.lastReport(record.id)?.paused === false,
-      offset: record.offset,
-      time,
-      duration: duration ?? (record.duration > 0
-        ? record.duration
-        : null),
-    }))
+    const participants = engine.snapshot().map(({ record, status, time, duration }) => {
+      const last = status !== 'disconnected'
+        ? engine.lastReport(record.id)
+        : null
+      return {
+        id: record.id,
+        role: record.role,
+        title: record.title,
+        url: record.url,
+        urlKey: record.urlKey,
+        favIconUrl: record.favIconUrl,
+        tabId: record.tabId,
+        frameId: record.frameId,
+        status,
+        playing: last?.paused === false,
+        offset: record.offset,
+        time,
+        duration: duration ?? (record.duration > 0
+          ? record.duration
+          : null),
+        volume: last?.volume ?? null,
+        muted: last?.muted ?? false,
+      }
+    })
 
     let activeTab: ActiveTabView | null = null
     const tabId = windowId !== null

@@ -38,6 +38,7 @@ function hover(participantId: string, on: boolean) {
       :active="state.activeTab?.participantId === anchor.id"
       :highlighted="state.highlighted === anchor.id"
       @hover="hover(anchor.id, $event)"
+      @set-volume="send({ type: 'set-volume', participantId: anchor.id, ...$event })"
     >
       <template #actions>
         <TabButton
@@ -72,6 +73,7 @@ function hover(participantId: string, on: boolean) {
       @clear-offset="send({ type: 'clear-offset', participantId: f.id })"
       @nudge="send({ type: 'nudge', participantId: f.id, delta: $event })"
       @capture="send({ type: 'capture-offset', participantId: f.id })"
+      @set-volume="send({ type: 'set-volume', participantId: f.id, ...$event })"
     >
       <template #actions>
         <PlayToggle

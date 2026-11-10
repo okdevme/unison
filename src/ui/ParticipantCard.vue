@@ -5,6 +5,7 @@ import { formatTime } from '@/lib/time'
 import OffsetControl from './OffsetControl.vue'
 import StatusBadge from './StatusBadge.vue'
 import VideoCard from './VideoCard.vue'
+import VolumeControl from './VolumeControl.vue'
 
 /** A video in Unison. Its actions come from the parent, see `./actions`. */
 const props = defineProps<{
@@ -26,6 +27,7 @@ const emit = defineEmits<{
   clearOffset: []
   nudge: [delta: number]
   capture: []
+  setVolume: [sound: { volume?: number, muted?: boolean }]
 }>()
 
 const p = computed(() => props.participant)
@@ -77,6 +79,13 @@ const name = computed(() => p.value.title || host.value || 'Video')
       @clear="emit('clearOffset')"
       @nudge="emit('nudge', $event)"
       @capture="emit('capture')"
+    />
+    <VolumeControl
+      v-if="!mini && p.volume !== null"
+      class="mt-2"
+      :volume="p.volume"
+      :muted="p.muted"
+      @set="emit('setVolume', $event)"
     />
   </VideoCard>
 </template>

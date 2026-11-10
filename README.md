@@ -24,13 +24,18 @@ The pause button in a synced video's card pauses only that video: it keeps its o
 takes no part in the sync until it is played again, from its card or in its own tab. It then jumps to the current
 position of the others. Played in its tab while the others are paused, it starts them too, as any synced video does.
 
+Every card has a volume slider for its video, the main one included. It sets the volume of the `<video>` element in
+its tab (1 % steps with the mouse, 5 % with the arrow keys), and the speaker icon mutes or unmutes it. Changes made in
+the tab show up in the card. Disconnected videos have no slider.
+
 The **side panel** button in the popup opens Unison in a panel that stays open while you interact with the page.
 
 ### Unison Player
 
 Once a main video and at least one synced video are set up, **Open Unison Player** at the bottom of the popup opens
 (or brings back) a tab that shows all videos together. The videos keep playing in their own tabs, which also keep
-the sound: the player shows their pictures and subtitles and controls playback for all of them.
+the sound: the player shows their pictures and subtitles and controls playback for all of them. The card of a
+hovered video sets the volume of its tab.
 
 Player layouts have at most **10 slots**, including Auto. More videos can stay synced in Unison; videos without a
 slot remain in the layout's video list and can be dragged onto an existing slot to replace its video.
@@ -144,6 +149,9 @@ pnpm promo:render --theme light   # promo/out/light/*.png; pass scene ids to ren
 - One video per tab.
 - Players that break when `currentTime` is set directly (e.g. Netflix) need a site adapter, which is not
   implemented yet.
+- Volume sliders set the `<video>` element directly. Players that keep their own volume (e.g. YouTube) still play
+  at the new level, but their own slider keeps showing the old one. Unmuting a video that started playing muted may
+  pause it under the browser's autoplay policy; it is then marked “Needs a click”.
 - Firefox has no Chrome-style side panel; the sidebar is used instead.
 - After a browser restart, the browser may block programmatic playback until you click a video once; such videos
   are marked “Needs a click”.
@@ -152,7 +160,7 @@ pnpm promo:render --theme light   # promo/out/light/*.png; pass scene ids to ren
     tabs.
   - Chrome stops decoding videos whose tab stayed in the background for a while before the player started showing
     them. The player detects the still picture and offers **Show picture**, which flashes the tab once.
-  - Pictures arrive slightly later than the sound of the tabs (WebRTC latency). There are no volume controls yet.
+  - Pictures arrive slightly later than the sound of the tabs (WebRTC latency).
   - Pictures are re-encoded by the tabs. Without a hardware encoder, large pictures (4K shown full screen) can fall
     below the frame rate of the original.
   - Firefox support is best effort: `mozCaptureStream` silences the element, so the content script plays the

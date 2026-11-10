@@ -41,6 +41,8 @@ function report(over: Partial<PlaybackReport> = {}): PlaybackReport {
     blocked: false,
     ended: false,
     rateLocked: false,
+    volume: 1,
+    muted: false,
     ...over,
   }
 }

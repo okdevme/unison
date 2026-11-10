@@ -48,6 +48,8 @@ function participant(
     frameId: 0,
     playing: false,
     duration: video.duration,
+    volume: 1,
+    muted: false,
     ...rest,
   }
 }

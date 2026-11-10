@@ -17,6 +17,8 @@ export type BackgroundMessage
     | { type: 'apply', participantId: string, command: ApplyCommand }
     /** Play or pause the video as if the user clicked it, so that the engine sees a user action. */
     | { type: 'toggle', participantId: string }
+    /** Set the sound of the video; omitted fields are left as they are. */
+    | { type: 'volume', participantId: string, volume?: number, muted?: boolean }
     | { type: 'poll', participantId: string }
     | { type: 'highlight', candidateId: string | null }
     | { type: 'rescan' }
@@ -50,6 +52,9 @@ export interface ParticipantView {
   offset: number | null
   time: number | null
   duration: number | null
+  /** Volume of the video in its tab, 0..1; null when it is not connected. */
+  volume: number | null
+  muted: boolean
 }
 
 export type TabKind = 'candidate' | 'extension' | 'player'
@@ -95,6 +100,8 @@ export type UiMessage
     | { type: 'toggle', participantId: string }
     /** Pause a synced video apart from the others, or resume it at the current timeline position. */
     | { type: 'set-paused', participantId: string, paused: boolean }
+    /** Set the sound of the video in its tab; omitted fields are left as they are. */
+    | { type: 'set-volume', participantId: string, volume?: number, muted?: boolean }
     | { type: 'play' }
     | { type: 'pause' }
     | { type: 'seek', time: number }
