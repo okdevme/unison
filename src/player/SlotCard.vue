@@ -2,17 +2,19 @@
 import type { CSSProperties } from 'vue'
 import type { SlotRow } from './player'
 import { GripVertical, Plus } from '@lucide/vue'
+import { computed } from 'vue'
 import { Button } from '@/components/ui/button'
 import { MAX_SLOTS } from '@/core/layout'
 import { cn } from '@/lib/utils'
 import ParticipantCard from '@/ui/ParticipantCard.vue'
 import Tip from '@/ui/Tip.vue'
+import { isInactive } from './player'
 
 /**
  * A slot with its video, or a video without a slot. The number turns into the handle that moves the slot, the video
  * has a handle of its own to move it to another slot.
  */
-defineProps<{
+const props = defineProps<{
   row: SlotRow
   canCreate: boolean
   number: number
@@ -23,6 +25,8 @@ defineProps<{
   videoDrag: CSSProperties | null
   /** The slot is being dragged. */
   slotDragged: boolean
+  /** Inactive videos are dimmed as well, as the player's canvas fades them. */
+  dimInactive?: boolean
 }>()
 const emit = defineEmits<{
   grabSlot: [e: PointerEvent]
@@ -30,6 +34,10 @@ const emit = defineEmits<{
   create: []
   hover: [on: boolean]
 }>()
+
+/** Dimmed like its picture on the canvas: hidden, inactive in the player, or without a slot. */
+const dimmed = computed(() => props.row.hidden || !props.row.slot
+  || (props.dimInactive && !!props.row.participant && isInactive(props.row.participant.status)))
 </script>
 
 <template>
@@ -66,7 +74,7 @@ const emit = defineEmits<{
       v-if="row.participant"
       :class="cn(
         'min-w-0 flex-1 rounded-md p-1.5 transition-opacity ring-primary has-[.video-grip:hover]:ring-1',
-        (row.hidden || !row.slot) && 'opacity-50 hover:opacity-80',
+        dimmed && 'opacity-50 hover:opacity-80',
         videoDrag && 'bg-popover opacity-100 shadow-md ring-1',
       )"
       :style="videoDrag ?? undefined"

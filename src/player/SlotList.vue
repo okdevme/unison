@@ -11,7 +11,11 @@ import { useSortable } from './useSortable'
  * The slots of the shown layout and the videos without one. A slot is moved by its number between the others, which
  * changes its stacking; a video is moved by its own handle onto another slot, swapping the two.
  */
-const props = defineProps<{ horizontal?: boolean }>()
+const props = defineProps<{
+  horizontal?: boolean
+  /** Dim inactive videos too, as the player's canvas fades them. */
+  dimInactive?: boolean
+}>()
 defineSlots<{
   'video-actions': (props: { row: SlotRow }) => any
   'slot-actions': (props: { row: SlotRow }) => any
@@ -68,6 +72,7 @@ onBeforeUnmount(() => (player.hoveredSlot = null))
       :targeted="videos.drag.value?.over === String(row.index)"
       :video-drag="videos.drag.value?.from === String(row.index) ? videos.itemStyle(String(row.index)) : null"
       :slot-dragged="!!row.slot && slots.drag.value?.from === i"
+      :dim-inactive="dimInactive"
       @grab-slot="slots.onPointerDown($event, i)"
       @grab-video="grabVideo($event, row)"
       @create="player.showVideo(row.participant!.id)"

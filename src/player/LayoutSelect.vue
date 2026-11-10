@@ -6,6 +6,7 @@ import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/compon
 import { Separator } from '@/components/ui/separator'
 import { aspectLabel } from '@/core/layout'
 import { cn } from '@/lib/utils'
+import PlayToggle from '@/ui/actions/PlayToggle.vue'
 import Tip from '@/ui/Tip.vue'
 import LayoutPreview from './LayoutPreview.vue'
 import PendingHover from './PendingHover.vue'
@@ -101,8 +102,14 @@ function toggle(value: boolean) {
           <div class="text-muted-foreground truncate px-2 py-1.5 text-xs font-medium shrink-0">
             Slots
           </div>
-          <SlotList class="px-1 pb-1">
+          <SlotList class="px-1 pb-1" dim-inactive>
             <template #video-actions="{ row }">
+              <PlayToggle
+                size="icon-xs"
+                :participant="row.participant!"
+                @toggle="player.send({ type: 'toggle', participantId: row.participant!.id })"
+                @pause="player.send({ type: 'set-paused', participantId: row.participant!.id, paused: $event })"
+              />
               <Tip :text="row.hidden ? 'Unhide' : 'Hide'">
                 <Button size="icon-xs" variant="ghost" :aria-label="row.hidden ? 'Unhide' : 'Hide'" @click="player.toggleHidden(row.participant!.id)">
                   <EyeOff v-if="row.hidden" class="size-4" />

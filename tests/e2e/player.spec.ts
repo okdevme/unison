@@ -375,8 +375,25 @@ test('the layout popover swaps videos between slots and hides them in place', as
   await expect.poll(() => tileOpacity(player, follower)).toBe('0.4')
   expect(await tileOpacity(player, anchor)).toBe('1')
   await expect(list.getByRole('button', { name: 'Add slot' })).toHaveCount(0)
+  // The cards are dimmed as the pictures are.
+  const dimmed = (card: Locator) => card.locator('.opacity-50')
+  await expect(dimmed(cards.nth(0))).toHaveCount(1)
+  await expect(dimmed(cards.nth(1))).toHaveCount(0)
   await list.getByRole('button', { name: 'Unhide', exact: true }).click()
   await expect.poll(() => tileOpacity(player, follower)).toBe('1')
+  await expect(dimmed(cards.nth(0))).toHaveCount(0)
+
+  // A video paused apart from the others is inactive: faded on the canvas, dimmed in the list.
+  const status = async () => (await driver.state())?.participants.find(p => p.id === follower)?.status
+  await cards.nth(0).getByRole('button', { name: 'Pause', exact: true }).click()
+  await expect.poll(status).toBe('paused')
+  await expect.poll(() => tileOpacity(player, follower)).toBe('0.4')
+  await expect(dimmed(cards.nth(0))).toHaveCount(1)
+  await cards.nth(0).getByRole('button', { name: 'Play', exact: true }).click()
+  await expect.poll(status).toBe('synced')
+  await expect(dimmed(cards.nth(0))).toHaveCount(0)
+  // The main video has no such button.
+  await expect(cards.nth(1).getByRole('button', { name: 'Pause', exact: true })).toHaveCount(0)
 
   // Moving a slot makes room for it among the others, and the unsaved layout it starts keeps the popover open.
   await list.evaluate(el => el.setAttribute('data-test-mark', ''))

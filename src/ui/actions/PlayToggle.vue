@@ -9,9 +9,11 @@ import Tip from '@/ui/Tip.vue'
  * Plays or pauses a synced video. One awaiting its offset is played as if clicked: starting it at the right moment
  * sets the offset. A synced one is paused apart from the others, and joins the timeline again once played.
  */
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   participant: ParticipantView
-}>()
+  /** Smaller in one-row cards. */
+  size?: 'icon-sm' | 'icon-xs'
+}>(), { size: 'icon-sm' })
 const emit = defineEmits<{
   /** Play or pause a video awaiting its offset. */
   toggle: []
@@ -45,7 +47,7 @@ function click() {
 
 <template>
   <Tip v-if="shown" :text="hint">
-    <Button size="icon-sm" variant="ghost" :aria-label="label" @click="click">
+    <Button :size="size" variant="ghost" :aria-label="label" @click="click">
       <Pause v-if="playing" class="size-4" />
       <Play v-else class="size-4" />
     </Button>
