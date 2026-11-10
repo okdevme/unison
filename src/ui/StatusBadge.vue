@@ -11,9 +11,9 @@ const props = defineProps<{ status: ParticipantStatus, offset?: number | null }>
 const meta: Record<ParticipantStatus, { label: string, tone: string, spin?: boolean, hint: MaybeRefOrGetter<string> }> = {
   'synced': { label: 'Synced', tone: 'bg-success/15 text-success', hint: 'Playing in sync' },
   'awaiting-offset': {
-    label: 'Awaiting offset',
+    label: 'Awaiting input',
     tone: 'bg-primary/15 text-primary',
-    hint: 'Set an offset to start syncing',
+    hint: 'Set a start time to begin syncing',
   },
   'disconnected': {
     label: 'Reconnecting',

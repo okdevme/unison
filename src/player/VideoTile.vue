@@ -91,7 +91,7 @@ const idle = computed(() => {
   if (p.status === 'finished')
     return 'Finished'
   if (p.status === 'awaiting-offset')
-    return 'Awaiting offset'
+    return 'Awaiting input'
   if (p.status === 'paused')
     return 'Paused'
   return null

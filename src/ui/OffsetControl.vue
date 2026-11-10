@@ -58,12 +58,9 @@ function nudgeLabel(step: number) {
 
 function nudgeHint(step: number) {
   const abs = Math.abs(step)
-  const amount = `${step < 0
-    ? '-'
-    : '+'}${abs < 1
+  return abs < 1
     ? `${abs * 1000}ms`
-    : `${abs}s`}`
-  return `Offset ${amount}`
+    : `${abs}s`
 }
 </script>
 
@@ -72,7 +69,13 @@ function nudgeHint(step: number) {
     <div class="flex items-center gap-2">
       <div class="flex min-w-0 flex-1 -space-x-px">
         <template v-if="offset !== null">
-          <Tip v-for="b in before" :key="b.step" :text="nudgeLabel(b.step)" :hint="nudgeHint(b.step)">
+          <Tip v-for="b in before" :key="b.step">
+            <template #text>
+              {{ nudgeLabel(b.step) }}
+              <span class="text-background/70">
+                {{ nudgeHint(b.step) }}
+              </span>
+            </template>
             <Button
               size="icon-sm"
               variant="outline"
@@ -85,14 +88,14 @@ function nudgeHint(step: number) {
           </Tip>
         </template>
         <label class="min-w-0 flex-1">
-          <span class="sr-only">Offset</span>
-          <Tip text="Offset" hint="Main video position at which this video starts">
+          <span class="sr-only">Starts at</span>
+          <Tip text="Starts at">
             <Input
               v-model="text"
               :aria-invalid="invalid || undefined"
               placeholder="e.g. 1:23.5"
-              class="relative h-8 font-mono text-sm tabular-nums focus-visible:z-10 border-none!"
-              :class="offset !== null && 'rounded-none text-center shadow-none'"
+              class="relative h-8 font-mono text-sm text-center tabular-nums focus-visible:z-10 border-none!"
+              :class="offset !== null && 'rounded-none shadow-none'"
               @focus="editing = true"
               @blur="commit"
               @keydown.enter="($event.target as HTMLInputElement).blur()"
@@ -104,7 +107,13 @@ function nudgeHint(step: number) {
           </Tip>
         </label>
         <template v-if="offset !== null">
-          <Tip v-for="b in after" :key="b.step" :text="nudgeLabel(b.step)" :hint="nudgeHint(b.step)">
+          <Tip v-for="b in after" :key="b.step">
+            <template #text>
+              {{ nudgeLabel(b.step) }}
+              <span class="text-background/70">
+                {{ nudgeHint(b.step) }}
+              </span>
+            </template>
             <Button
               size="icon-sm"
               variant="outline"
@@ -117,7 +126,7 @@ function nudgeHint(step: number) {
           </Tip>
         </template>
       </div>
-      <Tip v-if="offset !== null" text="Clear the offset">
+      <Tip v-if="offset !== null" text="Clear">
         <Button
           size="icon-sm"
           variant="outline"
@@ -127,16 +136,16 @@ function nudgeHint(step: number) {
           <X />
         </Button>
       </Tip>
-      <Tip v-else text="Set the offset so that the current positions of both videos line up">
+      <Tip v-else text="Match current">
         <span class="inline-flex">
           <Button
-            size="sm"
-            variant="secondary"
+            size="icon-sm"
+            variant="outline"
+            class="shadow-none focus-visible:z-10 border-none!"
             :disabled="!canCapture"
             @click="emit('capture')"
           >
             <Crosshair />
-            Match current
           </Button>
         </span>
       </Tip>

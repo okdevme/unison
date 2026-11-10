@@ -5,7 +5,7 @@ import { Kbd } from '@/components/ui/kbd'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 export interface TipProps {
-  text: string
+  text?: string
   /** Never show the tooltip. */
   disabled?: boolean
   /** Secondary line below the text. */
@@ -18,6 +18,11 @@ export interface TipProps {
 }
 
 const props = defineProps<TipProps>()
+
+defineSlots<{
+  default?: () => any
+  text?: () => any
+}>()
 
 const open = ref(false)
 const trigger = ref<InstanceType<typeof TooltipTrigger>>()
@@ -42,7 +47,7 @@ function update(value: boolean) {
     </TooltipTrigger>
     <TooltipContent :side="side" class="max-w-64 break-words">
       <div class="flex items-center gap-2">
-        <span>{{ text }}</span>
+        <span><slot name="text">{{ text }}</slot></span>
         <Kbd v-if="shortcut">
           {{ shortcut }}
         </Kbd>

@@ -71,7 +71,7 @@ function highlight(c: CandidateView | null) {
   <TooltipProvider :delay-duration="700" disable-hoverable-content>
     <div
       :class="
-        cn('bg-background text-foreground flex flex-col', props.mode === 'popup' ? 'max-h-[600px] w-[380px]' : 'min-h-screen')
+        cn('bg-background text-foreground flex flex-col', props.mode === 'popup' ? 'max-h-[600px] w-[400px]' : 'min-h-screen')
       "
     >
       <header class="flex items-center gap-2 border-b px-4 py-3">
