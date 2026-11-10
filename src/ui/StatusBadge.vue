@@ -41,6 +41,11 @@ const meta: Record<ParticipantStatus, { label: string, tone: string, spin?: bool
     tone: 'bg-muted text-muted-foreground',
     hint: 'The current position is before the start of this video',
   },
+  'paused': {
+    label: 'Paused',
+    tone: 'bg-muted text-muted-foreground',
+    hint: 'Paused apart from the others. Play it to sync it again.',
+  },
   'finished': {
     label: 'Finished',
     tone: 'bg-muted text-muted-foreground',

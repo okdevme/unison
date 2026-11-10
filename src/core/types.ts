@@ -11,6 +11,8 @@ export type ParticipantStatus
     | 'buffering'
     | 'out-of-range'
     | 'finished'
+    /** A synced video paused by the user apart from the others. */
+    | 'paused'
     | 'synced'
 
 /** A video element found by a content script. */
@@ -86,6 +88,8 @@ export interface ParticipantRecord {
   duration: number
   /** followerTime = timeline - offset. Null while awaiting setup. Anchor is always 0. */
   offset: number | null
+  /** A follower paused apart from the timeline: it keeps its offset, but is not synced until resumed. */
+  paused?: boolean
 }
 
 export interface Clock {

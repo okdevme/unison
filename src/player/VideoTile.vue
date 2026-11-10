@@ -85,12 +85,13 @@ const notice = computed(() => {
 const INACTIVE = new Set<ParticipantStatus>([
   'disconnected',
   'awaiting-offset',
+  'paused',
   'out-of-range',
   'finished',
 ])
 const isInactive = computed(() => props.hidden || INACTIVE.has(props.participant.status))
 
-/** Before its start or after its end the video is held on its first or last frame. */
+/** Why the video doesn't follow the timeline. */
 const idle = computed(() => {
   const p = props.participant
   if (p.status === 'out-of-range' && p.offset !== null)
@@ -99,8 +100,12 @@ const idle = computed(() => {
     return 'Finished'
   if (p.status === 'awaiting-offset')
     return 'Awaiting offset'
+  if (p.status === 'paused')
+    return 'Paused'
   return null
 })
+/** Before its start or after its end the video is held on its first or last frame: the editor dims it. */
+const held = computed(() => props.participant.status === 'out-of-range' || props.participant.status === 'finished')
 
 const captionSize = computed(() => `${Math.min(40, Math.max(11, props.picture.h * 0.045))}px`)
 </script>
@@ -119,7 +124,7 @@ const captionSize = computed(() => `${Math.min(40, Math.max(11, props.picture.h 
     <div
       ref="host"
       class="size-full"
-      :class="!inactive && idle && idle !== 'Awaiting offset' && 'opacity-50'"
+      :class="!inactive && held && 'opacity-50'"
     />
 
     <div

@@ -66,7 +66,11 @@ const style = computed(() => {
       @capture="player.send({ type: 'capture-offset', participantId: p.id })"
     >
       <template #actions>
-        <PlayToggle :participant="p" @toggle="player.send({ type: 'toggle', participantId: p.id })" />
+        <PlayToggle
+          :participant="p"
+          @toggle="player.send({ type: 'toggle', participantId: p.id })"
+          @pause="player.send({ type: 'set-paused', participantId: p.id, paused: $event })"
+        />
         <Tip :text="view.hidden ? 'Unhide' : 'Hide'">
           <Button size="icon-sm" variant="ghost" :aria-label="view.hidden ? 'Unhide' : 'Hide'" @click="player.toggleHidden(p.id)">
             <EyeOff v-if="view.hidden" />

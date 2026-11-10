@@ -74,7 +74,11 @@ function hover(participantId: string, on: boolean) {
       @capture="send({ type: 'capture-offset', participantId: f.id })"
     >
       <template #actions>
-        <PlayToggle :participant="f" @toggle="send({ type: 'toggle', participantId: f.id })" />
+        <PlayToggle
+          :participant="f"
+          @toggle="send({ type: 'toggle', participantId: f.id })"
+          @pause="send({ type: 'set-paused', participantId: f.id, paused: $event })"
+        />
         <TabButton
           :participant="f"
           @focus="send({ type: 'focus', participantId: f.id })"

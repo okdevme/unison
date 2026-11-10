@@ -1,7 +1,7 @@
 import type { BrowserContext, Locator, Page } from '@playwright/test'
 import type { browser as ExtensionApi } from 'wxt/browser'
 import type { Driver } from './helpers'
-import { expect, openVideo, test, video } from './helpers'
+import { expect, expectInSync, openVideo, test, video } from './helpers'
 
 declare const chrome: typeof ExtensionApi
 
@@ -267,6 +267,46 @@ test('the card of a hovered video hides and unhides it', async ({ context, drive
   await player.getByRole('button', { name: 'Unhide', exact: true }).click()
   await player.mouse.move(640, 5)
   await expect.poll(() => tileOpacity(player, follower)).toBe('1')
+})
+
+test('a synced video is paused apart from the others and joins the timeline when played again', async ({ context, driver, extensionId }) => {
+  const { a, b, follower } = await pair(context, driver, 0)
+  const player = await openPlayer(context, extensionId)
+  await expect.poll(() => pictures(player), { timeout: 15_000 }).toBe(2)
+  await player.keyboard.press('k')
+  await expect.poll(() => video.paused(b)).toBe(false)
+
+  const tile = (await player.locator(`[data-slot-id="auto:${follower}"]`).boundingBox())!
+  // The card shown over the hovered video, not the player controls.
+  const card = player.locator('.pointer-events-auto', { hasText: 'Fixture second' })
+  await player.mouse.move(tile.x + tile.width / 2, tile.y + tile.height / 2)
+  await card.getByRole('button', { name: 'Pause', exact: true }).click()
+  await expect.poll(() => video.paused(b)).toBe(true)
+  await expect(card.getByText('Paused', { exact: true })).toBeVisible()
+  const status = async () => (await driver.state())?.participants.find(p => p.id === follower)?.status
+  await expect.poll(status).toBe('paused')
+  expect((await driver.state())!.participants.find(p => p.id === follower)!.offset).toBe(0)
+  // The others keep playing.
+  const before = await video.time(a)
+  await expect.poll(() => video.time(a)).toBeGreaterThan(before + 1)
+  expect(await video.paused(a)).toBe(false)
+  // Paused videos are inactive: faded once the pointer leaves.
+  await player.mouse.move(640, 5)
+  await expect.poll(() => tileOpacity(player, follower)).toBe('0.4')
+
+  await player.mouse.move(tile.x + tile.width / 2, tile.y + tile.height / 2)
+  await card.getByRole('button', { name: 'Play', exact: true }).click()
+  await expect.poll(status).toBe('synced')
+  await expectInSync(a, b, 0)
+
+  // Playing it in its own tab brings it back as well.
+  await driver.send({ type: 'set-paused', participantId: follower, paused: true })
+  await expect.poll(() => video.paused(b)).toBe(true)
+  await player.waitForTimeout(1500)
+  await video.play(b)
+  await expect.poll(status).toBe('synced')
+  await expectInSync(a, b, 0)
+  expect(await video.paused(a)).toBe(false)
 })
 
 test('the tabs send the pictures at the size they are shown at', async ({ context, driver, extensionId }) => {

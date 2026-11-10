@@ -489,6 +489,9 @@ export class Hub {
           this.sendToFrame(p.tabId, p.frameId, { type: 'toggle', participantId: p.id })
         break
       }
+      case 'set-paused':
+        this.engine.setPaused(message.participantId, message.paused)
+        break
       case 'play':
         this.engine.play()
         break

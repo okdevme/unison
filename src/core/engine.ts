@@ -172,6 +172,8 @@ export class SyncEngine {
       return 'disconnected'
     if (p.offset === null)
       return 'awaiting-offset'
+    if (p.paused)
+      return 'paused'
     const last = r.last
     if (last?.interrupted)
       return 'interrupted'
@@ -282,7 +284,7 @@ export class SyncEngine {
     r.mismatchSince = null
     r.interruptedSince = null
     r.correction = 1
-    if (p.offset !== null && opts.align !== false)
+    if (p.offset !== null && !p.paused && opts.align !== false)
       this.align(p)
   }
 
@@ -301,7 +303,7 @@ export class SyncEngine {
       return
     p.offset = offset
     this.io.changed()
-    if (this.rt(id).connected)
+    if (this.rt(id).connected && !p.paused)
       this.align(p)
   }
 
@@ -311,6 +313,7 @@ export class SyncEngine {
     if (!p || p.role === 'anchor' || p.offset === null)
       return
     p.offset = null
+    delete p.paused
     const r = this.rt(id)
     const corrected = r.correction !== 1
     r.correction = 1
@@ -321,6 +324,37 @@ export class SyncEngine {
     if (corrected && r.connected) {
       this.send(p, {
         at: this.io.now(),
+        rate: this.session.clock.rate,
+      })
+    }
+  }
+
+  /**
+   * Pause a synced follower apart from the timeline, keeping its offset, or resume it: it joins the timeline at its
+   * current position.
+   */
+  setPaused(id: string, paused: boolean): void {
+    const p = this.get(id)
+    if (!p || p.role === 'anchor' || p.offset === null || !!p.paused === paused)
+      return
+    const r = this.rt(id)
+    if (!paused) {
+      delete p.paused
+      this.io.changed()
+      if (r.connected)
+        this.align(p)
+      return
+    }
+    p.paused = true
+    r.correction = 1
+    r.held = false
+    r.stallSince = null
+    r.mismatchSince = null
+    this.io.changed()
+    if (r.connected) {
+      this.send(p, {
+        at: this.io.now(),
+        paused: true,
         rate: this.session.clock.rate,
       })
     }
@@ -395,6 +429,12 @@ export class SyncEngine {
         this.captureStartedFollower(p, ev)
       return
     }
+    if (p.paused) {
+      // Its own pauses and seeks don't move the others; playing it again brings it back.
+      if (ev.kind === 'play')
+        this.resumeByUser(p)
+      return
+    }
     if (r.last?.interrupted)
       return
 
@@ -444,7 +484,7 @@ export class SyncEngine {
     if (!r.connected)
       return
     r.last = report
-    if (p.offset === null)
+    if (p.offset === null || p.paused)
       return
 
     const now = this.io.now()
@@ -581,7 +621,7 @@ export class SyncEngine {
 
   /** Connected participants that take part in sync. */
   private active(): ParticipantRecord[] {
-    return this.session.participants.filter(p => p.offset !== null && this.rt(p.id).connected)
+    return this.session.participants.filter(p => p.offset !== null && !p.paused && this.rt(p.id).connected)
   }
 
   /** Participant whose playback drives the timeline clock. `playingId` is treated as playing. */
@@ -595,7 +635,7 @@ export class SyncEngine {
     return ordered.find((p) => {
       const r = this.rt(p.id)
       const last = r.last
-      if (p.offset === null || !r.connected || !last)
+      if (p.offset === null || p.paused || !r.connected || !last)
         return false
       if (last.interrupted || last.blocked || (last.paused && p.id !== playingId))
         return false
@@ -730,6 +770,22 @@ export class SyncEngine {
         this.align(p)
       }
     }
+  }
+
+  /**
+   * A paused follower was played in its tab: it joins the timeline at its current position, and starts the timeline
+   * if that was paused, as playing any synced video does.
+   */
+  private resumeByUser(p: ParticipantRecord): void {
+    delete p.paused
+    this.io.changed()
+    if (this.session.phase !== 'paused') {
+      this.align(p)
+      return
+    }
+    const now = this.io.now()
+    this.setClock(this.timelineAt(now), now, 'playing')
+    this.alignAll()
   }
 
   /** An awaiting follower was started by the user while the timeline plays. */

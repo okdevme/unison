@@ -93,6 +93,8 @@ export type UiMessage
     | { type: 'focus', participantId: string }
     | { type: 'reopen', participantId: string }
     | { type: 'toggle', participantId: string }
+    /** Pause a synced video apart from the others, or resume it at the current timeline position. */
+    | { type: 'set-paused', participantId: string, paused: boolean }
     | { type: 'play' }
     | { type: 'pause' }
     | { type: 'seek', time: number }

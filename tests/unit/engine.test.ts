@@ -315,6 +315,151 @@ describe('propagation', () => {
   })
 })
 
+describe('paused followers', () => {
+  /** The synced pair playing at timeline 102, with the follower paused apart from it. */
+  function pausedFollower() {
+    const e = syncedPair()
+    e.play()
+    now += 2000
+    e.onReport('a', report({ time: 102, paused: false }))
+    e.onReport('f', report({ time: 72, paused: false }))
+    sent.length = 0
+    e.setPaused('f', true)
+    return e
+  }
+
+  it('pauses only the follower and keeps its offset', () => {
+    const e = pausedFollower()
+    expect(last('f')).toMatchObject({ paused: true })
+    expect(last('f')!.time).toBeUndefined()
+    expect(last('a')).toBeUndefined()
+    expect(e.phase).toBe('playing')
+    expect(e.get('f')!.offset).toBe(30)
+    expect(e.status(e.get('f')!)).toBe('paused')
+  })
+
+  it('leaves the follower out of the timeline commands', () => {
+    const e = pausedFollower()
+    sent.length = 0
+    e.seek(200)
+    e.pause()
+    e.play()
+    e.setRate(1.5)
+    expect(sent.filter(s => s.id === 'f')).toHaveLength(0)
+    now += 5000
+    e.onReport('f', report({ time: 72, paused: true }))
+    e.tick()
+    expect(sent.filter(s => s.id === 'f')).toHaveLength(0)
+  })
+
+  it('does not move the timeline on its own pauses and seeks', () => {
+    const e = pausedFollower()
+    e.onEvent('f', {
+      kind: 'seek',
+      at: now,
+      time: 10,
+      rate: 1,
+    })
+    e.onEvent('f', {
+      kind: 'pause',
+      at: now,
+      time: 10,
+      rate: 1,
+    })
+    expect(e.phase).toBe('playing')
+    expect(e.timelineAt(now)).toBeCloseTo(102)
+    expect(sent.filter(s => s.id === 'a')).toHaveLength(0)
+  })
+
+  it('does not hold the others back while it waits for data', () => {
+    const e = pausedFollower()
+    e.onReport('f', report({
+      time: 72,
+      paused: false,
+      waiting: true,
+      readyState: 2,
+    }))
+    now += SYNC.stallGraceMs
+    e.onReport('f', report({
+      time: 72,
+      paused: false,
+      waiting: true,
+      readyState: 2,
+    }))
+    e.tick()
+    expect(e.phase).toBe('playing')
+  })
+
+  it('resumes at the current timeline position', () => {
+    const e = pausedFollower()
+    now += 10_000
+    e.setPaused('f', false)
+    expect(e.status(e.get('f')!)).toBe('synced')
+    expect(last('f')).toMatchObject({ time: 82, paused: false })
+    expect(e.timelineAt(now)).toBeCloseTo(112)
+  })
+
+  it('resumes when played in its tab, without moving the timeline', () => {
+    const e = pausedFollower()
+    now += 10_000
+    e.onEvent('f', {
+      kind: 'play',
+      at: now,
+      time: 72,
+      rate: 1,
+    })
+    expect(e.get('f')!.paused).toBeUndefined()
+    expect(e.timelineAt(now)).toBeCloseTo(112)
+    expect(last('f')).toMatchObject({ time: 82, paused: false })
+  })
+
+  it('played in its tab while the timeline is paused, starts the timeline where it is', () => {
+    const e = pausedFollower()
+    e.pause()
+    now += 10_000
+    sent.length = 0
+    e.onEvent('f', {
+      kind: 'play',
+      at: now,
+      time: 72,
+      rate: 1,
+    })
+    expect(e.phase).toBe('playing')
+    expect(e.timelineAt(now)).toBeCloseTo(102)
+    expect(last('a')).toMatchObject({ time: 102, paused: false })
+    expect(last('f')).toMatchObject({ time: 72, paused: false })
+  })
+
+  it('stays paused when its offset changes or it reconnects', () => {
+    const e = pausedFollower()
+    sent.length = 0
+    e.nudge('f', 1)
+    e.disconnect('f')
+    e.connect('f', report({ time: 72 }))
+    expect(sent).toHaveLength(0)
+    expect(e.get('f')!.offset).toBe(31)
+    expect(e.status(e.get('f')!)).toBe('paused')
+  })
+
+  it('is no longer paused once its offset is cleared', () => {
+    const e = pausedFollower()
+    e.clearOffset('f')
+    expect(e.get('f')!.paused).toBeUndefined()
+    expect(e.status(e.get('f')!)).toBe('awaiting-offset')
+  })
+
+  it('pauses neither the main video nor videos awaiting their offset', () => {
+    const e = syncedPair()
+    e.addFollower(record('g'))
+    e.connect('g', report(), { align: false })
+    e.setPaused('a', true)
+    e.setPaused('g', true)
+    expect(e.status(e.get('a')!)).not.toBe('paused')
+    expect(e.status(e.get('g')!)).toBe('awaiting-offset')
+    expect(sent).toHaveLength(0)
+  })
+})
+
 describe('drift correction', () => {
   function playing() {
     const e = syncedPair()
