@@ -205,6 +205,26 @@ test('a video awaiting its offset is started from the player and joins the timel
   await expect.poll(async () => (await driver.state())?.participants.find(p => p.id === follower)?.offset ?? null).not.toBeNull()
 })
 
+test('the card of a hovered video keeps the controls shown while the pointer rests on it', async ({ context, driver, extensionId }) => {
+  const { a, follower } = await pair(context, driver, 0)
+  const player = await openPlayer(context, extensionId)
+  await expect.poll(() => pictures(player), { timeout: 15_000 }).toBe(2)
+  await player.keyboard.press('k')
+  await expect.poll(() => video.paused(a)).toBe(false)
+
+  const tile = (await player.locator(`[data-slot-id="auto:${follower}"]`).boundingBox())!
+  await player.mouse.move(tile.x + tile.width / 2, tile.y + tile.height / 2)
+  const card = player.getByText('Fixture second')
+  await expect(card).toBeVisible()
+  await card.hover()
+  await player.waitForTimeout(3500)
+  await expect(card).toBeVisible()
+
+  // Resting on the video itself lets the controls hide.
+  await player.mouse.move(tile.x + tile.width / 2, tile.y + tile.height - 20)
+  await expect(card).toBeHidden({ timeout: 5000 })
+})
+
 test('the tabs send the pictures at the size they are shown at', async ({ context, driver, extensionId }) => {
   // The fixture is 320 × 180: shrink the player to under half of that, as smaller changes keep the encoder.
   const { a } = await pair(context, driver, 0)

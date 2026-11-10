@@ -3,7 +3,7 @@ import type { SlotView } from './player'
 import type { Rect } from '@/core/layout'
 import { Maximize2 } from '@lucide/vue'
 import { useElementSize } from '@vueuse/core'
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { Button } from '@/components/ui/button'
 import { isFull } from '@/core/layout'
 import PlayToggle from '@/ui/actions/PlayToggle.vue'
@@ -20,6 +20,9 @@ const props = defineProps<{
   /** Top of the player controls, px from the canvas top. */
   bottom: number
 }>()
+/** The pointer is over the card. A card removed under the pointer gets no pointerleave, so it reports leaving then. */
+const emit = defineEmits<{ over: [on: boolean] }>()
+onBeforeUnmount(() => emit('over', false))
 
 const WIDTH = 340
 const MARGIN = 8
@@ -45,7 +48,13 @@ const style = computed(() => {
 </script>
 
 <template>
-  <div ref="panel" class="pointer-events-auto absolute" :style="style">
+  <div
+    ref="panel"
+    class="pointer-events-auto absolute"
+    :style="style"
+    @pointerenter="emit('over', true)"
+    @pointerleave="emit('over', false)"
+  >
     <ParticipantCard
       translucent
       :participant="p"

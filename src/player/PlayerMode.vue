@@ -16,9 +16,16 @@ const { idle } = useIdle(2500)
 const interacting = ref(false)
 const menus = ref(0)
 const overControls = ref(false)
+/** The pointer rests on the card of a video: like the control bar, it keeps the controls shown. */
+const overOverlay = ref(false)
 
 const controls = computed(() => !interacting.value && (
-  !idle.value || player.phase !== 'playing' || overControls.value || menus.value > 0 || !player.participants.length
+  !idle.value
+  || player.phase !== 'playing'
+  || overControls.value
+  || overOverlay.value
+  || menus.value > 0
+  || !player.participants.length
 ))
 
 function menu(open: boolean) {
@@ -79,7 +86,15 @@ function doubleTap() {
         />
       </template>
       <template #overlay="{ view, rect, canvas }">
-        <VideoOverlay v-if="controls" :key="view.participant!.id" :view="view" :rect="rect" :canvas="canvas" :bottom="barBox.top.value - canvas.y" />
+        <VideoOverlay
+          v-if="controls"
+          :key="view.participant!.id"
+          :view="view"
+          :rect="rect"
+          :canvas="canvas"
+          :bottom="barBox.top.value - canvas.y"
+          @over="overOverlay = $event"
+        />
       </template>
     </LayoutCanvas>
 
