@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Captions, CaptionsOff, Loader2, Maximize, Minimize, Pause, Play, RotateCcw } from '@lucide/vue'
+import { Captions, CaptionsOff, Maximize, Minimize, Pause, Play, RotateCcw } from '@lucide/vue'
 import { useFullscreen } from '@vueuse/core'
 import { computed } from 'vue'
 import { Button } from '@/components/ui/button'
@@ -49,7 +49,6 @@ const playLabel = computed(() => (player.phase !== 'paused'
           <span>{{ formatTime(player.playhead) }}</span>
           <span class="text-white/50">/</span>
           <span class="text-white/70">{{ formatTime(player.range.end) }}</span>
-          <Loader2 v-if="player.phase === 'buffering'" class="size-4 animate-spin text-white/70" />
         </div>
       </div>
 
