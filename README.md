@@ -37,8 +37,9 @@ slot remain in the layout's video list and can be dragged onto an existing slot 
   onto another slot to swap them, the eye hides a video from the player while it keeps playing, **+** adds a slot for
   a video that has none. While it is open the canvas shows the slots as the editor does. Hovering a video shows its
   card with the offset controls. Videos can be dragged and resized right away; edges and centers snap, resizing keeps
-  the picture ratio unless Ctrl is held. A click plays or pauses, a double click toggles full screen. Videos before
-  their start or after their end are hidden while the controls are, and faded until hovered.
+  the picture ratio unless Ctrl is held. A click plays or pauses, a double click toggles full screen. Inactive videos,
+  which take no part in the sync right now (awaiting their offset, reconnecting, before their start or after their
+  end), are hidden while the controls are, and faded until hovered.
 - **Layouts**: **Auto** fits the videos to the window. Changing it starts a new unsaved layout; unsaved layouts and
   changes are marked with a yellow dot and can be saved from its hover card. The picked layout is remembered for the
   main video and as the default.

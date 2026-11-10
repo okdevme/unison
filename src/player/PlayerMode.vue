@@ -80,7 +80,7 @@ function doubleTap() {
           :subtitles="player.prefs.subtitles"
           :highlighted="player.highlighted === view.participant!.id"
           :square="square"
-          :outside="hovered && controls ? 'show' : controls ? 'fade' : 'hide'"
+          :inactive="hovered && controls ? 'show' : controls ? 'fade' : 'hide'"
           @wake="player.wake(view.participant!.id)"
           @reopen="player.send({ type: 'reopen', participantId: view.participant!.id })"
         />

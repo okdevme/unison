@@ -2,6 +2,7 @@
 import type { Mirror } from './mirror'
 import type { Rect } from '@/core/layout'
 import type { ParticipantView } from '@/core/protocol'
+import type { ParticipantStatus } from '@/core/types'
 import { Loader2, MonitorPause, MonitorX, RotateCcw, ShieldOff } from '@lucide/vue'
 import { computed, onBeforeUnmount, ref, watch, watchPostEffect } from 'vue'
 import { Button } from '@/components/ui/button'
@@ -22,10 +23,10 @@ const props = defineProps<{
   /** Fills the player: no rounded corners. */
   square?: boolean
   /**
-   * How a video before its start or after its end shows in the player: hidden, faded, or fully. Unset in the editor,
-   * which only dims its picture.
+   * How an inactive video, one that takes no part in the sync right now, shows in the player: hidden, faded, or fully.
+   * Unset in the editor, which only dims the picture of a video before its start or after its end.
    */
-  outside?: 'hide' | 'fade' | 'show'
+  inactive?: 'hide' | 'fade' | 'show'
 }>()
 
 const emit = defineEmits<{ wake: [], reopen: [] }>()
@@ -80,8 +81,14 @@ const notice = computed(() => {
   return null
 })
 
-const outsideRange = computed(() => (props.participant.status === 'out-of-range' && props.participant.offset !== null)
-  || props.participant.status === 'finished')
+/** Statuses of videos that neither drive nor follow the timeline. Buffering and interrupted videos hold it back. */
+const INACTIVE = new Set<ParticipantStatus>([
+  'disconnected',
+  'awaiting-offset',
+  'out-of-range',
+  'finished',
+])
+const isInactive = computed(() => INACTIVE.has(props.participant.status))
 
 /** Before its start or after its end the video is held on its first or last frame. */
 const idle = computed(() => {
@@ -104,15 +111,15 @@ const captionSize = computed(() => `${Math.min(40, Math.max(11, props.picture.h 
       'absolute overflow-hidden bg-black',
       !square && 'rounded-lg',
       faded && 'opacity-40',
-      outsideRange && outside === 'hide' && 'opacity-0',
-      outsideRange && outside === 'fade' && 'opacity-40',
+      isInactive && inactive === 'hide' && 'opacity-0',
+      isInactive && inactive === 'fade' && 'opacity-40',
     )"
     :style="{ left: `${picture.x}px`, top: `${picture.y}px`, width: `${picture.w}px`, height: `${picture.h}px` }"
   >
     <div
       ref="host"
       class="size-full"
-      :class="!outside && idle && idle !== 'Awaiting offset' && 'opacity-50'"
+      :class="!inactive && idle && idle !== 'Awaiting offset' && 'opacity-50'"
     />
 
     <div

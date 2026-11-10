@@ -225,6 +225,30 @@ test('the card of a hovered video keeps the controls shown while the pointer res
   await expect(card).toBeHidden({ timeout: 5000 })
 })
 
+/** Opacity of the picture of a video in the player. */
+function tileOpacity(player: Page, participantId: string) {
+  return player.locator(`[data-slot-id="auto:${participantId}"] > div`).first().evaluate(el => getComputedStyle(el).opacity)
+}
+
+test('inactive videos are faded with the controls and hidden without them', async ({ context, driver, extensionId }) => {
+  const { a, anchor, follower } = await pair(context, driver, null)
+  const player = await openPlayer(context, extensionId)
+  await expect.poll(() => pictures(player), { timeout: 15_000 }).toBe(2)
+  await player.keyboard.press('k')
+  await expect.poll(() => video.paused(a)).toBe(false)
+
+  // The video awaiting its offset takes no part in the sync.
+  await player.mouse.move(640, 5)
+  await expect.poll(() => tileOpacity(player, follower)).toBe('0.4')
+  expect(await tileOpacity(player, anchor)).toBe('1')
+  await expect.poll(() => tileOpacity(player, follower), { timeout: 5000 }).toBe('0')
+  expect(await tileOpacity(player, anchor)).toBe('1')
+
+  const tile = (await player.locator(`[data-slot-id="auto:${follower}"]`).boundingBox())!
+  await player.mouse.move(tile.x + tile.width / 2, tile.y + tile.height / 2)
+  await expect.poll(() => tileOpacity(player, follower)).toBe('1')
+})
+
 test('the tabs send the pictures at the size they are shown at', async ({ context, driver, extensionId }) => {
   // The fixture is 320 × 180: shrink the player to under half of that, as smaller changes keep the encoder.
   const { a } = await pair(context, driver, 0)
