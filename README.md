@@ -43,7 +43,8 @@ slot remain in the layout's video list and can be dragged onto an existing slot 
   card with the offset controls. Videos can be dragged and resized right away; edges and centers snap, resizing keeps
   the picture ratio unless Ctrl is held. A click plays or pauses, a double click toggles full screen. Inactive videos,
   which take no part in the sync right now (awaiting their offset, reconnecting, paused on their own, before their
-  start or after their end) and hidden videos are hidden while the controls are, and faded until hovered.
+  start or after their end) and hidden videos are hidden while the controls are (Auto then leaves no place for them), and faded until
+  hovered.
 - **Layouts**: **Auto** fits the videos to the window. Changing it starts a new unsaved layout; unsaved layouts and
   changes are marked with a yellow dot and can be saved from its hover card. The picked layout is remembered for the
   main video and as the default.

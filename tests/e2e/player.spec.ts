@@ -230,7 +230,7 @@ test('the card of a hovered video keeps the controls shown while the pointer res
   await expect(card).toBeHidden({ timeout: 5000 })
 })
 
-test('inactive videos are faded with the controls and hidden without them', async ({ context, driver, extensionId }) => {
+test('inactive videos are faded with the controls, and left out of Auto without them', async ({ context, driver, extensionId }) => {
   const { a, anchor, follower } = await pair(context, driver, null)
   const player = await openPlayer(context, extensionId)
   await expect.poll(() => pictures(player), { timeout: 15_000 }).toBe(2)
@@ -241,9 +241,16 @@ test('inactive videos are faded with the controls and hidden without them', asyn
   await player.mouse.move(640, 5)
   await expect.poll(() => tileOpacity(player, follower)).toBe('0.4')
   expect(await tileOpacity(player, anchor)).toBe('1')
-  await expect.poll(() => tileOpacity(player, follower), { timeout: 5000 }).toBe('0')
-  expect(await tileOpacity(player, anchor)).toBe('1')
+  const main = player.locator(`[data-slot-id="auto:${anchor}"]`)
+  const shared = (await main.boundingBox())!.width
 
+  // Once the controls hide, the main video takes the place of the inactive one.
+  await expect(player.locator(`[data-slot-id="auto:${follower}"]`)).toHaveCount(0, { timeout: 5000 })
+  await expect.poll(async () => (await main.boundingBox())!.width).toBeGreaterThan(shared + 100)
+
+  // Any activity brings it back, faded.
+  await player.mouse.move(640, 15)
+  await expect.poll(() => tileOpacity(player, follower)).toBe('0.4')
   const tile = (await player.locator(`[data-slot-id="auto:${follower}"]`).boundingBox())!
   await player.mouse.move(tile.x + tile.width / 2, tile.y + tile.height / 2)
   await expect.poll(() => tileOpacity(player, follower)).toBe('1')

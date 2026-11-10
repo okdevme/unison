@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Clapperboard, Loader2 } from '@lucide/vue'
 import { useElementBounding, useFullscreen, useIdle } from '@vueuse/core'
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watchEffect } from 'vue'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import ControlBar from './ControlBar.vue'
 import LayoutCanvas from './LayoutCanvas.vue'
@@ -27,6 +27,10 @@ const controls = computed(() => !interacting.value && (
   || menus.value > 0
   || !player.participants.length
 ))
+
+// Hidden for idleness only: a drag keeps the places of inactive videos in Auto.
+watchEffect(() => (player.collapsed = !controls.value && !interacting.value))
+onBeforeUnmount(() => (player.collapsed = false))
 
 function menu(open: boolean) {
   menus.value = Math.max(0, menus.value + (open

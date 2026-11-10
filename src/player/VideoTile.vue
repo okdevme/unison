@@ -2,13 +2,13 @@
 import type { Mirror } from './mirror'
 import type { Rect } from '@/core/layout'
 import type { ParticipantView } from '@/core/protocol'
-import type { ParticipantStatus } from '@/core/types'
 import { Loader2, MonitorPause, MonitorX, RotateCcw, ShieldOff } from '@lucide/vue'
 import { computed, onBeforeUnmount, ref, watch, watchPostEffect } from 'vue'
 import { Button } from '@/components/ui/button'
 import { formatTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { videoFor } from './mirror'
+import { isInactive } from './player'
 
 /** The picture of one video in its slot, with its subtitles and what keeps it from showing. */
 const props = defineProps<{
@@ -81,15 +81,7 @@ const notice = computed(() => {
   return null
 })
 
-/** Statuses of videos that neither drive nor follow the timeline. Buffering and interrupted videos hold it back. */
-const INACTIVE = new Set<ParticipantStatus>([
-  'disconnected',
-  'awaiting-offset',
-  'paused',
-  'out-of-range',
-  'finished',
-])
-const isInactive = computed(() => props.hidden || INACTIVE.has(props.participant.status))
+const inactiveNow = computed(() => props.hidden || isInactive(props.participant.status))
 
 /** Why the video doesn't follow the timeline. */
 const idle = computed(() => {
@@ -116,8 +108,8 @@ const captionSize = computed(() => `${Math.min(40, Math.max(11, props.picture.h 
       'absolute overflow-hidden bg-black',
       !square && 'rounded-lg',
       hidden && !inactive && 'opacity-40',
-      isInactive && inactive === 'hide' && 'opacity-0',
-      isInactive && inactive === 'fade' && 'opacity-40',
+      inactiveNow && inactive === 'hide' && 'opacity-0',
+      inactiveNow && inactive === 'fade' && 'opacity-40',
     )"
     :style="{ left: `${picture.x}px`, top: `${picture.y}px`, width: `${picture.w}px`, height: `${picture.h}px` }"
   >

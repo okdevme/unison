@@ -2,6 +2,7 @@ import type { InjectionKey } from 'vue'
 import type { PlayerPrefs } from './storage'
 import type { Aspect, LayoutData, Order, Rect, Size, Slot } from '@/core/layout'
 import type { ParticipantView, UiMessage, ViewState } from '@/core/protocol'
+import type { ParticipantStatus } from '@/core/types'
 import { useDebounceFn, useRafFn, useWindowSize } from '@vueuse/core'
 import { computed, inject, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue'
 import { browser } from 'wxt/browser'
@@ -36,6 +37,19 @@ export const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
 const FRAME = 1 / 30
 /** How long a tab is shown to make the browser decode its picture again, ms. */
 const WAKE_MS = 600
+
+/** Statuses of videos that neither drive nor follow the timeline. Buffering and interrupted videos hold it back. */
+const INACTIVE = new Set<ParticipantStatus>([
+  'disconnected',
+  'awaiting-offset',
+  'paused',
+  'out-of-range',
+  'finished',
+])
+
+export function isInactive(status: ParticipantStatus): boolean {
+  return INACTIVE.has(status)
+}
 
 export interface SlotView {
   slot: Slot
@@ -126,6 +140,11 @@ function createPlayer() {
   const slotsShown = ref(false)
   /** Slot whose card is hovered, to point out empty slots on the canvas. */
   const hoveredSlot = ref<string | null>(null)
+  /**
+   * The player hides its controls while idle, and with them inactive and hidden videos: Auto leaves no place for them
+   * then. Set by the player mode; dragging a video hides the controls too, but keeps the places.
+   */
+  const collapsed = ref(false)
   const viewport = useWindowSize()
   const screenAspect = aspectOf(screen.width, screen.height)
 
@@ -157,10 +176,14 @@ function createPlayer() {
   const present = (id: string | null): id is string => id !== null && byId.value.has(id)
   /** Videos Auto has room for, hidden ones included: they keep their place, shown like inactive videos. */
   const placed = computed(() => (order.value.filter(present) as string[]).slice(0, MAX_SLOTS))
+  /** Placed videos Auto lays out: in a collapsed player, those that are shown. */
+  const laidOut = computed(() => (collapsed.value && mode.value === 'player'
+    ? placed.value.filter(id => !hidden.value.includes(id) && !isInactive(byId.value.get(id)!.status))
+    : placed.value))
 
-  /** The automatic layout of the placed videos for a canvas of `box` px. */
+  /** The automatic layout of the laid out videos for a canvas of `box` px. */
   function autoFor(box: Size): LayoutData {
-    const ids = placed.value
+    const ids = laidOut.value
     const rects = autoLayout(ids.map(pictureRatio), box, AUTO_GAP).map(r => toUnit(r, box))
     return {
       name: 'Auto',
@@ -190,7 +213,7 @@ function createPlayer() {
     : layout.value.slots.length) < MAX_SLOTS)
 
   const slots = computed<SlotView[]>(() => {
-    const ids = isAuto.value ? placed.value : order.value
+    const ids = isAuto.value ? laidOut.value : order.value
     return layout.value.slots.map((slot, index) => {
       const participant = byId.value.get(ids[index] ?? '') ?? null
       return {
@@ -782,6 +805,7 @@ function createPlayer() {
     mode,
     slotsShown,
     hoveredSlot,
+    collapsed,
     selected,
     isAuto,
     auto,
