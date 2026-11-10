@@ -76,7 +76,7 @@ function nudgeHint(step: number) {
             <Button
               size="icon-sm"
               variant="outline"
-              class="shadow-none focus-visible:z-10"
+              class="shadow-none focus-visible:z-10 border-none!"
               :class="b.class"
               @click="emit('nudge', b.step)"
             >
@@ -91,7 +91,7 @@ function nudgeHint(step: number) {
               v-model="text"
               :aria-invalid="invalid || undefined"
               placeholder="e.g. 1:23.5"
-              class="relative h-8 font-mono text-sm tabular-nums focus-visible:z-10"
+              class="relative h-8 font-mono text-sm tabular-nums focus-visible:z-10 border-none!"
               :class="offset !== null && 'rounded-none text-center shadow-none'"
               @focus="editing = true"
               @blur="commit"
@@ -108,7 +108,7 @@ function nudgeHint(step: number) {
             <Button
               size="icon-sm"
               variant="outline"
-              class="shadow-none focus-visible:z-10"
+              class="shadow-none focus-visible:z-10 border-none!"
               :class="b.class"
               @click="emit('nudge', b.step)"
             >
@@ -121,7 +121,7 @@ function nudgeHint(step: number) {
         <Button
           size="icon-sm"
           variant="outline"
-          class="shadow-none focus-visible:z-10"
+          class="shadow-none focus-visible:z-10 border-none!"
           @click="emit('clear')"
         >
           <X />
@@ -141,9 +141,5 @@ function nudgeHint(step: number) {
         </span>
       </Tip>
     </div>
-    <p v-if="offset === null" class="text-muted-foreground text-[11px] leading-snug">
-      Start this video at the right moment while the main video plays,
-      or manually enter the main video position where this video should start.
-    </p>
   </div>
 </template>

@@ -72,7 +72,7 @@ const name = computed(() => p.value.title || host.value || 'Video')
 
     <OffsetControl
       v-if="!isAnchor && !mini"
-      class="mt-3"
+      class="mt-2.5"
       :offset="p.offset"
       :can-capture="anchorConnected && p.status !== 'disconnected'"
       @set="emit('setOffset', $event)"
@@ -82,7 +82,7 @@ const name = computed(() => p.value.title || host.value || 'Video')
     />
     <VolumeControl
       v-if="!mini && p.volume !== null"
-      class="mt-2"
+      :class="!isAnchor ? 'mt-1.5' : 'mt-1'"
       :volume="p.volume"
       :muted="p.muted"
       @set="emit('setVolume', $event)"

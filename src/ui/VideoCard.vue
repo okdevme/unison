@@ -38,7 +38,7 @@ defineProps<{
       <slot name="handle" />
       <Tip :text="host ?? ''" :disabled="!host">
         <div
-          :class="cn('bg-muted flex shrink-0 items-center justify-center overflow-hidden rounded-md', mini ? 'size-6 bg-transparent' : 'mt-0.5 size-7')"
+          :class="cn('bg-input/30 flex shrink-0 items-center justify-center overflow-hidden rounded-md', mini ? 'size-6 bg-transparent' : 'mt-0.5 size-7')"
         >
           <img v-if="favIconUrl" :src="favIconUrl" alt="" class="size-4" draggable="false">
           <Film v-else class="text-muted-foreground size-4" />
