@@ -115,4 +115,61 @@ describe('rankCodecs', () => {
       'video/red',
     ])
   })
+
+  // As Chrome 157 lists them on Windows, with what `encodingInfo` reports as power efficient there.
+  const chrome = [
+    ['video/VP8', ''],
+    ['video/rtx', ''],
+    ['video/H264', 'level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f', true],
+    ['video/H264', 'level-asymmetry-allowed=1;packetization-mode=0;profile-level-id=42001f'],
+    ['video/H264', 'level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f'],
+    ['video/H264', 'level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=4d001f', true],
+    ['video/AV1', 'level-idx=5;profile=0;tier=0'],
+    ['video/VP9', 'profile-id=0'],
+    ['video/VP9', 'profile-id=2'],
+    ['video/H264', 'level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=640033', true],
+    ['video/H265', 'level-id=180;profile-id=1;tier-flag=0;tx-mode=SRST', true],
+    ['video/H265', 'level-id=180;profile-id=2;tier-flag=0;tx-mode=SRST', true],
+    ['video/red', ''],
+  ] as const
+  const listed = chrome.map(([mimeType, sdpFmtpLine]) => ({ mimeType, sdpFmtpLine }))
+  const powerEfficient = new Set(listed.filter((_, i) => chrome[i].length > 2))
+  const ranked = (hardware: ReadonlySet<(typeof listed)[number]>) =>
+    rankCodecs(listed, hardware).map(c => `${c.mimeType} ${c.sdpFmtpLine}`.trim())
+
+  it('prefers hardware H.265, then the best H.264 profile', () => {
+    expect(ranked(powerEfficient)).toEqual([
+      'video/H265 level-id=180;profile-id=1;tier-flag=0;tx-mode=SRST',
+      'video/H265 level-id=180;profile-id=2;tier-flag=0;tx-mode=SRST',
+      'video/H264 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=640033',
+      'video/H264 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=4d001f',
+      'video/H264 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f',
+      'video/VP9 profile-id=0',
+      'video/VP9 profile-id=2',
+      'video/H264 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f',
+      'video/H264 level-asymmetry-allowed=1;packetization-mode=0;profile-level-id=42001f',
+      'video/AV1 level-idx=5;profile=0;tier=0',
+      'video/VP8',
+      'video/rtx',
+      'video/red',
+    ])
+  })
+
+  it('ranks profiles in software too, H.265 last', () => {
+    expect(ranked(new Set())).toEqual([
+      'video/VP9 profile-id=0',
+      'video/VP9 profile-id=2',
+      'video/H264 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=640033',
+      'video/H264 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=4d001f',
+      'video/H264 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f',
+      'video/H264 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f',
+      'video/H264 level-asymmetry-allowed=1;packetization-mode=0;profile-level-id=42001f',
+      'video/AV1 level-idx=5;profile=0;tier=0',
+      'video/VP8',
+      'video/H265 level-id=180;profile-id=1;tier-flag=0;tx-mode=SRST',
+      'video/H265 level-id=180;profile-id=2;tier-flag=0;tx-mode=SRST',
+      'video/rtx',
+      'video/red',
+    ])
+  })
 })

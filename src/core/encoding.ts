@@ -64,26 +64,78 @@ function evenScale(source: Size, scale: number): number {
   return scale
 }
 
-/** Software encoders: VP9 keeps up best at high resolutions. */
-const CODECS = [
+const HARDWARE = [
+  'video/H265',
   'video/VP9',
   'video/H264',
   'video/AV1',
   'video/VP8',
 ]
+/** VP9 keeps up best at high resolutions. Browsers have no H.265 software encoder worth using. */
+const SOFTWARE = [
+  'video/VP9',
+  'video/H264',
+  'video/AV1',
+  'video/VP8',
+  'video/H265',
+]
+
+/** H.264 `profile_idc`s, best first: High, Main, then (Constrained) Baseline. */
+const H264_PROFILES = ['64', '4d', '42']
 
 /**
- * Order for `setCodecPreferences`: hardware encoders first, as software ones can't keep up with large pictures.
- * Other entries (retransmission, FEC) keep their place after the codecs.
+ * Rank of a codec's profile among those of its kind, best first. Chrome lists H.264 Constrained Baseline at level
+ * 3.1 first: its hardware encoders then cap the bitrate far below the target and blur cuts, while High (level 5.1)
+ * isn't held back. 8-bit profiles come before 10-bit ones, which only cost more.
  */
-export function rankCodecs<T extends { mimeType: string }>(codecs: readonly T[], hardware: ReadonlySet<T>): T[] {
+function profileRank(codec: { mimeType: string, sdpFmtpLine?: string }): number {
+  const fmtp = codec.sdpFmtpLine ?? ''
+  const param = (name: string) => new RegExp(`(?:^|;)\\s*${name}=([^;]*)`, 'i').exec(fmtp)?.[1]?.trim().toLowerCase()
+  switch (codec.mimeType) {
+    case 'video/H264': {
+      const profile = H264_PROFILES.indexOf(param('profile-level-id')?.slice(0, 2) ?? '')
+      const rank = profile < 0
+        ? H264_PROFILES.length
+        : profile
+      // Packetization mode 0 can't split large frames into several packets.
+      return 2 * rank + (param('packetization-mode') === '1'
+        ? 0
+        : 1)
+    }
+    case 'video/H265':
+      return param('profile-id') === '1'
+        ? 0
+        : 1
+    case 'video/VP9':
+      return (param('profile-id') ?? '0') === '0'
+        ? 0
+        : 1
+    case 'video/AV1':
+      return (param('profile') ?? '0') === '0'
+        ? 0
+        : 1
+    default:
+      return 0
+  }
+}
+
+/**
+ * Order for `setCodecPreferences`: hardware encoders first, as software ones can't keep up with large pictures, and
+ * the best profile of each codec first. Other entries (retransmission, FEC) keep their place after the codecs.
+ */
+export function rankCodecs<T extends { mimeType: string, sdpFmtpLine?: string }>(
+  codecs: readonly T[],
+  hardware: ReadonlySet<T>,
+): T[] {
   const rank = (codec: T) => {
-    const i = CODECS.indexOf(codec.mimeType)
+    const i = hardware.has(codec)
+      ? HARDWARE.indexOf(codec.mimeType)
+      : SOFTWARE.indexOf(codec.mimeType)
     if (i < 0)
-      return 2 * CODECS.length
-    return hardware.has(codec)
+      return 2 * HARDWARE.length * 10
+    return 10 * (hardware.has(codec)
       ? i
-      : CODECS.length + i
+      : HARDWARE.length + i) + profileRank(codec)
   }
   return codecs.toSorted((a, b) => rank(a) - rank(b))
 }
