@@ -13,7 +13,7 @@ const meta: Record<ParticipantStatus, { label: string, tone: string, spin?: bool
   'awaiting-offset': {
     label: 'Awaiting input',
     tone: 'bg-primary/15 text-primary',
-    hint: 'Set a start time to begin syncing',
+    hint: 'Play or set a start time to begin syncing',
   },
   'disconnected': {
     label: 'Reconnecting',
