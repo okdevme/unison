@@ -55,9 +55,14 @@ export class FramePacer {
       return this.restart(timestamp)
     const duration = this.duration()
     if (duration !== null) {
-      // A stall: start the grid over from here, then let the frames held up by it through as they come.
-      if (timestamp - this.lateness - this.lastOut > STALL * duration)
-        return this.restart(timestamp, duration)
+      // A stall: start the grid over from here, then let the frames held up by it through as they come. When the
+      // inputs themselves came about as usual, only the grid fell behind them: the duration is wrong (taken from the
+      // burst playback starts with), and keeping it would have the grid fall behind again a few frames later.
+      if (timestamp - this.lateness - this.lastOut > STALL * duration) {
+        return this.restart(timestamp, timestamp - lastIn > STALL * duration
+          ? duration
+          : null)
+      }
       if (timestamp - lastIn < BURST * duration)
         return this.lastOut = timestamp
     }

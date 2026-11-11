@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { FramePacer, FrameSchedule } from '@/core/pacing'
+import recording from '../fixtures/arrivals-30fps.json'
 
 /** 23.976 fps in microseconds. */
 const FRAME = 1_000_000 / (24_000 / 1001)
@@ -126,6 +127,52 @@ describe('frameSchedule', () => {
     expect(Math.max(...held(450))).toBeLessThan(25)
     // Once the stall is out of the lag window.
     expect(Math.max(...held(560))).toBeLessThan(12)
+  })
+
+  it('drops a frame duration that no longer holds after a stall', () => {
+    // Playback starts faster than it goes on, as measured in the player: frames 38 ms apart, then a stall, then a film
+    // at 23.976 fps captured on a 64 Hz timer (a hidden tab on Windows).
+    const tick = 1000 / 64
+    const random = noise(4)
+    const start = Array.from({ length: 40 }, (_, k) => 10_000 + k * 38 + random() * 4)
+    const from = start.at(-1)! + 200
+    const film = Array.from({ length: 600 }, (_, k) => Math.ceil((from + k * FRAME / 1000 + random() * 6) / tick) * tick)
+    const shown = refreshes(schedule([
+      ...start,
+      ...film,
+    ])).slice(start.length + 240)
+    expect(shown.filter(n => n === 6 || n === 7).length / shown.length).toBeGreaterThan(0.97)
+  })
+
+  it('drops a frame duration taken from the burst playback starts with', () => {
+    // Recorded in the player: the first frames of a 30 fps video come in a burst, then on a 64 Hz timer. A duration
+    // taken from the burst kept the grid falling behind, which restarted it with that duration every few frames.
+    const inputs = recording.deltas.reduce<number[]>((at, d) => [
+      ...at,
+      at.at(-1)! + d,
+    ], [10_000])
+    const shown = refreshes(schedule(inputs)).slice(60)
+    expect(shown.filter(n => n === 5 || n === 6).length / shown.length).toBeGreaterThan(0.97)
+  })
+
+  it('follows a playback rate correction', () => {
+    // The engine plays a drifting video up to 5% faster for a while, then at its rate again.
+    const random = noise(6)
+    let at = 10_000
+    const inputs = Array.from({ length: 900 }, (_, k) => {
+      at += FRAME / 1000 / (k >= 300 && k < 600
+        ? 1.05
+        : 1)
+      return at + random() * 20
+    })
+    const due = schedule(inputs)
+    const even = (from: number, to: number) => {
+      const gaps = refreshes(due.slice(from, to))
+      return gaps.filter(n => n === 6 || n === 7).length / gaps.length
+    }
+    expect(even(420, 600)).toBeGreaterThan(0.95)
+    expect(even(720, 900)).toBeGreaterThan(0.95)
+    due.forEach((t, i) => expect(t - inputs[i]!).toBeLessThanOrEqual(50))
   })
 
   it('lowers the lag again once frames come evenly', () => {

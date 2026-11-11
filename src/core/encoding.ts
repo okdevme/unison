@@ -10,8 +10,12 @@ export interface Encoding {
   maxBitrate: number
 }
 
-/** About 0.4 bit per pixel of a 60 fps picture: more than a movie needs to look like its source. */
-const BITS_PER_PIXEL_SECOND = 24
+/**
+ * A ceiling more than four times what a movie needs on average (its quantizer bottoms out first), as the encoder's
+ * rate control budgets each frame from it: a cut takes a frame of about 2.4 bit per pixel, and with less headroom
+ * (24 bit per pixel and second) hardware encoders paid for it with a second of blurred frames.
+ */
+const BITS_PER_PIXEL_SECOND = 96
 const MIN_BITRATE = 4_000_000
 const MAX_BITRATE = 150_000_000
 /** Encoded sizes go in quarter-octave steps, so resizing the player reconfigures the encoder only now and then. */

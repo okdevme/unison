@@ -58,9 +58,10 @@ describe('encodingFor', () => {
   it('does not upscale small videos and scales the bitrate with the pixels', () => {
     const small = encodingFor({ width: 640, height: 360 }, { width: 3840, height: 2160 })
     expect(small.scaleResolutionDownBy).toBe(1)
-    expect(small.maxBitrate).toBe(5_529_600)
-    expect(encodingFor({ width: 320, height: 180 }, null).maxBitrate).toBe(4_000_000)
-    expect(encodingFor(uhd, { width: 1920, height: 1080 }).maxBitrate).toBe(49_766_400)
+    expect(small.maxBitrate).toBe(22_118_400)
+    expect(encodingFor({ width: 160, height: 90 }, null).maxBitrate).toBe(4_000_000)
+    expect(encodingFor(uhd, { width: 960, height: 540 }).maxBitrate).toBe(49_766_400)
+    expect(encodingFor(uhd, { width: 1920, height: 1080 }).maxBitrate).toBe(150_000_000)
   })
 
   it('keeps the current encoding unless the picture must grow or can shrink by half', () => {
