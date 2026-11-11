@@ -1,6 +1,7 @@
 import type { BrowserContext, Locator, Page } from '@playwright/test'
 import type { browser as ExtensionApi } from 'wxt/browser'
 import type { Driver } from './helpers'
+import type { PictureCanvas } from '@/player/picture'
 import { expect, expectInSync, openVideo, test, video } from './helpers'
 
 declare const chrome: typeof ExtensionApi
@@ -12,11 +13,16 @@ async function openPlayer(context: BrowserContext, extensionId: string) {
   return page
 }
 
-/** Videos of the player that show a mirrored picture. */
+/** Canvases of the player that show a mirrored picture. */
 function pictures(player: Page) {
   return player.evaluate(() => [
-    ...document.querySelectorAll('video'),
-  ].filter(v => v.srcObject && v.videoWidth > 0).length)
+    ...document.querySelectorAll('canvas'),
+  ].filter(c => (c as PictureCanvas).framesShown > 0).length)
+}
+
+/** Frames shown so far by the first picture of the player. */
+function framesShown(player: Page) {
+  return player.evaluate(() => (document.querySelector('canvas') as PictureCanvas).framesShown)
 }
 
 /** Opacity of the picture of a video in the player. */
@@ -67,9 +73,8 @@ test('shows the synced videos and controls their playback', async ({ context, dr
   await expect.poll(() => video.paused(a)).toBe(false)
   await expect.poll(() => video.paused(b)).toBe(false)
   // The pictures keep coming while the videos play.
-  const frames = () => player.evaluate(() => document.querySelector('video')!.getVideoPlaybackQuality().totalVideoFrames)
-  const before = await frames()
-  await expect.poll(frames).toBeGreaterThan(before + 2)
+  const before = await framesShown(player)
+  await expect.poll(() => framesShown(player)).toBeGreaterThan(before + 2)
 
   await player.keyboard.press('k')
   await expect.poll(() => video.paused(a)).toBe(true)
@@ -423,16 +428,16 @@ test('the tabs send the pictures at the size they are shown at', async ({ contex
   await video.play(a)
   const player = await openPlayer(context, extensionId)
   const widths = () => player.evaluate(() => [
-    ...document.querySelectorAll('video'),
-  ].map(v => v.videoWidth))
+    ...document.querySelectorAll('canvas'),
+  ].map(c => c.width))
   await expect.poll(widths, { timeout: 15_000 }).toEqual([320, 320])
 
   await player.setViewportSize({ width: 300, height: 170 })
   await expect.poll(async () => Math.max(...await widths()), { timeout: 15_000 }).toBeLessThan(320)
   // Never fewer pixels than shown.
   await expect.poll(() => player.evaluate(() => [
-    ...document.querySelectorAll('video'),
-  ].every(v => v.videoWidth >= Math.floor(v.clientWidth * devicePixelRatio)))).toBe(true)
+    ...document.querySelectorAll('canvas'),
+  ].every(c => c.width >= Math.floor(c.clientWidth * devicePixelRatio)))).toBe(true)
 })
 
 test('the popup opens one player tab', async ({ context, driver, extensionId }) => {
@@ -525,11 +530,11 @@ test('the main video opens the videos with their offset controls', async ({ cont
   await expect(list.getByRole('button', { name: 'Hide', exact: true })).toHaveCount(0)
 })
 
-test('the pictures keep their video elements across layouts and modes', async ({ context, driver, extensionId }) => {
+test('the pictures keep their canvases across layouts and modes', async ({ context, driver, extensionId }) => {
   const { follower } = await pair(context, driver)
   const player = await openPlayer(context, extensionId)
   await expect.poll(() => pictures(player), { timeout: 15_000 }).toBe(2)
-  await player.evaluate(() => document.querySelectorAll('video').forEach(v => (v.dataset.kept = '')))
+  await player.evaluate(() => document.querySelectorAll('canvas').forEach(c => (c.dataset.kept = '')))
 
   await drag(player, `auto:${follower}`, 120, 40)
   await expect(layoutButton(player)).toContainText('Untitled')
@@ -539,8 +544,8 @@ test('the pictures keep their video elements across layouts and modes', async ({
   await expect(player.getByRole('heading', { name: 'Layouts' })).toBeVisible()
   await player.keyboard.press('Escape')
   await expect(layoutButton(player)).toBeVisible()
-  expect(await player.locator('video[data-kept]').count()).toBe(2)
-  expect(await player.locator('video').count()).toBe(2)
+  expect(await player.locator('canvas[data-kept]').count()).toBe(2)
+  expect(await player.locator('canvas').count()).toBe(2)
 })
 
 test('clicks play and pause, except after a resize, and a click outside a popover only closes it', async ({ context, driver, extensionId }) => {

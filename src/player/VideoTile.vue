@@ -7,7 +7,7 @@ import { computed, onBeforeUnmount, ref, watch, watchPostEffect } from 'vue'
 import { Button } from '@/components/ui/button'
 import { formatTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
-import { videoFor } from './mirror'
+import { pictureFor } from './picture'
 import { isInactive } from './player'
 
 /** The picture of one video in its slot, with its subtitles and what keeps it from showing. */
@@ -35,12 +35,12 @@ const host = ref<HTMLElement>()
 
 watchPostEffect(() => {
   const stream = props.mirror?.stream
-  const el = stream && videoFor(stream)
+  const el = stream && pictureFor(stream)
   if (host.value && el && el.parentElement !== host.value)
     host.value.replaceChildren(el)
   else if (host.value && !el)
     host.value.replaceChildren()
-  if (el?.paused)
+  if (el instanceof HTMLVideoElement && el.paused)
     el.play().catch(() => {})
 })
 

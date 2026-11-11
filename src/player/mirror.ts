@@ -268,25 +268,3 @@ export function useMirrors(participants: () => readonly ParticipantView[]): Read
   })
   return mirrors
 }
-
-const videos = new WeakMap<MediaStream, HTMLVideoElement>()
-
-/**
- * The one video element showing a picture. Tiles move it around instead of making their own, which would be black
- * until its first frame whenever tiles are recreated (switching layouts or modes).
- */
-export function videoFor(stream: MediaStream): HTMLVideoElement {
-  let el = videos.get(stream)
-  if (!el) {
-    el = document.createElement('video')
-    el.className = 'size-full object-contain'
-    el.muted = true
-    el.autoplay = true
-    el.playsInline = true
-    el.disablePictureInPicture = true
-    el.draggable = false
-    el.srcObject = stream
-    videos.set(stream, el)
-  }
-  return el
-}

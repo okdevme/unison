@@ -91,8 +91,12 @@ content script (every frame) ── runtime messages ──► background (SyncE
   (`src/content/animation.ts`, in the page's own world). The player reports the device pixels each picture is
   shown at, and the tab encodes it at that size (never larger than the original), at a high bitrate, with a hardware
   encoder when the device has one and without WebRTC's own resolution/frame-rate adaptation (`src/core/encoding.ts`).
-  Pictures no tile shows are paused. Layout geometry lives in `src/core/layout.ts`; saved layouts and player
-  preferences are kept in `storage.local`.
+  Pictures no tile shows are paused. In Chrome the player draws the received frames into canvases
+  (`src/player/picture.ts`) rather than playing them in `<video>` elements: Chrome halves the screen's refresh rate
+  once two WebRTC videos are on screen, and frames arrive unevenly (captured unevenly by the tabs, then encoded and
+  sent). Each frame is drawn in the animation frame closest to an even grid of the video's frame rate
+  (`src/core/pacing.ts`), which holds pictures back by up to 50 ms. Layout geometry lives in `src/core/layout.ts`;
+  saved layouts and player preferences are kept in `storage.local`.
 
 ### Persistence and reconnection
 
@@ -160,7 +164,8 @@ pnpm promo:render --theme light   # promo/out/light/*.png; pass scene ids to ren
     tabs.
   - Chrome stops decoding videos whose tab stayed in the background for a while before the player started showing
     them. The player detects the still picture and offers **Show picture**, which flashes the tab once.
-  - Pictures arrive slightly later than the sound of the tabs (WebRTC latency).
+  - Pictures show slightly later than the sound of the tabs: about 10 ms to encode, 10 ms in WebRTC's jitter buffer
+    and 15–25 ms of pacing (up to 50 ms), plus the screen's own delay.
   - Pictures are re-encoded by the tabs. Without a hardware encoder, large pictures (4K shown full screen) can fall
     below the frame rate of the original.
   - Firefox support is best effort: `mozCaptureStream` silences the element, so the content script plays the
