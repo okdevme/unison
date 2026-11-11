@@ -20,14 +20,32 @@ const BURST = 0.25
 /** Share of the difference the average lateness moves by per frame. */
 const LATENESS_RATE = 0.05
 
-/** Frames the lag is chosen from. */
-const LAG_WINDOW = 120
-/** Frames of the window allowed to come later than the lag: each of them is shown late once. */
-const LAG_OUTLIERS = 2
+/**
+ * Frames the lag covers on a grid of capture times, about twenty seconds of a film: arrivals spread over 30 ms or so,
+ * and their latest come seldom. Each frame later than the lag is shown late once; covering fewer frames, or all but
+ * the latest few, held frames back 5 ms less but showed 1 to 3 of 100 late in recordings of the player.
+ */
+const LAG_WINDOW = 480
+/**
+ * A grid estimated from the arrivals moves relative to them as it keeps to the earliest, so only recent lateness
+ * counts, and the latest few frames of it are shown late rather than holding back all others.
+ */
+const ARRIVAL_LAG_WINDOW = 120
+const ARRIVAL_LAG_OUTLIERS = 2
+/**
+ * Frames the earliest is taken from, about five seconds of a film: shorter than the lag's window, so the two clocks
+ * drifting apart doesn't leave frames later than the earliest of long ago plus `MAX_LAG`, all shown as they come.
+ */
+const EARLIEST_WINDOW = 120
 /** The picture is watched next to the sound of its tab: frames later than this are shown as they come. */
 const MAX_LAG = 50
 /** Share of the excess lag dropped per frame once frames come more evenly again. */
 const LAG_DECAY = 0.02
+/**
+ * Milliseconds frames may keep coming in a stall and its burst before they count as coming later for good: a seek in
+ * the source tab held them up for most of a second.
+ */
+const MAX_STALL = 1500
 
 /**
  * Puts uneven frame times on a grid of the estimated frame duration that keeps to the earliest of them: grid times
@@ -145,31 +163,117 @@ export class FramePacer {
   }
 }
 
+/** RTP timestamps of video count 90 kHz and wrap around at 32 bits. */
+const RTP_PER_MS = 90
+const RTP_WRAP = 2 ** 32
+
+/** Milliseconds of the sender's capture clock from RTP timestamps, across their wrap around (every 13 hours). */
+export class RtpClock {
+  private last: number | null = null
+  private ms = 0
+
+  at(rtp: number): number {
+    if (this.last !== null) {
+      let delta = (rtp - this.last) % RTP_WRAP
+      if (delta > RTP_WRAP / 2)
+        delta -= RTP_WRAP
+      else if (delta < -RTP_WRAP / 2)
+        delta += RTP_WRAP
+      this.ms += delta / RTP_PER_MS
+    }
+    this.last = rtp
+    return this.ms
+  }
+}
+
 /**
  * When to show frames that arrive unevenly, in milliseconds. A video captured in a background tab gets its frames
- * handed over a few milliseconds early or late (up to two refreshes), although the tab plays them evenly, and the
- * encoder and connection add their own spread. The player showed that as judder: a film at 24 fps alternated
- * between one and four refreshes of a 165 Hz screen instead of six and seven.
+ * handed over on a timer (64 Hz on Windows), although the tab plays them evenly, and the encoder and connection add
+ * their own spread of up to 30 ms. The player showed that as judder: a film at 24 fps alternated between one and
+ * four refreshes of a 165 Hz screen instead of six and seven.
  *
- * Frames are put on an even grid (`FramePacer`) and held back by a lag that covers how much later than the grid they
- * came recently, except for the latest few. The lag grows at once and shrinks slowly, as each change shows as one
- * uneven frame. A frame is never due before it arrives.
+ * Frames are put on an even grid and held back by a lag that covers how much later than the grid they came recently.
+ * The lag grows at once and shrinks slowly, as each change shows as one uneven frame. Frames much later than that (a
+ * stall, such as the source tab seeking) are shown as they come, and so are those held up by it, without raising the
+ * lag. A frame is never due before it arrives.
+ *
+ * The grid is best taken from the frames' RTP timestamps, the sender's capture times: unlike the arrivals, they keep
+ * to the video's frame rate within a millisecond or two, through the capture timer and the encoder, and across stalls.
+ * They are evened out (`FramePacer`) and carried over to the local clock as they are: the sender's clock is the wall
+ * clock of the same computer (seeking or changing the playback rate doesn't move it), and the lag takes up the little
+ * the two drift apart. Estimating their rate instead was thrown off by the bursts playback starts with. Without them,
+ * the grid is estimated from the arrivals themselves, which takes a frame that comes a frame late for a dropped one
+ * now and then.
  */
 export class FrameSchedule {
   private readonly pacer = new FramePacer(1000)
+  private readonly clock = new RtpClock()
+  /** The last capture time, evened capture time and grid time, when frames have RTP timestamps. */
+  private last: { capture: number, even: number, grid: number } | null = null
   private readonly late: number[] = []
   private lag = 0
+  /** When the stall frames are coming in began, if they are. */
+  private stall: number | null = null
 
-  due(arrival: number): number {
-    const grid = this.pacer.next(arrival)
-    this.late.push(arrival - grid)
-    if (this.late.length > LAG_WINDOW)
+  /** When to show a frame arriving at `arrival` (ms), stamped `rtp` by its sender if known. */
+  due(arrival: number, rtp?: number | null): number {
+    const captured = rtp !== undefined && rtp !== null
+    const grid = captured
+      ? this.captureGrid(arrival, this.clock.at(rtp))
+      : this.pacer.next(arrival)
+    const late = arrival - grid
+    // Frames are held at most `MAX_LAG` beyond the earliest of the latest of them. Later ones came in a stall, and the
+    // frames held up by it come in a burst until they are on time again: all of them are shown as they come, without
+    // raising the lag. A stall that lasts means they come later for good.
+    const stalled = this.stall === null
+      ? late > this.earliest() + MAX_LAG
+      : late > this.lag
+    if (!stalled) {
+      this.stall = null
+    }
+    else {
+      this.stall ??= arrival
+      if (arrival - this.stall < MAX_STALL)
+        return arrival
+      this.stall = null
+      this.late.length = 0
+    }
+    const [window, outliers] = captured
+      ? [LAG_WINDOW, 0]
+      : [ARRIVAL_LAG_WINDOW, ARRIVAL_LAG_OUTLIERS]
+    this.late.push(late)
+    while (this.late.length > window)
       this.late.shift()
-    const sorted = this.late.toSorted((a, b) => a - b)
-    const needed = Math.min(MAX_LAG, sorted[Math.max(0, sorted.length - 1 - LAG_OUTLIERS)]!)
-    this.lag = needed >= this.lag
+    const earliest = this.earliest()
+    const sorted = this.late.filter(l => l <= earliest + MAX_LAG).sort((a, b) => a - b)
+    const needed = sorted[Math.max(0, sorted.length - 1 - outliers)]!
+    this.lag = Math.min(earliest + MAX_LAG, needed >= this.lag
       ? needed
-      : this.lag - (this.lag - needed) * LAG_DECAY
+      : this.lag - (this.lag - needed) * LAG_DECAY)
     return Math.max(arrival, grid + this.lag)
+  }
+
+  /** How late the earliest of the latest frames came: frames are held at most `MAX_LAG` beyond it. */
+  private earliest(): number {
+    return Math.min(...this.late.slice(-EARLIEST_WINDOW))
+  }
+
+  /**
+   * The grid time of a frame captured at `capture`: evened capture times, carried over to the local clock. A gap in
+   * the capture times (no frames were captured for a while) starts it over, as late as frames came before.
+   */
+  private captureGrid(arrival: number, capture: number): number {
+    const even = this.pacer.next(capture)
+    const last = this.last
+    let grid: number
+    if (!last || capture <= last.capture || capture - last.capture > MAX_GAP * 1000) {
+      const sorted = this.late.toSorted((a, b) => a - b)
+      grid = arrival - (sorted[sorted.length >> 1] ?? 0)
+    }
+    else {
+      grid = last.grid + (even - last.even)
+    }
+    this.last = { capture, even, grid }
+    return grid
   }
 }

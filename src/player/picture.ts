@@ -5,13 +5,14 @@ interface BreakoutBox {
   MediaStreamTrackProcessor?: new (init: { track: MediaStreamTrack }) => { readable: ReadableStream<VideoFrame> }
 }
 
+/** A received frame: Chrome tells its RTP timestamp. */
+type TimedFrame = VideoFrame & { metadata: () => { rtpTimestamp?: number } }
+
 /** A canvas showing a received picture, with the number of frames it showed so far. */
 export type PictureCanvas = HTMLCanvasElement & { framesShown: number }
 
 /** Frames waiting to be shown beyond this many are dropped: the page stopped drawing. */
 const MAX_QUEUED = 8
-/** Refreshes the screen's refresh interval is taken from. */
-const REFRESH_WINDOW = 30
 
 const pictures = new WeakMap<MediaStream, HTMLElement>()
 
@@ -50,8 +51,9 @@ function video(stream: MediaStream): HTMLVideoElement {
 
 /**
  * A canvas showing the frames of `track` as evenly as its tab plays them. They come unevenly (see `FrameSchedule`),
- * so each is drawn in the animation frame closest to when it is due. Hidden pages get no animation frames: there only
- * the latest frame is kept, to be drawn once the page shows again. Stops with the track.
+ * so each is drawn in the first animation frame from when it is due. Drawing it in the closest one instead, up to half
+ * a refresh early, missed frames due just after a refresh that arrived just after it. Hidden pages get no animation
+ * frames: there only the latest frame is kept, to be drawn once the page shows again. Stops with the track.
  */
 function paint(track: MediaStreamTrack, Processor: NonNullable<BreakoutBox['MediaStreamTrackProcessor']>): PictureCanvas {
   const canvas = Object.assign(document.createElement('canvas'), { framesShown: 0, width: 0, height: 0 })
@@ -60,9 +62,6 @@ function paint(track: MediaStreamTrack, Processor: NonNullable<BreakoutBox['Medi
   const reader = new Processor({ track }).readable.getReader()
   const schedule = new FrameSchedule()
   const queue: { frame: VideoFrame, due: number }[] = []
-  const refreshes: number[] = []
-  let refresh = 1000 / 60
-  let lastTick: number | null = null
   let raf = 0
   let stopped = false
 
@@ -78,27 +77,16 @@ function paint(track: MediaStreamTrack, Processor: NonNullable<BreakoutBox['Medi
 
   const tick = (now: number) => {
     raf = 0
-    if (lastTick !== null) {
-      refreshes.push(now - lastTick)
-      if (refreshes.length > REFRESH_WINDOW)
-        refreshes.shift()
-      refresh = refreshes.toSorted((a, b) => a - b)[refreshes.length >> 1]!
-    }
     // Only the latest frame due by this refresh can be seen.
     let next: VideoFrame | undefined
-    while (queue.length && queue[0]!.due <= now + refresh / 2) {
+    while (queue.length && queue[0]!.due <= now) {
       next?.close()
       next = queue.shift()!.frame
     }
     if (next)
       draw(next)
-    if (queue.length) {
-      lastTick = now
+    if (queue.length)
       raf = requestAnimationFrame(tick)
-    }
-    else {
-      lastTick = null
-    }
   }
 
   const stop = () => {
@@ -119,7 +107,9 @@ function paint(track: MediaStreamTrack, Processor: NonNullable<BreakoutBox['Medi
         frame?.close()
         break
       }
-      const due = schedule.due(performance.now())
+      // The sender's capture time, which keeps to the frame rate far better than the arrival.
+      const { rtpTimestamp } = (frame as TimedFrame).metadata()
+      const due = schedule.due(performance.now(), rtpTimestamp)
       if (document.hidden) {
         for (const { frame } of queue.splice(0))
           frame.close()

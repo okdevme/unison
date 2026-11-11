@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { FramePacer, FrameSchedule } from '@/core/pacing'
+import { FramePacer, FrameSchedule, RtpClock } from '@/core/pacing'
 import recording from '../fixtures/arrivals-30fps.json'
+import captured from '../fixtures/arrivals-capture.json'
 
 /** 23.976 fps in microseconds. */
 const FRAME = 1_000_000 / (24_000 / 1001)
@@ -184,5 +185,128 @@ describe('frameSchedule', () => {
     const held = (from: number) => due.slice(from, from + 60).map((t, i) => t - inputs[from + i]!)
     expect(Math.max(...held(300))).toBeGreaterThan(15)
     expect(Math.max(...held(1000))).toBeLessThan(6)
+  })
+})
+
+describe('rtpClock', () => {
+  it('counts milliseconds across the wrap around of RTP timestamps', () => {
+    const clock = new RtpClock()
+    expect(clock.at(2 ** 32 - 900)).toBe(0)
+    expect(clock.at(2 ** 32 - 450)).toBe(5)
+    expect(clock.at(2700)).toBe(40)
+    expect(clock.at(1800)).toBe(30)
+  })
+})
+
+describe('frameSchedule with capture times', () => {
+  const REFRESH = 1000 / 165
+  const sum = (values: number[], start: number) => values.reduce<number[]>((at, d) => [
+    ...at,
+    at.at(-1)! + d,
+  ], [start])
+  const due = (arrivals: number[], rtp: (number | undefined)[]) => {
+    const s = new FrameSchedule()
+    return arrivals.map((a, i) => s.due(a, rtp[i]))
+  }
+  /**
+   * Refreshes between the frames the player draws: in each animation frame, the latest one due by then.
+   */
+  const shown = (arrivals: number[], due: number[], phase: number) => {
+    const drawn: number[] = []
+    let next = 0
+    for (let k = Math.ceil(arrivals[0]! / REFRESH); k * REFRESH < arrivals.at(-1)! + 200; k++) {
+      const now = (k + phase) * REFRESH
+      let drew = false
+      while (next < arrivals.length && due[next]! <= now) {
+        next++
+        drew = true
+      }
+      if (drew)
+        drawn.push(k)
+    }
+    return deltas(drawn)
+  }
+  /** Share of the gaps between frames shown of `frame` ms that are one of the two nearest whole refreshes. */
+  const even = (gaps: number[], frame: number) =>
+    gaps.filter(n => n === Math.floor(frame / REFRESH) || n === Math.ceil(frame / REFRESH)).length / gaps.length
+  /** Capture times in RTP units of frames `frame` ms apart, starting at `start` ms. */
+  const rtpOf = (count: number, frame: number, start = 1000) =>
+    Array.from({ length: count }, (_, k) => Math.round((start + k * frame) * 90))
+
+  it('shows recorded frames evenly', () => {
+    for (const video of captured.videos) {
+      const arrivals = sum(video.arrivals, 10_000)
+      const rtp = sum(video.rtp, 1_000_000)
+      const frame = (rtp.at(-1)! - rtp[0]!) / 90 / (rtp.length - 1)
+      const paced = due(arrivals, rtp)
+      const byArrival = due(arrivals, [])
+      for (const phase of [0.1, 0.5, 0.9]) {
+        expect(even(shown(arrivals, paced, phase).slice(240), frame)).toBeGreaterThan(0.99)
+        expect(even(shown(arrivals, byArrival, phase).slice(240), frame)).toBeLessThan(0.99)
+      }
+      const held = paced.map((t, i) => t - arrivals[i]!)
+      held.forEach(h => expect(h).toBeGreaterThanOrEqual(0))
+      expect(Math.max(...held)).toBeLessThanOrEqual(50)
+      expect(held.slice(240).reduce((a, b) => a + b, 0) / (held.length - 240)).toBeLessThan(25)
+    }
+  })
+
+  it('takes no frame that comes late for a dropped one', () => {
+    // A film at 23.976 fps arriving up to 10 ms late, and frame 300 a whole frame later than that.
+    const random = noise(2)
+    const rtp = rtpOf(600, FRAME / 1000)
+    const arrivals = rtp.map((r, k) => 10_000 + r / 90 + random() * 10 + (k === 300
+      ? FRAME / 1000
+      : 0))
+    const paced = due(arrivals, rtp)
+    deltas(paced.slice(250, 350)).forEach((d, i) => {
+      if (i !== 49 && i !== 50)
+        expect(d).toBeCloseTo(FRAME / 1000, 0)
+    })
+  })
+
+  it('shows a stall and the frames held up by it as they come, without raising the lag', () => {
+    // As measured when a source tab seeks: frames keep their capture times but come 400 ms late, then in a burst
+    // that catches up over 20 frames.
+    const random = noise(3)
+    const rtp = rtpOf(900, FRAME / 1000)
+    const arrivals = rtp.map((r, k) => 10_000 + r / 90 + random() * 20 + (k >= 400 && k < 420
+      ? 400 * (420 - k) / 20
+      : 0))
+    const paced = due(arrivals, rtp)
+    const held = (from: number, to: number) => Math.max(...paced.slice(from, to).map((t, i) => t - arrivals[from + i]!))
+    for (let k = 400; k < 410; k++)
+      expect(paced[k]).toBe(arrivals[k])
+    expect(held(430, 900)).toBeLessThan(held(200, 400) + 3)
+    expect(even(shown(arrivals, paced, 0.5).slice(450), FRAME / 1000)).toBeGreaterThan(0.99)
+  })
+
+  it('follows a capture clock that drifts from the local one', () => {
+    // Two and a half times as far as measured: 1 ms a second, either way.
+    for (const drift of [0.001, -0.001]) {
+      const random = noise(5)
+      const rtp = rtpOf(2400, FRAME / 1000)
+      const arrivals = rtp.map(r => 10_000 + r / 90 * (1 + drift) + random() * 20)
+      const paced = due(arrivals, rtp)
+      expect(even(shown(arrivals, paced, 0.5).slice(240), FRAME / 1000)).toBeGreaterThan(0.99)
+      const held = paced.slice(1200).map((t, i) => t - arrivals[1200 + i]!)
+      expect(held.reduce((a, b) => a + b, 0) / held.length).toBeLessThan(35)
+    }
+  })
+
+  it('starts over after a gap in the capture times, as late as frames came before', () => {
+    const random = noise(8)
+    const rtp = [
+      ...rtpOf(400, FRAME / 1000),
+      ...rtpOf(400, FRAME / 1000, 60_000),
+    ]
+    const arrivals = rtp.map((_, k) => 10_000 + k * FRAME / 1000 + (k >= 400
+      ? 1000
+      : 0) + random() * 20)
+    const paced = due(arrivals, rtp)
+    const held = (from: number, to: number) => paced.slice(from, to).map((t, i) => t - arrivals[from + i]!)
+    const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length
+    expect(Math.abs(mean(held(400, 500)) - mean(held(300, 400)))).toBeLessThan(5)
+    expect(even(shown(arrivals, paced, 0.5).slice(420), FRAME / 1000)).toBeGreaterThan(0.97)
   })
 })
