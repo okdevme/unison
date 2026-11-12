@@ -32,7 +32,9 @@ export function pollFrames(
   onFailure: () => void,
 ): { track: MediaStreamTrack, stop: () => void } | null {
   const { MediaStreamTrackGenerator: Generator } = globalThis as { MediaStreamTrackGenerator?: GeneratorClass }
-  if (!Generator || typeof VideoFrame === 'undefined')
+  // Frames of an encrypted video can't be read (`VideoFrame` keeps throwing InvalidStateError, as if none was there
+  // yet): the element's capture tells that it is protected.
+  if (!Generator || typeof VideoFrame === 'undefined' || video.mediaKeys)
     return null
   let track: Generator
   try {
@@ -73,8 +75,8 @@ export function pollFrames(
       frame = new VideoFrame(video)
     }
     catch (error) {
-      // No frame to show yet; anything else won't go away.
-      if ((error as { name?: string } | null)?.name === 'InvalidStateError')
+      // No frame to show yet, unless the video became encrypted since; anything else won't go away.
+      if ((error as { name?: string } | null)?.name === 'InvalidStateError' && !video.mediaKeys)
         return
       stop()
       onFailure()

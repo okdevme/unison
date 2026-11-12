@@ -57,6 +57,7 @@ useHotkey('Escape', () => (player.mode = 'player'), () => ({ enabled: !menuOpen.
                 :hidden="view.hidden"
                 @wake="player.wake(view.participant!.id)"
                 @reopen="player.send({ type: 'reopen', participantId: view.participant!.id })"
+                @focus="player.send({ type: 'focus', participantId: view.participant!.id })"
               />
             </template>
             <template #overlay="{ view, rect }">

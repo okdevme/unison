@@ -29,7 +29,7 @@ const props = defineProps<{
   inactive?: 'hide' | 'fade' | 'show'
 }>()
 
-const emit = defineEmits<{ wake: [], reopen: [] }>()
+const emit = defineEmits<{ wake: [], reopen: [], focus: [] }>()
 
 const host = ref<HTMLElement>()
 
@@ -69,11 +69,11 @@ const notice = computed(() => {
       : { icon: Loader2, spin: true, text: 'Reconnecting…' }
   }
   if (m?.issue === 'protected')
-    return { icon: ShieldOff, text: 'This video is protected: it can only be watched in its tab.' }
+    return { icon: ShieldOff, text: 'This video is protected: it can only be watched in its tab.', action: 'focus' as const }
   if (m?.issue === 'cross-origin')
-    return { icon: ShieldOff, text: 'This site doesn’t let other tabs show its video. It keeps playing in its tab.' }
+    return { icon: ShieldOff, text: 'This site doesn’t let other tabs show its video. It keeps playing in its tab.', action: 'focus' as const }
   if (m?.issue === 'unsupported')
-    return { icon: MonitorX, text: 'This browser can’t show this video here. It keeps playing in its tab.' }
+    return { icon: MonitorX, text: 'This browser can’t show this video here. It keeps playing in its tab.', action: 'focus' as const }
   if (m?.frozen)
     return { icon: MonitorPause, text: 'The browser paused this picture while its tab is in the background.', action: 'wake' as const }
   if (!m?.stream)
@@ -147,6 +147,9 @@ const captionSize = computed(() => `${Math.min(40, Math.max(11, props.picture.h 
       </Button>
       <Button v-else-if="notice.action === 'reopen'" size="sm" variant="secondary" data-no-drag @click.stop="emit('reopen')">
         Open the video
+      </Button>
+      <Button v-else-if="notice.action === 'focus'" size="sm" variant="secondary" data-no-drag @click.stop="emit('focus')">
+        Go to tab
       </Button>
     </div>
 
