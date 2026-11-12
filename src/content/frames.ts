@@ -1,0 +1,107 @@
+import { FrameStamps } from '@/core/stamps'
+
+/** Chrome's breakout box, exposed to windows there only. */
+interface Generator extends MediaStreamTrack {
+  readonly writable: WritableStream<VideoFrame>
+}
+type GeneratorClass = new (init: { kind: 'video' }) => Generator
+
+/** How often the video is looked at for a new frame: well within a frame of 60 fps. */
+const POLL_MS = 4
+/**
+ * A frame shown longer than this (paused, stalled) is sent again: the connection may have come up since, and the
+ * encoder needs a frame to show a new size.
+ */
+const REPEAT_MS = 250
+/** Frames waiting to be taken by the track: no more are picked up until it takes them. */
+const MAX_PENDING = 2
+
+/**
+ * A track showing each frame of `video` exactly once, stamped with when the video showed it.
+ *
+ * `captureStream()` doesn't: it takes the current frame on a timer of its own, at the frame rate it learned when it
+ * started or at 30 fps. Against a video of 24 fps that repeated every fourth or fifth frame, and even at about the
+ * video's rate the two drifted and took some frames twice and others never. Hidden tabs also make frames current
+ * unevenly, which the stamps (`FrameStamps`) leave out.
+ *
+ * Returns null where the browser can't make such a track. `onFailure` is called once if reading the video fails for
+ * good (a cross-origin or protected video): the track is stopped by then.
+ */
+export function pollFrames(
+  video: HTMLVideoElement,
+  onFailure: () => void,
+): { track: MediaStreamTrack, stop: () => void } | null {
+  const { MediaStreamTrackGenerator: Generator } = globalThis as { MediaStreamTrackGenerator?: GeneratorClass }
+  if (!Generator || typeof VideoFrame === 'undefined')
+    return null
+  let track: Generator
+  try {
+    track = new Generator({ kind: 'video' })
+  }
+  catch {
+    return null
+  }
+  const writer = track.writable.getWriter()
+  const stamps = new FrameStamps()
+  let pending = 0
+  /** The time of the video when its last frame was picked up: a paused video needs no looking at until it seeks. */
+  let pickedAt = Number.NaN
+  /** When a frame was last sent (ms). */
+  let sentAt = Number.NEGATIVE_INFINITY
+  let stopped = false
+  let timer: ReturnType<typeof setInterval> | undefined
+
+  const stop = () => {
+    if (stopped)
+      return
+    stopped = true
+    clearInterval(timer)
+    writer.close().catch(() => {})
+    track.stop()
+  }
+
+  const poll = () => {
+    const now = performance.now()
+    const resting = video.paused && !video.seeking && video.currentTime === pickedAt
+    if (pending >= MAX_PENDING
+      || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA
+      || (resting && now - sentAt < REPEAT_MS)) {
+      return
+    }
+    let frame: VideoFrame
+    try {
+      frame = new VideoFrame(video)
+    }
+    catch (error) {
+      // No frame to show yet; anything else won't go away.
+      if ((error as { name?: string } | null)?.name === 'InvalidStateError')
+        return
+      stop()
+      onFailure()
+      return
+    }
+    let stamp = stamps.stamp(frame.timestamp, video.playbackRate, now * 1000)
+    if (stamp === null) {
+      if (now - sentAt < REPEAT_MS) {
+        frame.close()
+        return
+      }
+      // The same frame again, as of now: it starts the stamps over once the video moves on.
+      stamp = now * 1000
+    }
+    pickedAt = video.currentTime
+    sentAt = now
+    const stamped = new VideoFrame(frame, {
+      timestamp: Math.round(stamp),
+    })
+    frame.close()
+    pending++
+    // The track closes the frames written to it.
+    writer.write(stamped)
+      .catch(() => stamped.close())
+      .finally(() => pending--)
+  }
+
+  timer = setInterval(poll, POLL_MS)
+  return { track, stop }
+}

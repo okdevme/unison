@@ -4,6 +4,7 @@ import type { MirrorEvent, MirrorIssue, MirrorRequest } from '@/core/protocol'
 import { encodingFor, rankCodecs } from '@/core/encoding'
 import { highBitrate } from '@/core/sdp'
 import { keepAnimating } from './animation'
+import { pollFrames } from './frames'
 import { SubtitleReader } from './subtitles'
 
 type Capturable = HTMLVideoElement & {
@@ -112,6 +113,8 @@ export class MirrorSource {
   private readonly abort = new AbortController()
   private readonly timer: ReturnType<typeof setInterval>
   private stream: MediaStream | null = null
+  /** Frames read from the element one by one, when the browser can. */
+  private polled: { track: MediaStreamTrack, stop: () => void } | null = null
   private firefox = false
   private subtitles: SubtitleReader | null = null
   /** Players draw their subtitles in animation frames, which hidden tabs don't get otherwise. */
@@ -164,6 +167,7 @@ export class MirrorSource {
     this.abort.abort()
     this.subtitles?.dispose()
     this.animating()
+    this.polled?.stop()
     this.pc.close()
     // Firefox captures are reused: stopping them would silence the page.
     if (this.stream && !this.firefox) {
@@ -179,33 +183,20 @@ export class MirrorSource {
   }
 
   private attach(): void {
-    const captured = capture(this.video)
-    this.post({
-      type: 'issue',
-      issue: typeof captured === 'string'
-        ? captured
-        : null,
+    // Each frame once, where the browser can; the element's own capture otherwise, or once reading frames fails.
+    this.polled = pollFrames(this.video, () => {
+      this.polled = null
+      if (!this.closed)
+        this.capture()
     })
-    if (typeof captured === 'string')
-      return
-    const { stream, firefox } = captured
-    this.stream = stream
-    this.firefox = firefox
-    const signal = this.abort.signal
-    // Tracks are replaced when the element loads another source or plays again after ending.
-    const sync = () => {
-      if (!firefox) {
-        for (const track of stream.getAudioTracks())
-          track.stop()
-      }
-      const track = stream.getVideoTracks().find(t => t.readyState === 'live') ?? null
-      if (track && track !== this.sender.track)
-        this.sender.replaceTrack(track).catch(() => {})
+    if (this.polled) {
+      this.post({ type: 'issue', issue: null })
+      this.sender.replaceTrack(this.polled.track).catch(() => {})
     }
-    stream.addEventListener('addtrack', sync, { signal })
-    stream.addEventListener('removetrack', sync, { signal })
-    sync()
-
+    else if (!this.capture()) {
+      return
+    }
+    const signal = this.abort.signal
     const size = () => {
       if (this.video.videoWidth > 0) {
         this.post({
@@ -219,6 +210,37 @@ export class MirrorSource {
     this.video.addEventListener('loadedmetadata', size, { signal })
     size()
     this.subtitles = new SubtitleReader(this.video, text => this.post({ type: 'subtitles', text }))
+  }
+
+  /** Send the element's own capture; false (with the issue told) if it can't be captured. */
+  private capture(): boolean {
+    const captured = capture(this.video)
+    this.post({
+      type: 'issue',
+      issue: typeof captured === 'string'
+        ? captured
+        : null,
+    })
+    if (typeof captured === 'string')
+      return false
+    const { stream, firefox } = captured
+    this.stream = stream
+    this.firefox = firefox
+    // Tracks are replaced when the element loads another source or plays again after ending.
+    const sync = () => {
+      if (!firefox) {
+        for (const track of stream.getAudioTracks())
+          track.stop()
+      }
+      const track = stream.getVideoTracks().find(t => t.readyState === 'live') ?? null
+      if (track && track !== this.sender.track)
+        this.sender.replaceTrack(track).catch(() => {})
+    }
+    const signal = this.abort.signal
+    stream.addEventListener('addtrack', sync, { signal })
+    stream.addEventListener('removetrack', sync, { signal })
+    sync()
+    return true
   }
 
   private size(): Size {

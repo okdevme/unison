@@ -84,7 +84,8 @@ content script (every frame) ── runtime messages ──► background (SyncE
     "Play all again" starts over from the start of the earliest video.
   - Disconnected videos are retried until their tab is closed or they are removed; the others keep playing.
 - **Unison Player** (`src/player`, page `player.html`) is another UI client of the background. For each bound video
-  it opens a port straight to the video's frame; the content script captures the element (`captureStream()`) and
+  it opens a port straight to the video's frame; the content script reads each frame of the element once
+  (`new VideoFrame(video)` into a `MediaStreamTrackGenerator`, `captureStream()` where that is missing) and
   sends the picture over a local WebRTC connection, along with the picture size and the shown subtitles (the showing
   text track, or the caption element of the site's player). Hidden tabs get no animation frames, and many players
   draw their subtitles in them, so while mirrored, a hidden page's frame callbacks run from a timer instead
