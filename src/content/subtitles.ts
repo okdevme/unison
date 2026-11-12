@@ -10,6 +10,14 @@ const KNOWN_CAPTIONS = [
   '.dplayer-subtitle',
   '.art-subtitle',
 ].join(',')
+/**
+ * Players whose caption elements come and go with each line: the player is watched instead, and the text is that of
+ * all its caption elements.
+ */
+const TRANSIENT_CAPTIONS = [
+  // Prime Video
+  { player: '.atvwebplayersdk-player-container', text: '.atvwebplayersdk-captions-text' },
+]
 const GENERIC_CAPTIONS = '[class*="subtitle" i], [class*="caption" i], [id*="subtitle" i]'
 const CONTROLS = 'button, a, input, select, label, [role="button"], [role="menu"], [role="menuitem"], [role="menuitemradio"], [role="dialog"], [role="listbox"]'
 /** How far up from the video a player's caption container is looked for. */
@@ -54,8 +62,14 @@ function looksLikeCaptions(el: HTMLElement): boolean {
   return el.getClientRects().length > 0 && !el.closest(CONTROLS) && !el.querySelector(CONTROLS)
 }
 
+interface Captions {
+  element: HTMLElement
+  /** Selector of the caption elements inside `element`, whose text is read; the element's own text otherwise. */
+  text?: string
+}
+
 /** Caption element of the player around `video`: known players first, then elements named like captions. */
-function findCaptions(video: HTMLVideoElement): HTMLElement | null {
+function findCaptions(video: HTMLVideoElement): Captions | null {
   const rect = video.getBoundingClientRect()
   const area = Math.max(1, rect.width * rect.height)
   let container = video.parentElement
@@ -64,12 +78,17 @@ function findCaptions(video: HTMLVideoElement): HTMLElement | null {
     // Past the player: page content around it may contain unrelated "captions".
     if (r.width * r.height > area * 2.5)
       break
+    for (const { player, text } of TRANSIENT_CAPTIONS) {
+      const element = container.querySelector<HTMLElement>(player)
+      if (element)
+        return { element, text }
+    }
     const known = container.querySelector<HTMLElement>(KNOWN_CAPTIONS)
     if (known)
-      return known
+      return { element: known }
     for (const el of container.querySelectorAll<HTMLElement>(GENERIC_CAPTIONS)) {
       if (looksLikeCaptions(el))
-        return el
+        return { element: el }
     }
   }
   return null
@@ -82,7 +101,7 @@ function findCaptions(video: HTMLVideoElement): HTMLElement | null {
 export class SubtitleReader {
   private text: string | null = null
   private track: TextTrack | null = null
-  private element: HTMLElement | null = null
+  private captions: Captions | null = null
   private searchedAt = 0
   private readonly abort = new AbortController()
   private trackAbort = new AbortController()
@@ -131,26 +150,32 @@ export class SubtitleReader {
   }
 
   private elementText(): string | null {
-    if (!this.element?.isConnected) {
+    if (!this.captions?.element.isConnected) {
       const now = Date.now()
       if (now - this.searchedAt < SEARCH_MS)
         return null
       this.searchedAt = now
       this.observe(findCaptions(this.video))
     }
-    if (!this.element)
+    if (!this.captions)
       return null
+    const { element, text } = this.captions
     // eslint-disable-next-line unicorn/prefer-dom-node-text-content -- the rendered text: hidden parts left out, lines kept
-    return clean(this.element.innerText)
+    const read = (el: HTMLElement) => el.innerText
+    return clean(text
+      ? [
+          ...element.querySelectorAll<HTMLElement>(text),
+        ].map(read).join('\n')
+      : read(element))
   }
 
-  private observe(element: HTMLElement | null): void {
+  private observe(captions: Captions | null): void {
     this.observer?.disconnect()
-    this.element = element
-    if (!element)
+    this.captions = captions
+    if (!captions)
       return
     this.observer = new MutationObserver(() => this.update())
-    this.observer.observe(element, {
+    this.observer.observe(captions.element, {
       childList: true,
       subtree: true,
       characterData: true,
