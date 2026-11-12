@@ -6,7 +6,11 @@ import { formatTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import Tip from './Tip.vue'
 
-const props = defineProps<{ status: ParticipantStatus, offset?: number | null }>()
+const props = defineProps<{
+  status: ParticipantStatus
+  offset?: number | null
+  duration?: number | null
+}>()
 
 const meta: Record<ParticipantStatus, { label: string, tone: string, spin?: boolean, hint: MaybeRefOrGetter<string> }> = {
   'synced': { label: 'Synced', tone: 'bg-success/15 text-success', hint: 'Playing in sync' },
@@ -38,7 +42,7 @@ const meta: Record<ParticipantStatus, { label: string, tone: string, spin?: bool
     hint: 'The browser blocked autoplay',
   },
   'out-of-range': {
-    label: 'Outside range',
+    label: 'Coming up',
     tone: 'bg-muted text-muted-foreground',
     hint: () => props.offset != null
       ? `Starts at ${formatTime(props.offset)}`
@@ -52,7 +56,9 @@ const meta: Record<ParticipantStatus, { label: string, tone: string, spin?: bool
   'finished': {
     label: 'Finished',
     tone: 'bg-muted text-muted-foreground',
-    hint: 'Played to its end',
+    hint: () => props.offset != null && props.duration != null
+      ? `Ended at ${formatTime(props.offset + props.duration)}`
+      : 'Ended earlier',
   },
 }
 

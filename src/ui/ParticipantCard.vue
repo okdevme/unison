@@ -63,7 +63,7 @@ const name = computed(() => p.value.title || host.value || 'Video')
 
     <template #meta>
       <span class="font-mono tabular-nums">{{ formatTime(p.time) }} / {{ formatTime(p.duration) }}</span>
-      <StatusBadge :status="p.status" :offset="p.offset" />
+      <StatusBadge :status="p.status" :offset="p.offset" :duration="p.duration" />
     </template>
 
     <template #actions>
