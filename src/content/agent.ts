@@ -9,6 +9,7 @@ import { VideoController } from './controller'
 import { describe, findVideos, signature, videoId } from './detector'
 import { Highlighter } from './highlight'
 import { MirrorSource } from './mirror'
+import { TabLook } from './tab-look'
 
 const SCAN_INTERVAL_MS = 1500
 
@@ -26,6 +27,8 @@ export class Agent {
   private highlighter = new Highlighter()
   /** Unison Player connections showing the bound video. */
   private mirrors = new Set<MirrorSource>()
+  /** The tab's title and favicon while the Unison Player is open in it, in the top frame only. */
+  private tabLook = new TabLook()
 
   constructor(private ctx: ContentScriptContext) {}
 
@@ -58,6 +61,7 @@ export class Agent {
       browser.runtime.onConnect.removeListener(onConnect)
       this.unbind()
       this.highlighter.clear()
+      this.tabLook.restore()
     })
     this.scan()
   }
@@ -125,6 +129,14 @@ export class Agent {
       }
       case 'close-page-player':
         pagePlayer()?.close()
+        return { ok: true }
+      case 'decorate-tab':
+        if (window !== window.top)
+          return { ok: false }
+        this.tabLook.apply(message.icon)
+        return { ok: true }
+      case 'undecorate-tab':
+        this.tabLook.restore()
         return { ok: true }
     }
   }

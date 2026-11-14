@@ -14,8 +14,10 @@ import type {
 } from '@/core/protocol'
 import type { ApplyCommand, Candidate, ParticipantRecord, PlaybackReport, SessionRecord } from '@/core/types'
 import { browser } from 'wxt/browser'
+import unisonIcon from '@/assets/icon.svg?raw'
 import { matchesDuration, score, sortCandidates } from '@/core/candidates'
 import { SyncEngine } from '@/core/engine'
+import { composeIcon, pageTitle } from '@/core/tab-icon'
 import { urlKey } from '@/core/url-key'
 import { OffsetMemory } from './offsets'
 import { saveSession } from './storage'
@@ -77,6 +79,8 @@ export class Hub {
   private lastPersist = 0
   private persistTimer: ReturnType<typeof setTimeout> | null = null
   private pushTimer: ReturnType<typeof setTimeout> | null = null
+  /** Tabs titled and iconed as the Unison Player's, which is open in one of their pages; by the player's client. */
+  private decorated = new Map<number, UiClient>()
 
   constructor(
     session: SessionRecord,
@@ -322,10 +326,16 @@ export class Hub {
     if (tab.id === undefined)
       return
     const prev = this.tabs.get(tab.id)
+    // The player's title and favicon aren't the page's: cards show the page's.
+    const decorated = this.decorated.has(tab.id)
     const info: TabInfo = {
       url: tab.url ?? prev?.url ?? '',
-      title: tab.title ?? prev?.title ?? '',
-      favIconUrl: tab.favIconUrl ?? prev?.favIconUrl,
+      title: tab.title !== undefined
+        ? pageTitle(tab.title)
+        : prev?.title ?? '',
+      favIconUrl: decorated && prev
+        ? prev.favIconUrl
+        : tab.favIconUrl ?? prev?.favIconUrl,
     }
     this.tabs.set(tab.id, info)
     if (tab.active && tab.windowId !== undefined)
@@ -346,10 +356,11 @@ export class Hub {
       }
       this.tryBindAll()
     }
-    if (change.title || change.favIconUrl) {
+    const info = this.tabs.get(tabId)
+    if ((change.title || change.favIconUrl) && info) {
       for (const p of this.engine.participants) {
         if (p.tabId === tabId && this.engine.isConnected(p.id)) {
-          this.engine.update(p.id, { title: tab.title || p.title, favIconUrl: tab.favIconUrl ?? p.favIconUrl })
+          this.engine.update(p.id, { title: info.title || p.title, favIconUrl: info.favIconUrl ?? p.favIconUrl })
         }
       }
     }
@@ -422,6 +433,7 @@ export class Hub {
     port.onDisconnect.addListener(() => {
       this.clients.delete(client)
       client.handoff?.(null)
+      this.undecorate(client)
       if (client.player)
         this.schedulePush()
       this.clearHighlights()
@@ -581,8 +593,33 @@ export class Hub {
     await this.focusTab(p.tabId)
   }
 
+  /** The Unison Player opened in a page of a tab: the tab gets the player's title and favicon. */
+  private async decorate(client: UiClient): Promise<void> {
+    const tabId = client.port.sender?.tab?.id
+    if (tabId === undefined || client.player?.embedded == null)
+      return
+    this.decorated.set(tabId, client)
+    const favicon = await faviconData(this.tabs.get(tabId)?.favIconUrl ?? client.port.sender?.tab?.favIconUrl)
+    if (this.decorated.get(tabId) === client) {
+      await this.sendToFrame(tabId, 0, {
+        type: 'decorate-tab',
+        icon: composeIcon(unisonIcon, favicon),
+      })
+    }
+  }
+
+  /** The Unison Player closed: its tab gets the page's own title and favicon back. */
+  private undecorate(client: UiClient): void {
+    const tabId = client.port.sender?.tab?.id
+    if (tabId === undefined || this.decorated.get(tabId) !== client)
+      return
+    this.decorated.delete(tabId)
+    void this.sendToFrame(tabId, 0, { type: 'undecorate-tab' })
+  }
+
   /** A Unison Player connected: it takes over from any other one, with what that one handed over. */
   private async onPlayerSubscribe(client: UiClient): Promise<void> {
+    void this.decorate(client)
     await this.closePlayers(client)
     const state = await this.takeHandoff()
     if (state) {
@@ -747,8 +784,8 @@ export class Hub {
       return
     if (this.engine.participants.some(p => p.tabId === tabId))
       return
-    const tab = await browser.tabs.get(tabId)
-    this.rememberTab(tab)
+    this.rememberTab(await browser.tabs.get(tabId))
+    const tab = this.tabs.get(tabId)!
     const id = crypto.randomUUID()
     const response = (await this.sendToFrame(tabId, frameId, { type: 'bind', participantId: id, candidateId })) as
       | BindResponse
@@ -761,8 +798,8 @@ export class Hub {
       frameId,
       candidateId,
       urlKey: urlKey(tab.url),
-      url: tab.url ?? '',
-      title: tab.title ?? '',
+      url: tab.url,
+      title: tab.title,
       favIconUrl: tab.favIconUrl,
       duration: candidate.duration,
       protected: response.report.protected || undefined,
@@ -953,5 +990,33 @@ export class Hub {
       for (const client of this.clients) this.push(client)
     }
     this.updateTimer()
+  }
+}
+
+/** The page's favicon as a `data:` URL, for the tab's favicon to show it; null if there is none or it can't be read. */
+async function faviconData(url: string | undefined): Promise<string | null> {
+  if (!url)
+    return null
+  if (url.startsWith('data:'))
+    return url
+  if (!/^https?:/.test(url))
+    return null
+  try {
+    const response = await fetch(url)
+    if (!response.ok)
+      return null
+    const blob = await response.blob()
+    // Icons are often served without a type: the image decoder tells them apart anyway.
+    const type = blob.type || 'image/x-icon'
+    if (!type.startsWith('image/'))
+      return null
+    const bytes = new Uint8Array(await blob.arrayBuffer())
+    let binary = ''
+    for (let i = 0; i < bytes.length; i += 0x8000)
+      binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+    return `data:${type};base64,${btoa(binary)}`
+  }
+  catch {
+    return null
   }
 }

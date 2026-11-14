@@ -129,6 +129,41 @@ test('a protected video is marked, and the player opens in its page unless asked
   expect(await embedded(a)).toBe(0)
 })
 
+test('the tab of a page with the player open is titled and iconed as the player\'s, and gets its own back', async ({ context, driver }) => {
+  const { a, anchor } = await pair(context, driver, ['main'])
+  const icons = () => a.evaluate(() => Array.from(
+    document.querySelectorAll<HTMLLinkElement>('link[rel~="icon" i]'),
+    link => link.id || link.href.slice(0, 'data:image/svg+xml'.length),
+  ))
+  expect(await icons()).toEqual(['fixture-icon'])
+
+  await driver.send({ type: 'open-player', participantId: anchor })
+  await expect.poll(() => embedded(a)).toBe(1)
+  await expect.poll(() => a.title()).toBe('Unison Player in Fixture main')
+  await expect.poll(icons).toEqual(['data:image/svg+xml'])
+  // Unison's icon with the page's in it.
+  const icon = await a.evaluate(() => decodeURIComponent(document.querySelector<HTMLLinkElement>('link[rel="icon"]')!.href))
+  expect(icon).toContain('%2322c55e')
+  // The page renames itself and adds an icon: the title follows, the icon stays Unison's.
+  await a.evaluate(() => {
+    document.title = 'Renamed'
+    const link = document.createElement('link')
+    link.rel = 'icon'
+    link.id = 'late-icon'
+    document.head.append(link)
+  })
+  await expect.poll(() => a.title()).toBe('Unison Player in Renamed')
+  await expect.poll(icons).toEqual(['data:image/svg+xml'])
+  // Cards show the page's title.
+  await expect.poll(async () => (await driver.state())?.participants.find(p => p.id === anchor)?.title).toBe('Renamed')
+
+  // The player moves to a tab of its own.
+  await driver.send({ type: 'open-player' })
+  await expect.poll(() => embedded(a)).toBe(0)
+  await expect.poll(() => a.title()).toBe('Renamed')
+  expect(await icons()).toEqual(['fixture-icon', 'late-icon'])
+})
+
 test('with several protected videos, the page to open the player in is asked first', async ({ context, driver, extensionId }) => {
   const { a, b, follower } = await pair(context, driver, ['main', 'second'])
   const panel = await sidePanel(context, extensionId)

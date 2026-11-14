@@ -30,6 +30,13 @@ export type BackgroundMessage
     | { type: 'open-page-player', participantId: string }
     /** Close the page player of this frame, if open: another player takes over. */
     | { type: 'close-page-player' }
+    /**
+     * Sent to a tab's top frame while the Unison Player is open in a page of the tab: title the tab as the player's and
+     * show `icon` (a `data:` URL) as its favicon (see `src/content/tab-look.ts`).
+     */
+    | { type: 'decorate-tab', icon: string }
+    /** The player closed: the tab gets the page's own title and favicon back. */
+    | { type: 'undecorate-tab' }
 
 export type BindResponse = { ok: true, report: PlaybackReport } | { ok: false }
 export type PollResponse = { ok: true, report: PlaybackReport } | { ok: false }
