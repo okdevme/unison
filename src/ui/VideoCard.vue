@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Crown, Film } from '@lucide/vue'
+import { Crown, Film, Shield } from '@lucide/vue'
 import { cn } from '@/lib/utils'
 import Tip from './Tip.vue'
 
@@ -19,6 +19,8 @@ defineProps<{
   translucent?: boolean
   /** The main video, marked with a crown. */
   main?: boolean
+  /** A protected (DRM) video, marked with a shield: `embedded` while the Unison Player is open in its page. */
+  shield?: 'protected' | 'embedded' | null
   /** Only the icon, the name and the actions, in one row and without a frame of its own. */
   mini?: boolean
   actionsAlign: 'top' | 'center'
@@ -53,6 +55,16 @@ defineProps<{
           </Tip>
           <Tip v-if="main" text="Main video">
             <Crown class="size-3.5 shrink-0 fill-amber-400 text-amber-400" aria-label="Main video" />
+          </Tip>
+          <Tip v-if="shield != null" text="Protected video">
+            <Shield
+              class="size-3.5 shrink-0"
+              :class="cn(
+                shield === 'embedded' && 'fill-green-500 text-green-500',
+                shield === 'protected' && 'fill-red-500 text-red-500',
+              )"
+              aria-label="Protected video"
+            />
           </Tip>
         </div>
         <div v-if="!mini" class="text-muted-foreground mt-1 flex min-h-5 flex-wrap items-center gap-x-2 gap-y-1 text-xs">

@@ -139,4 +139,36 @@ describe('layout library', () => {
     expect(library.data('pip')!.name).toBe('Renamed')
     expect(library.pending('grid')).toBe('new')
   })
+
+  it('hands over drafts and history to another library, which takes in layouts saved since', () => {
+    const { library: from } = make()
+    from.edit('pip', moved(from.data('pip')!))
+    const fresh = from.create({
+      name: 'Untitled',
+      aspect: { w: 4, h: 3 },
+      slots: [],
+    })
+
+    const { library: to, saves } = make([])
+    to.restore(from.snapshot())
+    to.sync([
+      layout('pip', 'PiP'),
+      layout('wide', 'Wide'),
+    ])
+
+    expect(to.pending('pip')).toBe('changed')
+    expect(to.pending(fresh)).toBe('new')
+    expect(to.entries.map(e => e.id)).toEqual(['pip', 'wide', fresh])
+    to.undo('pip')
+    expect(to.pending('pip')).toBeNull()
+    expect(saves).toHaveLength(0)
+  })
+
+  it('a snapshot is a copy: later changes don\'t reach it', () => {
+    const { library } = make()
+    const snapshot = library.snapshot()
+    library.edit('pip', moved(library.data('pip')!))
+    expect(snapshot[0].draft).toBeNull()
+    expect(snapshot[0].past).toEqual([])
+  })
 })

@@ -18,12 +18,14 @@ import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import CurrentTab from './CurrentTab.vue'
+import OpenPlayerButton from './OpenPlayerButton.vue'
 import Tip from './Tip.vue'
 import VideoList from './VideoList.vue'
 
 /** The Unison UI for a given view state; commands are emitted, not sent. */
 const props = defineProps<{ mode: 'popup' | 'sidepanel', state: ViewState | null }>()
-const emit = defineEmits<{ send: [message: UiMessage], openSidePanel: [], openPlayer: [] }>()
+/** `openPlayer`: in the page of a video (`participantId`) or in a tab of its own. */
+const emit = defineEmits<{ send: [message: UiMessage], openSidePanel: [], openPlayer: [participantId?: string] }>()
 
 const state = computed(() => props.state)
 const send = (message: UiMessage) => emit('send', message)
@@ -35,6 +37,9 @@ const finished = computed(() => state.value?.finished ?? false)
 const tab = computed(() => state.value?.activeTab?.kind === 'candidate'
   ? state.value?.activeTab ?? null
   : null)
+/** The active tab holds the Unison Player: nothing to open. */
+const inPlayer = computed(() => state.value?.activeTab?.kind === 'player'
+  || (!!state.value?.player && state.value.player.tabId === state.value.activeTab?.tabId))
 const showAddSlot = computed(() => !followers.value.length || (tab.value && !tab.value?.participantId))
 
 function add(c: CandidateView) {
@@ -118,11 +123,11 @@ function highlight(c: CandidateView | null) {
               </AlertDialogContent>
             </AlertDialog>
           </template>
-          <Tip v-else-if="state?.activeTab?.kind !== 'player'" text="Open Unison Player">
+          <Tip v-else-if="!inPlayer" text="Open Unison Player">
             <Button
               size="icon-sm"
               variant="ghost"
-              @click="emit('openPlayer')"
+              @click="emit('openPlayer', state?.player?.participantId ?? undefined)"
             >
               <MonitorPlay />
             </Button>
@@ -157,14 +162,11 @@ function highlight(c: CandidateView | null) {
             />
           </template>
         </VideoList>
-        <Button
-          v-if="state && anchor && followers.length && state.activeTab?.kind !== 'player'"
-          class="w-full"
-          @click="emit('openPlayer')"
-        >
-          <MonitorPlay />
-          Open Unison Player
-        </Button>
+        <OpenPlayerButton
+          v-if="anchor && followers.length && !inPlayer"
+          :state="state"
+          @open="emit('openPlayer', $event)"
+        />
       </main>
       <div v-else class="text-muted-foreground flex items-center justify-center gap-2 p-8 text-sm">
         <Loader2 class="size-4 animate-spin" /> Connecting…

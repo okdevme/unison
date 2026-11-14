@@ -37,6 +37,7 @@ function hover(participantId: string, on: boolean) {
       :anchor-connected="anchor.status !== 'disconnected'"
       :active="state.activeTab?.participantId === anchor.id"
       :highlighted="state.highlighted === anchor.id"
+      :embedded="state.player?.participantId === anchor.id"
       @hover="hover(anchor.id, $event)"
       @set-volume="send({ type: 'set-volume', participantId: anchor.id, ...$event })"
     >
@@ -68,6 +69,7 @@ function hover(participantId: string, on: boolean) {
       :anchor-connected="anchor.status !== 'disconnected'"
       :active="state.activeTab?.participantId === f.id"
       :highlighted="state.highlighted === f.id"
+      :embedded="state.player?.participantId === f.id"
       @hover="hover(f.id, $event)"
       @set-offset="send({ type: 'set-offset', participantId: f.id, offset: $event })"
       @clear-offset="send({ type: 'clear-offset', participantId: f.id })"

@@ -23,6 +23,8 @@ export class VideoController {
   private blocked = false
   private awaitingStart = false
   private rateLocked = false
+  /** The element met encrypted media. */
+  private encrypted = false
   private lastRateSetAt = 0
   private lastReportAt = 0
   private sample = {
@@ -51,6 +53,11 @@ export class VideoController {
     on('seeked', () => this.onSeeked())
     on('ratechange', () => this.onRateChange())
     on('volumechange', () => this.sendReport())
+    // Protected media tells of itself; its keys may be set only afterwards, which the next report shows.
+    on('encrypted', () => {
+      this.encrypted = true
+      this.sendReport()
+    })
     on('waiting', () => {
       this.waiting = true
       this.sendReport()
@@ -106,6 +113,7 @@ export class VideoController {
       rateLocked: this.rateLocked,
       volume: v.volume,
       muted: v.muted,
+      protected: this.encrypted || !!v.mediaKeys,
     }
   }
 

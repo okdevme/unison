@@ -1,17 +1,23 @@
 <script setup lang="ts">
-import { Clapperboard, Loader2 } from '@lucide/vue'
+import { ArrowLeft, Clapperboard, Loader2 } from '@lucide/vue'
 import { useElementBounding, useIdle } from '@vueuse/core'
 import { computed, onBeforeUnmount, ref, watchEffect } from 'vue'
+import icon from '@/assets/icon.svg'
+import { Button } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
+import { cn } from '@/lib/utils.ts'
+import Tip from '@/ui/Tip.vue'
 import ControlBar from './ControlBar.vue'
 import { usePlayerFullscreen } from './embed'
 import LayoutCanvas from './LayoutCanvas.vue'
 import { usePlayer } from './player'
+import { useShortcut } from './useShortcut'
 import VideoOverlay from './VideoOverlay.vue'
 import VideoTile from './VideoTile.vue'
 
 /** Watching: the videos fill the window, controls show on activity. Videos can be moved and resized right here. */
 const player = usePlayer()
+const shortcut = useShortcut()
 const { toggle: toggleFullscreen } = usePlayerFullscreen()
 const { idle } = useIdle(2500)
 const interacting = ref(false)
@@ -89,7 +95,7 @@ function doubleTap() {
           :inactive="hovered && controls ? 'show' : controls ? 'fade' : 'hide'"
           @wake="player.wake(view.participant!.id)"
           @reopen="player.send({ type: 'reopen', participantId: view.participant!.id })"
-          @open-page="player.send({ type: 'open-page-player', participantId: view.participant!.id })"
+          @open-page="player.send({ type: 'open-player', participantId: view.participant!.id })"
         />
       </template>
       <template #overlay="{ view, rect, canvas }">
@@ -133,6 +139,24 @@ function doubleTap() {
       class="pointer-events-none absolute inset-x-0 bottom-0 z-40 bg-linear-to-t from-black/80 via-black/40 to-transparent pt-16 transition-opacity duration-300"
       :class="controls ? 'opacity-100' : 'opacity-0'"
     />
+    <div
+      class="pointer-events-none absolute top-0 left-0 z-40 h-36 w-96 bg-[radial-gradient(ellipse_at_top_left,rgb(0_0_0/0.75),rgb(0_0_0/0.35)_40%,transparent_70%)] transition-opacity duration-300"
+      :class="controls ? 'opacity-100' : 'opacity-0'"
+    />
+    <div
+      class="absolute top-0 left-0 z-40 flex items-center gap-2 py-3 pr-2 h-14 transition-opacity duration-300"
+      :class="cn(controls ? 'opacity-100' : 'opacity-0', player.embed ? 'pl-3' : 'pl-6')"
+      @pointermove="overControls = true"
+      @pointerleave="overControls = false"
+    >
+      <Tip v-if="player.embed" text="Close the player" :shortcut="shortcut('view.close')">
+        <Button variant="ghost" size="icon-sm" aria-label="Close the player" @click="player.close()">
+          <ArrowLeft class="size-5" />
+        </Button>
+      </Tip>
+      <img :src="icon" alt="" class="size-5" draggable="false">
+      <span class="font-semibold tracking-tight text-base text-white">Unison Player</span>
+    </div>
     <div
       ref="bar"
       class="absolute inset-x-0 bottom-0 z-40 transition-opacity duration-300"

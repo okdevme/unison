@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Captions, CaptionsOff, Maximize, Minimize, Pause, Play, RotateCcw, X } from '@lucide/vue'
+import { Captions, CaptionsOff, Maximize, Minimize, Pause, Play, RotateCcw } from '@lucide/vue'
 import { computed } from 'vue'
 import { Button } from '@/components/ui/button'
 import { formatTime } from '@/lib/time'
@@ -71,11 +71,6 @@ const playLabel = computed(() => (player.phase !== 'paused'
           <Button variant="ghost" size="icon" aria-label="Full screen" @click="toggleFullscreen()">
             <Minimize v-if="isFullscreen" class="size-5" />
             <Maximize v-else class="size-5" />
-          </Button>
-        </Tip>
-        <Tip v-if="player.embed" text="Close the player and return to the page">
-          <Button variant="ghost" size="icon" aria-label="Close the player" @click="player.embed.close()">
-            <X class="size-5" />
           </Button>
         </Tip>
       </div>

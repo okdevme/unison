@@ -60,6 +60,7 @@ const style = computed(() => {
       :participant="p"
       :anchor-connected="player.anchor?.status !== 'disconnected'"
       :active="false"
+      :embedded="player.embed?.participantId === p.id"
       @set-offset="player.send({ type: 'set-offset', participantId: p.id, offset: $event })"
       @clear-offset="player.send({ type: 'clear-offset', participantId: p.id })"
       @nudge="player.send({ type: 'nudge', participantId: p.id, delta: $event })"

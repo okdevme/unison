@@ -1,5 +1,6 @@
 import { useMutationObserver } from '@vueuse/core'
 import { ref } from 'vue'
+import { useEmbed } from './embed'
 
 /**
  * Whether a menu or popover is open. Menus render into the body and handle their keys (Escape, Space, typing) on the window,
@@ -7,7 +8,9 @@ import { ref } from 'vue'
  */
 export function useMenuOpen() {
   const open = ref(false)
-  const check = () => (open.value = !!document.querySelector('[data-reka-popper-content-wrapper] :is([role="menu"], [data-slot="popover-content"])'))
-  useMutationObserver(document.body, check, { childList: true })
+  // In a page, menus go into the player's portal, which the document doesn't see into.
+  const root = useEmbed()?.portal ?? document.body
+  const check = () => (open.value = !!root.querySelector('[data-reka-popper-content-wrapper] :is([role="menu"], [data-slot="popover-content"])'))
+  useMutationObserver(root, check, { childList: true })
   return open
 }

@@ -123,6 +123,9 @@ export class Agent {
         player.open(message.participantId, this.binding.controller.video)
         return { ok: true }
       }
+      case 'close-page-player':
+        pagePlayer()?.close()
+        return { ok: true }
     }
   }
 

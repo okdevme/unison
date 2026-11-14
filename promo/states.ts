@@ -50,6 +50,7 @@ function participant(
     duration: video.duration,
     volume: 1,
     muted: false,
+    protected: false,
     ...rest,
   }
 }
@@ -65,6 +66,7 @@ export const pickMain: ViewState = {
   participants: [],
   activeTab: tab(reaction, REACTION_TAB, offset),
   highlighted: null,
+  player: null,
 }
 
 /** Reaction is the main video, the movie tab is active. */
@@ -78,6 +80,7 @@ export const addMovie: ViewState = {
   ],
   activeTab: tab(movie, MOVIE_TAB, 0),
   highlighted: null,
+  player: null,
 }
 
 /** Both play in sync. */
@@ -101,4 +104,5 @@ export const synced: ViewState = {
     candidates: [],
   },
   highlighted: null,
+  player: null,
 }

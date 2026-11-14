@@ -15,7 +15,7 @@ import { useMenuOpen } from './useMenuOpen'
 
 const player = providePlayer()
 const hotkeys = useAppHotkeys()
-const { toggle: toggleFullscreen } = usePlayerFullscreen()
+const { isFullscreen, toggle: toggleFullscreen } = usePlayerFullscreen()
 const shortcuts = ref(false)
 const menuOpen = useMenuOpen()
 
@@ -40,6 +40,12 @@ useHotkeys(() => [
   on('view.fullscreen', toggleFullscreen),
   on('view.subtitles', player.toggleSubtitles),
   on('view.shortcuts', () => (shortcuts.value = true)),
+  // Escape leaves full screen first (the browser's), then edit mode (its own), then the embedded player.
+  ...(player.embed && player.mode === 'player'
+    ? [
+        on('view.close', () => !isFullscreen.value && player.close()),
+      ]
+    : []),
   on('layout.auto', player.toggleAuto),
   on('layout.edit', () => (player.mode = player.mode === 'edit'
     ? 'player'
@@ -51,9 +57,9 @@ useHotkeys(() => [
   on('layout.saveAs', () => player.saveAs()),
 ], () => ({ enabled: !menuOpen.value }))
 
-// Unsaved layouts live only in this tab.
+// Unsaved layouts live only in this player, unless it handed them over to the one taking its place.
 useEventListener(window, 'beforeunload', (e: BeforeUnloadEvent) => {
-  if (player.library.hasPending)
+  if (player.library.hasPending && !player.handedOff)
     e.preventDefault()
 })
 </script>

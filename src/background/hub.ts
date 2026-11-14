@@ -6,6 +6,8 @@ import type {
   BindResponse,
   CandidateView,
   ContentMessage,
+  PlayerHandoff,
+  PlayerView,
   PollResponse,
   UiMessage,
   ViewState,
@@ -27,6 +29,11 @@ const PERSIST_PLAYING_MS = 2000
 const RESCAN_MS = 5000
 /** How long a tab is shown to make the browser decode its picture again, ms. */
 const WAKE_MS = 600
+/** How long a player closed for another one is given to hand over its state, ms. */
+const HANDOFF_TIMEOUT_MS = 1000
+/** A handover not taken by a new player within this is dropped, ms. */
+const HANDOFF_TTL_MS = 60_000
+const HANDOFF_KEY = 'unison:handoff'
 
 interface TabInfo {
   url: string
@@ -37,6 +44,19 @@ interface TabInfo {
 interface UiClient {
   port: Browser.runtime.Port
   windowId: number | null
+  /** Set for a Unison Player: the video it is embedded with, null in a tab of its own. */
+  player?: { embedded: string | null }
+  /** A player being closed for another one: it no longer counts. */
+  closing?: boolean
+  /** States are sent once subscribed: a player takes over what was handed over before its first state. */
+  subscribed?: boolean
+  /** Takes the player's answer to `handoff`. */
+  handoff?: (state: PlayerHandoff | null) => void
+}
+
+interface StoredHandoff {
+  state: PlayerHandoff
+  at: number
 }
 
 type Sender = Browser.runtime.MessageSender
@@ -96,6 +116,7 @@ export class Hub {
       }
       case 'report':
         if (this.reattach(message.participantId, tabId, frameId, message.report)) {
+          this.noteProtected(message.participantId, message.report)
           const before = this.engine.lastReport(message.participantId)
           this.engine.onReport(message.participantId, message.report)
           // Periodic pushes only run during playback: show sound changes of a paused video too.
@@ -105,6 +126,7 @@ export class Hub {
         break
       case 'event':
         if (this.reattach(message.participantId, tabId, frameId, message.report)) {
+          this.noteProtected(message.participantId, message.report)
           this.engine.onEvent(message.participantId, message.event)
           this.engine.onReport(message.participantId, message.report)
           this.schedulePush()
@@ -122,6 +144,15 @@ export class Hub {
         }
         this.schedulePush()
         break
+    }
+  }
+
+  /** A protected video stays known as one while it is disconnected. */
+  private noteProtected(id: string, report: PlaybackReport): void {
+    const p = this.engine.get(id)
+    if (p && report.protected && !p.protected) {
+      this.engine.update(id, { protected: true })
+      this.schedulePush()
     }
   }
 
@@ -196,9 +227,13 @@ export class Hub {
       .sendMessage(p.tabId, { type: 'poll', participantId: p.id } satisfies BackgroundMessage, { frameId: p.frameId })
       .then((response) => {
         const r = response as PollResponse | undefined
-        if (r?.ok)
+        if (r?.ok) {
+          this.noteProtected(p.id, r.report)
           this.engine.onReport(p.id, r.report)
-        else this.disconnect(p.id)
+        }
+        else {
+          this.disconnect(p.id)
+        }
       })
       .catch(() => this.disconnect(p.id))
       .finally(() => this.polling.delete(p.id))
@@ -269,6 +304,7 @@ export class Hub {
             favIconUrl: tab?.favIconUrl ?? p.favIconUrl,
           })
           this.engine.connect(p.id, response.report)
+          this.noteProtected(p.id, response.report)
           this.updateTimer()
           this.schedulePush()
           return
@@ -385,6 +421,9 @@ export class Hub {
     this.clients.add(client)
     port.onDisconnect.addListener(() => {
       this.clients.delete(client)
+      client.handoff?.(null)
+      if (client.player)
+        this.schedulePush()
       this.clearHighlights()
       // A popup closed while one of its cards was hovered.
       if (this.hovered?.client === client) {
@@ -416,11 +455,112 @@ export class Hub {
     }
   }
 
+  // ----------------------------------------------------------------- player
+
+  /** The open Unison Player; the newest one if there are several for a moment. */
+  private get player(): UiClient | null {
+    let found: UiClient | null = null
+    for (const client of this.clients) {
+      if (client.player && !client.closing && client.port.sender?.tab?.id !== undefined)
+        found = client
+    }
+    return found
+  }
+
+  private playerView(): PlayerView | null {
+    const client = this.player
+    const tabId = client?.port.sender?.tab?.id
+    return client?.player && tabId !== undefined
+      ? { tabId, participantId: client.player.embedded }
+      : null
+  }
+
+  private async focusTab(tabId: number): Promise<void> {
+    const tab = await browser.tabs.update(tabId, { active: true }).catch(() => undefined)
+    if (tab?.windowId !== undefined)
+      await browser.windows.update(tab.windowId, { focused: true }).catch(() => {})
+  }
+
+  /** Ask a player for its state, kept for the player taking its place. */
+  private async handOff(client: UiClient): Promise<void> {
+    client.closing = true
+    const state = await new Promise<PlayerHandoff | null>((resolve) => {
+      const timer = setTimeout(resolve, HANDOFF_TIMEOUT_MS, null)
+      client.handoff = (answer) => {
+        clearTimeout(timer)
+        resolve(answer)
+      }
+      try {
+        client.port.postMessage({ type: 'handoff' } satisfies BackgroundUiMessage)
+      }
+      catch {
+        resolve(null)
+      }
+    })
+    client.handoff = undefined
+    if (state) {
+      const stored: StoredHandoff = {
+        state,
+        at: Date.now(),
+      }
+      // Kept across service worker restarts: the next player may come a while later.
+      await browser.storage.session.set({ [HANDOFF_KEY]: stored }).catch(() => {})
+    }
+  }
+
+  /** What the last closed player handed over, once. */
+  private async takeHandoff(): Promise<PlayerHandoff | null> {
+    const data = await browser.storage.session.get(HANDOFF_KEY).catch(() => ({} as Record<string, unknown>))
+    const stored = data[HANDOFF_KEY] as StoredHandoff | undefined
+    if (!stored)
+      return null
+    await browser.storage.session.remove(HANDOFF_KEY).catch(() => {})
+    return Date.now() - stored.at < HANDOFF_TTL_MS
+      ? stored.state
+      : null
+  }
+
+  /** One player at a time: the others hand over their state and close. */
+  private async closePlayers(except?: UiClient): Promise<void> {
+    for (const client of [...this.clients]) {
+      if (!client.player || client.closing || client === except)
+        continue
+      await this.handOff(client)
+      const sender = client.port.sender
+      const tabId = sender?.tab?.id
+      if (tabId === undefined)
+        continue
+      if (client.player.embedded !== null)
+        await this.sendToFrame(tabId, sender?.frameId ?? 0, { type: 'close-page-player' })
+      else await browser.tabs.remove(tabId).catch(() => {})
+    }
+    this.schedulePush()
+  }
+
+  /** Open the Unison Player in a tab of its own, or bring it to the front. */
+  private async openPlayerTab(): Promise<void> {
+    const current = this.player
+    const currentTab = current?.port.sender?.tab?.id
+    if (current?.player?.embedded === null && currentTab !== undefined)
+      return this.focusTab(currentTab)
+    await this.closePlayers()
+    const url = browser.runtime.getURL('/player.html')
+    const tabs = await browser.tabs.query({})
+    const open = tabs.find(tab => tab.url?.startsWith(url))
+    if (open?.id !== undefined)
+      await this.focusTab(open.id)
+    else await browser.tabs.create({ url }).catch(() => {})
+  }
+
   /**
    * Open the Unison Player in the page of a video, which shows the video itself in its slot: for videos whose picture
    * can't be mirrored, such as protected ones. The player's script is injected into the video's frame on demand.
    */
   private async openPagePlayer(participantId: string): Promise<void> {
+    const current = this.player
+    const currentTab = current?.port.sender?.tab?.id
+    if (current?.player?.embedded === participantId && currentTab !== undefined)
+      return this.focusTab(currentTab)
     const p = this.engine.get(participantId)
     if (p?.tabId == null || !this.engine.isConnected(p.id))
       return
@@ -436,10 +576,23 @@ export class Hub {
     catch {
       return
     }
+    await this.closePlayers()
     await this.sendToFrame(p.tabId, p.frameId, { type: 'open-page-player', participantId: p.id })
-    const tab = await browser.tabs.update(p.tabId, { active: true }).catch(() => undefined)
-    if (tab?.windowId !== undefined)
-      await browser.windows.update(tab.windowId, { focused: true }).catch(() => {})
+    await this.focusTab(p.tabId)
+  }
+
+  /** A Unison Player connected: it takes over from any other one, with what that one handed over. */
+  private async onPlayerSubscribe(client: UiClient): Promise<void> {
+    await this.closePlayers(client)
+    const state = await this.takeHandoff()
+    if (state) {
+      try {
+        client.port.postMessage({ type: 'restore', state } satisfies BackgroundUiMessage)
+      }
+      catch {
+        // Gone already.
+      }
+    }
   }
 
   private highlighted: { tabId: number, frameId: number } | null = null
@@ -460,6 +613,11 @@ export class Hub {
         if (windowId === undefined)
           break
         client.windowId = windowId
+        if (message.player) {
+          client.player = message.player
+          await this.onPlayerSubscribe(client)
+        }
+        client.subscribed = true
         const [tab] = await browser.tabs.query({ active: true, windowId })
         if (tab?.id !== undefined) {
           this.rememberTab(tab)
@@ -519,18 +677,20 @@ export class Hub {
       }
       case 'focus': {
         const p = this.engine.get(message.participantId)
-        if (p?.tabId != null) {
-          const tab = await browser.tabs.update(p.tabId, { active: true }).catch(() => undefined)
-          if (tab?.windowId !== undefined)
-            await browser.windows.update(tab.windowId, { focused: true }).catch(() => {})
-        }
+        if (p?.tabId != null)
+          await this.focusTab(p.tabId)
         break
       }
       case 'wake':
         await this.wake(message.participantId, client)
         break
-      case 'open-page-player':
-        await this.openPagePlayer(message.participantId)
+      case 'open-player':
+        if (message.participantId === undefined)
+          await this.openPlayerTab()
+        else await this.openPagePlayer(message.participantId)
+        break
+      case 'player-state':
+        client.handoff?.(message.state)
         break
       case 'reopen': {
         const p = this.engine.get(message.participantId)
@@ -605,6 +765,7 @@ export class Hub {
       title: tab.title ?? '',
       favIconUrl: tab.favIconUrl,
       duration: candidate.duration,
+      protected: response.report.protected || undefined,
     }
     if (!this.engine.anchor) {
       this.engine.setAnchor(record, { time: response.report.time, paused: response.report.paused })
@@ -665,6 +826,7 @@ export class Hub {
           : null),
         volume: last?.volume ?? null,
         muted: last?.muted ?? false,
+        protected: !!record.protected || !!last?.protected,
       }
     })
 
@@ -712,10 +874,13 @@ export class Hub {
       highlighted: hovered && engine.get(hovered)
         ? hovered
         : null,
+      player: this.playerView(),
     }
   }
 
   private push(client: UiClient): void {
+    if (!client.subscribed)
+      return
     const message: BackgroundUiMessage = {
       type: 'state',
       state: this.view(client.windowId),

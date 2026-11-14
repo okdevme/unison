@@ -1,3 +1,4 @@
+import type { LayoutEntry, Order } from './layout'
 import type { ApplyCommand, Candidate, ParticipantStatus, Phase, PlaybackReport, Role, UserEvent } from './types'
 
 // ------------------------------------------------------ content -> background
@@ -27,6 +28,8 @@ export type BackgroundMessage
      * page player script must have been injected into the frame first.
      */
     | { type: 'open-page-player', participantId: string }
+    /** Close the page player of this frame, if open: another player takes over. */
+    | { type: 'close-page-player' }
 
 export type BindResponse = { ok: true, report: PlaybackReport } | { ok: false }
 export type PollResponse = { ok: true, report: PlaybackReport } | { ok: false }
@@ -60,6 +63,8 @@ export interface ParticipantView {
   /** Volume of the video in its tab, 0..1; null when it is not connected. */
   volume: number | null
   muted: boolean
+  /** The video is protected (DRM): it can't be mirrored, only watched in its page. */
+  protected: boolean
 }
 
 export type TabKind = 'candidate' | 'extension' | 'player'
@@ -87,11 +92,35 @@ export interface ViewState {
   activeTab: ActiveTabView | null
   /** Participant whose card is hovered in any Unison UI. */
   highlighted: string | null
+  /** The Unison Player, if open; there is one at a time. */
+  player: PlayerView | null
+}
+
+export interface PlayerView {
+  tabId: number
+  /** Set when the player is open in the page of this video (embedded), null in a tab of its own. */
+  participantId: string | null
+}
+
+/**
+ * What a player hands over to the one taking its place (another page or a tab of its own): its unsaved layouts and
+ * what it was showing, so that moving the player doesn't start it over.
+ */
+export interface PlayerHandoff {
+  layouts: LayoutEntry[]
+  selected: string
+  previous: string | null
+  mode: 'player' | 'edit'
+  order: Order
+  hidden: string[]
 }
 
 export type UiMessage
-  /** A UI in a page (the page player) can't tell its window: the window of its tab is taken then. */
-  = | { type: 'subscribe', windowId?: number }
+  /**
+   * A UI in a page (the page player) can't tell its window: the window of its tab is taken then. A Unison Player tells
+   * that it is one, and the video it is embedded with.
+   */
+  = | { type: 'subscribe', windowId?: number, player?: { embedded: string | null } }
     | { type: 'add', tabId: number, frameId: number, candidateId: string }
     | { type: 'remove', participantId: string }
     | { type: 'reset' }
@@ -108,8 +137,13 @@ export type UiMessage
      * the UI.
      */
     | { type: 'wake', participantId: string }
-    /** Watch in the page of a video whose picture can't be mirrored: the Unison Player opens there (page player). */
-    | { type: 'open-page-player', participantId: string }
+    /**
+     * Open the Unison Player, or bring it to the front: in the page of a video (embedded, for videos whose picture can't
+     * be mirrored), or in a tab of its own without `participantId`. A player open elsewhere hands over and closes.
+     */
+    | { type: 'open-player', participantId?: string }
+    /** A player's answer to `handoff`. */
+    | { type: 'player-state', state: PlayerHandoff }
     | { type: 'toggle', participantId: string }
     /** Pause a synced video apart from the others, or resume it at the current timeline position. */
     | { type: 'set-paused', participantId: string, paused: boolean }
@@ -120,7 +154,12 @@ export type UiMessage
     | { type: 'seek', time: number }
     | { type: 'set-rate', rate: number }
 
-export interface BackgroundUiMessage { type: 'state', state: ViewState }
+export type BackgroundUiMessage
+  = | { type: 'state', state: ViewState }
+    /** To a player about to be closed for another one: answer with `player-state`. */
+    | { type: 'handoff' }
+    /** To a player taking over: what the previous one handed over. Sent before the first state. */
+    | { type: 'restore', state: PlayerHandoff }
 
 // --------------------------------------------------- player <-> content script
 

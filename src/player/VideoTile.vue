@@ -2,7 +2,7 @@
 import type { Mirror } from './mirror'
 import type { Rect } from '@/core/layout'
 import type { ParticipantView } from '@/core/protocol'
-import { Loader2, MonitorPause, MonitorX, RotateCcw, ShieldOff } from '@lucide/vue'
+import { Loader2, MonitorPause, MonitorX, RotateCcw, ShieldOff, SquareArrowOutUpRight } from '@lucide/vue'
 import { computed, onBeforeUnmount, ref, watch, watchPostEffect } from 'vue'
 import { Button } from '@/components/ui/button'
 import { formatTime } from '@/lib/time'
@@ -99,9 +99,9 @@ const notice = computed(() => {
   if (m?.issue === 'protected')
     return { icon: ShieldOff, text: 'This video is protected: it can only be watched in its tab.', action: 'openPage' as const }
   if (m?.issue === 'cross-origin')
-    return { icon: ShieldOff, text: 'This site doesn’t let other tabs show its video. It keeps playing in its tab.', action: 'openPage' as const }
+    return { icon: ShieldOff, text: 'This site doesn\'t let other tabs show its video: it can only be watched in its tab.', action: 'openPage' as const }
   if (m?.issue === 'unsupported')
-    return { icon: MonitorX, text: 'This browser can’t show this video here. It keeps playing in its tab.', action: 'openPage' as const }
+    return { icon: MonitorX, text: 'This browser can\'t show this video here: it can only be watched in its tab.', action: 'openPage' as const }
   if (m?.frozen)
     return { icon: MonitorPause, text: 'The browser paused this picture while its tab is in the background.', action: 'wake' as const }
   if (!m?.stream)
@@ -178,7 +178,8 @@ const captionSize = computed(() => `${Math.min(40, Math.max(11, props.picture.h 
         Open the video
       </Button>
       <Button v-else-if="notice.action === 'openPage'" size="sm" variant="secondary" data-no-drag @click.stop="emit('openPage')">
-        Watch in its tab
+        Watch in tab
+        <SquareArrowOutUpRight />
       </Button>
     </div>
 

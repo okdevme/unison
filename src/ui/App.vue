@@ -24,21 +24,12 @@ function openSidePanel() {
   void opened?.then(() => window.close())
 }
 
-/** One player tab: an open one is brought to the front. */
-async function openPlayer() {
-  const url = browser.runtime.getURL('/player.html')
-  const tabs = await browser.tabs.query({})
-  const open = tabs.find(tab => tab.url?.startsWith(url))
-  if (open?.id !== undefined) {
-    await browser.tabs.update(open.id, { active: true })
-    if (open.windowId !== undefined)
-      await browser.windows.update(open.windowId, { focused: true })
-  }
-  else {
-    await browser.tabs.create({ url })
-  }
+/** One player at a time: the hub opens it, or brings the open one to the front. */
+function openPlayer(participantId?: string) {
+  send({ type: 'open-player', participantId })
+  // The message is on its way once posted; closing the popup doesn't take it back.
   if (props.mode === 'popup')
-    window.close()
+    setTimeout(() => window.close(), 50)
 }
 </script>
 

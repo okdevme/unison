@@ -20,6 +20,8 @@ const props = defineProps<{
   mini?: boolean
   /** See-through background, for cards shown over videos. */
   translucent?: boolean
+  /** The Unison Player is open in the page of this video. */
+  embedded?: boolean
 }>()
 const emit = defineEmits<{
   hover: [on: boolean]
@@ -41,6 +43,11 @@ const host = computed(() => {
   }
 })
 const name = computed(() => p.value.title || host.value || 'Video')
+const shield = computed(() => (props.embedded
+  ? 'embedded'
+  : p.value.protected
+    ? 'protected'
+    : null))
 </script>
 
 <template>
@@ -52,6 +59,7 @@ const name = computed(() => p.value.title || host.value || 'Video')
     :highlighted="highlighted"
     :translucent="translucent"
     :main="isAnchor"
+    :shield="shield"
     :mini="mini"
     actions-align="top"
     @mouseenter="emit('hover', true)"

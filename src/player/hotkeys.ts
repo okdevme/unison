@@ -100,6 +100,11 @@ export const playerHotkeys = defineAppHotkeys({
     meta: { name: 'Subtitles', group: 'View' },
     options: { requireReset: true },
   },
+  // Only in a page (embedded player), after full screen and edit mode had theirs.
+  'view.close': {
+    hotkey: 'Escape',
+    meta: { name: 'Close the player', group: 'View' },
+  },
   'view.shortcuts': {
     hotkey: '?',
     meta: { name: 'Keyboard shortcuts', group: 'View' },

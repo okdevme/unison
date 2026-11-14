@@ -18,6 +18,13 @@
       const video = document.querySelector('video')
       document.title = `Fixture ${params.get('name') ?? 'video'}`
       if (params.has('slow')) video.src = '/clock.webm?slow=1'
+      // ?drm=1: media keys set on the video, as protected (DRM) players do. Clear Key, so the picture still plays.
+      if (params.has('drm')) {
+        navigator.requestMediaKeySystemAccess('org.w3.clearkey', [{
+          initDataTypes: ['webm'],
+          videoCapabilities: [{ contentType: 'video/webm; codecs="vp9"' }],
+        }]).then(access => access.createMediaKeys()).then(keys => video.setMediaKeys(keys))
+      }
       // ?subs=track: a native subtitle track; ?subs=dom: subtitles drawn by the page in animation frames, next to
       // disabled tracks named like subtitles, like custom players (Vidstack) do.
       if (params.get('subs') === 'track') {

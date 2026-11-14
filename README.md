@@ -59,11 +59,18 @@ slot remain in the layout's video list and can be dragged onto an existing slot 
   (Chromium, through the Keyboard Lock API).
 - `?` lists every keyboard shortcut; playback keys follow YouTube (`K`/`Space`, `J`/`L`, arrows, `0`–`9`, `<`/`>`,
   `,`/`.`, `F`, `C`).
-- **Watch in its tab**: videos whose picture can't be shown in the player tab (protected/DRM videos such as Prime
-  Video, cross-origin videos without CORS) get this button on their tile. It opens the Unison Player inside that
-  video's own page, covering it, with the page's video in its slot and the other videos mirrored next to it. The
-  player works there as in its own tab (layouts, edit mode, menus, shortcuts, full screen); its close button (×)
-  puts the video back into the page's own player, still playing.
+- **Protected videos** (DRM, such as Prime Video or Netflix) are marked with a red shield on their cards, green
+  while the Unison Player is open in their page. Their picture can't be shown in the player tab, so with one in the
+  session, **Open Unison Player** opens the player inside that video's own page, covering it, with the page's video in
+  its slot and the other videos mirrored next to it. With several, it asks which page first (the button reads "Open
+  Unison Player…"); its menu still opens the player in a separate tab. Tiles of such videos (and of cross-origin
+  videos without CORS) have **Watch in its tab**, which moves the player there. The player works in a page as in its
+  own tab (layouts, edit mode, menus, shortcuts, full screen); the × next to its name at the top left, or `Esc`
+  (after leaving full screen and edit mode), puts the video back into the page's own player, still playing.
+- **One player at a time**: opening it elsewhere closes the open one, which hands its unsaved layouts, undo history,
+  selected layout and mode over to the new one. Unsaved layouts are only dropped when the player is closed by hand
+  (closing its tab or page asks first, as does × with unsaved layouts). The open button brings an open player to the
+  front, and is left out in the player's own tab.
 
 ## How it works
 
@@ -109,7 +116,12 @@ content script (every frame) ── runtime messages ──► background (SyncE
   of a top-layer `<unison-player>` element and moves the page's own `<video>` into its slot with `moveBefore`
   (which keeps playback and protected sessions going), and back on close. Nothing in it is specific to a site.
   Content scripts can't reach other tabs, so its mirror connections go through the background
-  (`src/background/relay.ts`).
+  (`src/background/relay.ts`). A video counts as protected once its element has media keys or met encrypted media
+  (`PlaybackReport.protected`, remembered on the participant).
+- **Players** tell the background they are one when they subscribe (`player.embedded`: the video of their page, or
+  null in a tab of their own); the hub keeps one open, exposed as `ViewState.player`. Before closing one for another,
+  it asks for its state (`handoff` → `player-state`), keeps it in `storage.session` for a minute, and sends it to the
+  next player before its first state (`restore`).
 
 ### Persistence and reconnection
 

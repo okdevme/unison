@@ -1,16 +1,7 @@
-import type { Layout, LayoutData } from '@/core/layout'
+import type { Layout, LayoutData, LayoutEntry } from '@/core/layout'
 import { cloneLayout, copyName, sameLayout } from '@/core/layout'
 
-/** A saved or new layout with its unsaved changes and undo history. */
-export interface LayoutEntry {
-  id: string
-  /** Last saved version, null while the layout was never saved. */
-  saved: LayoutData | null
-  /** State with unsaved changes, null when there are none. */
-  draft: LayoutData | null
-  past: LayoutData[]
-  future: LayoutData[]
-}
+export type { LayoutEntry }
 
 export type Pending = 'new' | 'changed' | null
 
@@ -223,6 +214,28 @@ export class LayoutLibrary {
         kept.splice(Math.min(i, kept.length), 0, entry(layout.id, strip(layout)))
     })
     this.entries = kept
+  }
+
+  /** Every layout with its unsaved changes and history, to hand over to another player. */
+  snapshot(): LayoutEntry[] {
+    return this.entries.map(e => ({
+      id: e.id,
+      saved: e.saved && cloneLayout(e.saved),
+      draft: e.draft && cloneLayout(e.draft),
+      past: e.past.map(cloneLayout),
+      future: e.future.map(cloneLayout),
+    }))
+  }
+
+  /** Take over what another player handed over; `sync` then brings in what was saved since. */
+  restore(entries: readonly LayoutEntry[]): void {
+    this.entries = entries.map(e => ({
+      id: e.id,
+      saved: e.saved && cloneLayout(e.saved),
+      draft: e.draft && cloneLayout(e.draft),
+      past: e.past.map(cloneLayout),
+      future: e.future.map(cloneLayout),
+    }))
   }
 
   private persist(): void {

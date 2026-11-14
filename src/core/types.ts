@@ -50,6 +50,8 @@ export interface PlaybackReport {
   /** 0..1, independent of `muted`. */
   volume: number
   muted: boolean
+  /** The video is protected (DRM, encrypted media): its picture can't be read, only shown by its page. */
+  protected: boolean
 }
 
 export type UserEventKind = 'play' | 'started' | 'pause' | 'seek' | 'rate'
@@ -93,6 +95,8 @@ export interface ParticipantRecord {
   offset: number | null
   /** A follower paused apart from the timeline: it keeps its offset, but is not synced until resumed. */
   paused?: boolean
+  /** The video was seen protected (DRM): remembered while it is disconnected. */
+  protected?: boolean
 }
 
 export interface Clock {

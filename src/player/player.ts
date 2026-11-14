@@ -1,7 +1,7 @@
 import type { InjectionKey } from 'vue'
 import type { PlayerPrefs } from './storage'
-import type { Aspect, LayoutData, Order, Rect, Size, Slot } from '@/core/layout'
-import type { ParticipantView, UiMessage, ViewState } from '@/core/protocol'
+import type { Aspect, Layout, LayoutData, Order, Rect, Size, Slot } from '@/core/layout'
+import type { ParticipantView, PlayerHandoff, UiMessage, ViewState } from '@/core/protocol'
 import type { ParticipantStatus } from '@/core/types'
 import { useDebounceFn, useRafFn, useWindowSize } from '@vueuse/core'
 import { computed, inject, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue'
@@ -102,15 +102,34 @@ function usePlayhead(state: () => ViewState | null) {
 }
 
 function createPlayer() {
-  const { state, send } = useUnison()
+  /** Set when the player is mounted in the page of a video (the page player). */
+  const embed = useEmbed()
+  /** What the previous player handed over, until applied. */
+  let handedOver: PlayerHandoff | null = null
+  /** This player handed its state over to another one, which takes its place: its drafts live on there. */
+  const handedOff = ref(false)
+  const { state, send } = useUnison({
+    player: { embedded: embed?.participantId ?? null },
+    onMessage: (message) => {
+      if (message.type === 'handoff') {
+        handedOff.value = true
+        send({
+          type: 'player-state',
+          state: snapshot(),
+        })
+      }
+      // Only before the first state: a reconnecting player keeps its own.
+      else if (message.type === 'restore' && !state.value) {
+        handedOver = message.state
+      }
+    },
+  })
   const dialogs = createDialogs()
 
   const participants = computed(() => state.value?.participants ?? [])
   const byId = computed(() => new Map(participants.value.map(p => [p.id, p])))
   const anchor = computed(() => participants.value.find(p => p.role === 'anchor') ?? null)
   const followers = computed(() => participants.value.filter(p => p.role === 'follower'))
-  /** Set when the player is mounted in the page of a video (the page player). */
-  const embed = useEmbed()
   const mirrors = useMirrors(() => participants.value, embed)
 
   /** Layouts this tab wrote: their change events are not news. */
@@ -125,6 +144,8 @@ function createPlayer() {
   })) as unknown as LayoutLibrary
   const prefs = reactive<PlayerPrefs>({ layout: AUTO, subtitles: true, mains: {} })
   const ready = ref(false)
+  /** Saved layouts as last read from storage. */
+  let stored: readonly Layout[] = []
   /** Stored prefs are replaced only once they were loaded. */
   function persistPrefs() {
     if (ready.value)
@@ -149,16 +170,18 @@ function createPlayer() {
   const screenAspect = aspectOf(screen.width, screen.height)
 
   onMounted(async () => {
-    const [layouts, stored] = await Promise.all([
+    const [layouts, storedPrefs] = await Promise.all([
       loadLayouts(),
       loadPrefs(),
     ])
+    stored = layouts
     library.sync(layouts)
-    Object.assign(prefs, stored)
+    Object.assign(prefs, storedPrefs)
     ready.value = true
   })
   // Another player tab saved layouts.
   const unwatch = watchLayouts((layouts) => {
+    stored = layouts
     if (!written.includes(JSON.stringify(layouts)))
       library.sync(layouts)
   })
@@ -657,11 +680,41 @@ function createPlayer() {
     hidden.value = participants.value.filter(p => hiddenKeys.has(p.urlKey)).map(p => p.id)
   }
 
+  /** Carry on where the previous player was. */
+  function takeOver(from: PlayerHandoff) {
+    library.restore(from.layouts)
+    library.sync(stored)
+    selected.value = from.selected === AUTO || library.get(from.selected)
+      ? from.selected
+      : AUTO
+    previous.value = from.previous
+    mode.value = from.mode
+    order.value = [...from.order]
+    hidden.value = [...from.hidden]
+  }
+
+  function snapshot(): PlayerHandoff {
+    // Plain copies: the state is reactive.
+    return JSON.parse(JSON.stringify({
+      layouts: library.snapshot(),
+      selected: selected.value,
+      previous: previous.value,
+      mode: mode.value,
+      order: order.value,
+      hidden: hidden.value,
+    } satisfies PlayerHandoff)) as PlayerHandoff
+  }
+
   watch([participants, ready], () => {
     if (!ready.value || !state.value)
       return
     const key = anchor.value?.urlKey ?? null
-    if (key !== main) {
+    if (handedOver) {
+      main = key
+      takeOver(handedOver)
+      handedOver = null
+    }
+    else if (key !== main) {
       main = key
       restore(key)
     }
@@ -768,6 +821,22 @@ function createPlayer() {
     send({ type: 'hover', participantId: id })
   }
 
+  /** Close the embedded player, back to the page. Unsaved layouts are lost then: asked first. */
+  async function close() {
+    if (!embed)
+      return
+    if (library.hasPending && !handedOff.value) {
+      const ok = await dialogs.ask({
+        title: 'Close the player?',
+        description: 'Unsaved layouts will be lost.',
+        action: 'Close',
+      })
+      if (!ok)
+        return
+    }
+    embed.close()
+  }
+
   async function remove(id: string) {
     const p = byId.value.get(id)
     if (p && (await confirmRemove(p)))
@@ -784,6 +853,7 @@ function createPlayer() {
     followers,
     mirrors,
     embed,
+    handedOff,
     library,
     prefs,
     ready,
@@ -842,6 +912,7 @@ function createPlayer() {
     toggleSubtitles,
     hover,
     remove,
+    close,
   })
 }
 

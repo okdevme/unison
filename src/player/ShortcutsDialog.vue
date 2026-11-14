@@ -9,10 +9,13 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Kbd } from '@/components/ui/kbd'
+import { useEmbed } from './embed'
 
 const emit = defineEmits<{ close: [] }>()
 
 const list = useAppHotkeyList()
+/** Closing the player is for a player in a page only. */
+const embedded = !!useEmbed()
 
 interface Group {
   name: string
@@ -24,7 +27,7 @@ const groups = computed(() => {
   const result: { name: string, rows: { name: string, keys: string[] }[] }[] = []
   for (const item of list.value) {
     const hotkey = item.appHotkey.hotkey
-    if (!hotkey)
+    if (!hotkey || (item.appHotkey.id === 'view.close' && !embedded))
       continue
     const group = String(item.appHotkey.meta?.group ?? 'Other')
     let entry = result.find(g => g.name === group)

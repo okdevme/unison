@@ -8,6 +8,7 @@ import { MAX_SLOTS } from '@/core/layout'
 import { cn } from '@/lib/utils'
 import ParticipantCard from '@/ui/ParticipantCard.vue'
 import Tip from '@/ui/Tip.vue'
+import { useEmbed } from './embed'
 import { isInactive } from './player'
 
 /**
@@ -34,7 +35,7 @@ const emit = defineEmits<{
   create: []
   hover: [on: boolean]
 }>()
-
+const embed = useEmbed()
 /** Dimmed like its picture on the canvas: hidden, inactive in the player, or without a slot. */
 const dimmed = computed(() => props.row.hidden || !props.row.slot
   || (props.dimInactive && !!props.row.participant && isInactive(props.row.participant.status)))
@@ -83,6 +84,7 @@ const dimmed = computed(() => props.row.hidden || !props.row.slot
         mini
         :participant="row.participant"
         :active="false"
+        :embedded="embed?.participantId === row.participant.id"
       >
         <template #handle>
           <div
