@@ -109,7 +109,7 @@ const notice = computed(() => {
   return null
 })
 
-const inactiveNow = computed(() => props.hidden || isInactive(props.participant.status))
+const inactiveNow = computed(() => props.hidden || notice.value != null || isInactive(props.participant.status))
 
 /** Why the video doesn't follow the timeline. */
 const idle = computed(() => {
