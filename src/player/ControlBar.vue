@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { Captions, CaptionsOff, Maximize, Minimize, Pause, Play, RotateCcw } from '@lucide/vue'
-import { useFullscreen } from '@vueuse/core'
+import { Captions, CaptionsOff, Maximize, Minimize, Pause, Play, RotateCcw, X } from '@lucide/vue'
 import { computed } from 'vue'
 import { Button } from '@/components/ui/button'
 import { formatTime } from '@/lib/time'
 import Tip from '@/ui/Tip.vue'
+import { usePlayerFullscreen } from './embed'
 import LayoutSelect from './LayoutSelect.vue'
 import { usePlayer } from './player'
 import SpeedMenu from './SpeedMenu.vue'
@@ -17,7 +17,7 @@ const emit = defineEmits<{ menu: [open: boolean] }>()
 
 const player = usePlayer()
 const shortcut = useShortcut()
-const { isFullscreen, toggle: toggleFullscreen } = useFullscreen()
+const { isFullscreen, toggle: toggleFullscreen } = usePlayerFullscreen()
 
 const playLabel = computed(() => (player.phase !== 'paused'
   ? 'Pause'
@@ -71,6 +71,11 @@ const playLabel = computed(() => (player.phase !== 'paused'
           <Button variant="ghost" size="icon" aria-label="Full screen" @click="toggleFullscreen()">
             <Minimize v-if="isFullscreen" class="size-5" />
             <Maximize v-else class="size-5" />
+          </Button>
+        </Tip>
+        <Tip v-if="player.embed" text="Close the player and return to the page">
+          <Button variant="ghost" size="icon" aria-label="Close the player" @click="player.embed.close()">
+            <X class="size-5" />
           </Button>
         </Tip>
       </div>

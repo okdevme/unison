@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import type { PlayerHotkey } from './hotkeys'
 import { HotkeysProvider, useAppHotkeys, useHotkeys } from '@tanstack/vue-hotkeys'
-import { useEventListener, useFullscreen } from '@vueuse/core'
+import { useEventListener } from '@vueuse/core'
 import { ref } from 'vue'
 import AspectDialog from './AspectDialog.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import EditMode from './EditMode.vue'
+import { usePlayerFullscreen } from './embed'
 import NameDialog from './NameDialog.vue'
 import { providePlayer } from './player'
 import PlayerMode from './PlayerMode.vue'
@@ -14,7 +15,7 @@ import { useMenuOpen } from './useMenuOpen'
 
 const player = providePlayer()
 const hotkeys = useAppHotkeys()
-const { toggle: toggleFullscreen } = useFullscreen()
+const { toggle: toggleFullscreen } = usePlayerFullscreen()
 const shortcuts = ref(false)
 const menuOpen = useMenuOpen()
 

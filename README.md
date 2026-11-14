@@ -7,20 +7,20 @@ reacts to. Works with any site that uses a regular `<video>` element; no per-sit
 
 1. Open a tab with a video, open Unison (toolbar icon) and press **Use as main video**.
 2. Open the other video in another tab, open Unison and press **Add to sync**.
-3. Set the offset — the main video position at which the second video starts:
+3. Set **Starts at**, the main video position at which the second video starts:
    - type it (`83.5`, `1:23.5`, `1:02:03`, negative values allowed),
    - press **Match current** to line up the current positions, or
    - just start the second video at the right moment while the main video plays.
-4. Fine-tune with the chevron buttons around the offset: left ones add 100 ms / 1 s (this video falls behind), right
-   ones subtract them (this video moves ahead). The **×** next to the offset clears it to set it again.
+4. Fine-tune with the chevron buttons around it: left ones (**Delay video**) add 100 ms / 1 s, so this video falls
+   behind; right ones (**Advance video**) subtract them, so it moves ahead. **Clear** (×) empties it to set it again.
 
-Offsets are remembered per main video / synced video pair: adding the same pair again restores the last offset.
-Clearing an offset with **×** also forgets it.
+Start times are remembered per main video / synced video pair: adding the same pair again restores the last one.
+Clearing it also forgets it.
 
 After that, play / pause / seek / speed changes on **any** synced video are mirrored to all others. If a video
-buffers or shows an ad, the others pause and everything resumes together with the offsets intact.
+buffers or shows an ad, the others pause and everything resumes together, still lined up.
 
-The pause button in a synced video's card pauses only that video: it keeps its offset, shows as **Paused** and
+The pause button in a synced video's card pauses only that video: it keeps its start time, shows as **Paused** and
 takes no part in the sync until it is played again, from its card or in its own tab. It then jumps to the current
 position of the others. Played in its tab while the others are paused, it starts them too, as any synced video does.
 
@@ -45,7 +45,7 @@ slot remain in the layout's video list and can be dragged onto an existing slot 
   of the shown one: drag a slot by its number to reorder the slots (and their stacking), drag a video by its handle
   onto another slot to swap them, the eye hides a video while it keeps playing and its place, **+** adds a slot for
   a video that has none. While it is open the canvas shows the slots as the editor does. Hovering a video shows its
-  card with the offset controls. Videos can be dragged and resized right away; edges and centers snap, resizing keeps
+  card with its start time controls. Videos can be dragged and resized right away; edges and centers snap, resizing keeps
   the picture ratio unless Ctrl is held. A click plays or pauses, a double click toggles full screen. Inactive videos,
   which take no part in the sync right now (awaiting their offset, reconnecting, paused on their own, before their
   start or after their end) and hidden videos are hidden while the controls are (Auto then leaves no place for them), and faded until
@@ -59,6 +59,11 @@ slot remain in the layout's video list and can be dragged onto an existing slot 
   (Chromium, through the Keyboard Lock API).
 - `?` lists every keyboard shortcut; playback keys follow YouTube (`K`/`Space`, `J`/`L`, arrows, `0`–`9`, `<`/`>`,
   `,`/`.`, `F`, `C`).
+- **Watch in its tab**: videos whose picture can't be shown in the player tab (protected/DRM videos such as Prime
+  Video, cross-origin videos without CORS) get this button on their tile. It opens the Unison Player inside that
+  video's own page, covering it, with the page's video in its slot and the other videos mirrored next to it. The
+  player works there as in its own tab (layouts, edit mode, menus, shortcuts, full screen); its close button (×)
+  puts the video back into the page's own player, still playing.
 
 ## How it works
 
@@ -95,9 +100,16 @@ content script (every frame) ── runtime messages ──► background (SyncE
   Pictures no tile shows are paused. In Chrome the player draws the received frames into canvases
   (`src/player/picture.ts`) rather than playing them in `<video>` elements: Chrome halves the screen's refresh rate
   once two WebRTC videos are on screen, and frames arrive unevenly (captured unevenly by the tabs, then encoded and
-  sent). Each frame is drawn in the animation frame closest to an even grid of the video's frame rate
-  (`src/core/pacing.ts`), which holds pictures back by up to 50 ms. Layout geometry lives in `src/core/layout.ts`;
-  saved layouts and player preferences are kept in `storage.local`.
+  sent). Frames are paced by their capture timestamps (RTP) on an even grid and held back by a small lag covering
+  how unevenly they arrive, about 25 ms, at most 50 ms (`FrameSchedule` in `src/core/pacing.ts`); each is drawn in
+  the first animation frame from when it is due. Layout geometry lives in `src/core/layout.ts`; saved layouts and
+  player preferences are kept in `storage.local`.
+- **Page player** (`src/page-player`, script `page-player.js`) is the same player mounted in the page of a video that
+  can't be mirrored. The background injects it into the video's frame on demand; it mounts in a closed shadow root
+  of a top-layer `<unison-player>` element and moves the page's own `<video>` into its slot with `moveBefore`
+  (which keeps playback and protected sessions going), and back on close. Nothing in it is specific to a site.
+  Content scripts can't reach other tabs, so its mirror connections go through the background
+  (`src/background/relay.ts`).
 
 ### Persistence and reconnection
 
@@ -116,7 +128,8 @@ pnpm dev              # Chrome with HMR
 pnpm dev:firefox      # Firefox
 pnpm test             # unit tests (Vitest)
 pnpm test:e2e         # builds Chrome and runs Playwright tests against fixture pages
-pnpm typecheck          # type check
+pnpm typecheck       # type check (vue-tsc)
+pnpm lint             # ESLint (pnpm lint:fix to autofix)
 ```
 
 Builds and store archives:
@@ -161,8 +174,10 @@ pnpm promo:render --theme light   # promo/out/light/*.png; pass scene ids to ren
 - After a browser restart, the browser may block programmatic playback until you click a video once; such videos
   are marked “Needs a click”.
 - Unison Player:
-  - Protected (DRM) videos and cross-origin videos served without CORS can't be shown; they keep playing in their
-    tabs.
+  - Protected (DRM) videos and cross-origin videos served without CORS can't be shown in the player tab; they keep
+    playing in their tabs and can be watched with the others there (**Watch in its tab**).
+  - The page player covers only the frame of its video: for a video inside an iframe it fills that iframe. Pages
+    that replace their `<video>` element (next episode, some ads) and Firefox are not handled or tested yet.
   - Chrome stops decoding videos whose tab stayed in the background for a while before the player started showing
     them. The player detects the still picture and offers **Show picture**, which flashes the tab once.
   - Pictures show slightly later than the sound of the tabs: about 10 ms to encode, 10 ms in WebRTC's jitter buffer

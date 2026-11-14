@@ -14,7 +14,7 @@ export function useUnison() {
   let retry: ReturnType<typeof setTimeout> | null = null
 
   function connect() {
-    if (disposed || windowId.value === null)
+    if (disposed)
       return
     port = browser.runtime.connect({ name: UI_PORT })
     connected.value = true
@@ -30,7 +30,8 @@ export function useUnison() {
       if (!disposed)
         retry = setTimeout(connect, 300)
     })
-    port.postMessage({ type: 'subscribe', windowId: windowId.value } satisfies UiMessage)
+    // Without a window (the page player), the hub takes the window of the tab.
+    port.postMessage({ type: 'subscribe', windowId: windowId.value ?? undefined } satisfies UiMessage)
   }
 
   function send(message: UiMessage) {
@@ -38,8 +39,11 @@ export function useUnison() {
   }
 
   onMounted(async () => {
-    const win = await browser.windows.getCurrent()
-    windowId.value = win.id ?? null
+    // Content scripts (the page player) have no `windows` API.
+    if (browser.windows) {
+      const win = await browser.windows.getCurrent()
+      windowId.value = win.id ?? null
+    }
     connect()
   })
 

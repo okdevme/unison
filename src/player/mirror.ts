@@ -1,9 +1,10 @@
 import type { Browser } from 'wxt/browser'
+import type { Embed } from './embed'
 import type { Size } from '@/core/encoding'
-import type { MirrorEvent, MirrorIssue, MirrorRequest, ParticipantView } from '@/core/protocol'
-import { onScopeDispose, shallowReactive, watch } from 'vue'
+import type { MirrorEvent, MirrorIssue, MirrorRelayTarget, MirrorRequest, ParticipantView } from '@/core/protocol'
+import { onScopeDispose, shallowReactive, watch, watchEffect } from 'vue'
 import { browser } from 'wxt/browser'
-import { MIRROR_PORT } from '@/core/protocol'
+import { MIRROR_PORT, MIRROR_RELAY_PORT } from '@/core/protocol'
 
 /** The picture of a video in Unison, received from its tab. */
 export interface Mirror {
@@ -31,6 +32,15 @@ const MAX_RETRY_MS = 8000
  */
 const GROW_DELAY_MS = 250
 const SHRINK_DELAY_MS = 3000
+
+/** A port to the content script of a frame; through the background where tabs can't be reached (the page player). */
+function connectFrame(tabId: number, frameId: number): Browser.runtime.Port {
+  if (browser.tabs?.connect)
+    return browser.tabs.connect(tabId, { frameId, name: MIRROR_PORT })
+  const port = browser.runtime.connect({ name: MIRROR_RELAY_PORT })
+  port.postMessage({ tabId, frameId } satisfies MirrorRelayTarget)
+  return port
+}
 
 /** One connection to a tab at a time, reconnecting until closed. */
 class MirrorSink {
@@ -91,7 +101,7 @@ class MirrorSink {
   private connect(): void {
     if (this.closed)
       return
-    const port = browser.tabs.connect(this.tabId, { frameId: this.frameId, name: MIRROR_PORT })
+    const port = connectFrame(this.tabId, this.frameId)
     const pc = new RTCPeerConnection()
     this.port = port
     this.pc = pc
@@ -194,8 +204,14 @@ class MirrorSink {
   }
 }
 
-/** Pictures of the videos in Unison, by participant id. Connects while a video is bound in its tab. */
-export function useMirrors(participants: () => readonly ParticipantView[]): ReadonlyMap<string, Mirror> {
+/**
+ * Pictures of the videos in Unison, by participant id. Connects while a video is bound in its tab. The video of the
+ * page the player is embedded in (`embed`) is shown by the page itself: only its size and subtitles are taken.
+ */
+export function useMirrors(
+  participants: () => readonly ParticipantView[],
+  embed: Embed | null = null,
+): ReadonlyMap<string, Mirror> {
   const mirrors = shallowReactive(new Map<string, Mirror>())
   const sinks = new Map<string, MirrorSink>()
   /** Sizes shown by each tile, by participant id. */
@@ -251,7 +267,7 @@ export function useMirrors(participants: () => readonly ParticipantView[]): Read
         })
         mirrors.set(p.id, state)
       }
-      const live = p.tabId !== null && p.status !== 'disconnected'
+      const live = p.tabId !== null && p.status !== 'disconnected' && p.id !== embed?.participantId
       const sink = sinks.get(p.id)
       if (sink && (!live || sink.tabId !== p.tabId || sink.frameId !== p.frameId))
         stop(p.id)
@@ -259,6 +275,17 @@ export function useMirrors(participants: () => readonly ParticipantView[]): Read
         sinks.set(p.id, new MirrorSink(p.id, p.tabId!, p.frameId, state, () => viewOf(p.id)))
     }
   }, { immediate: true })
+
+  if (embed) {
+    watchEffect(() => {
+      const state = mirrors.get(embed.participantId)
+      if (!state)
+        return
+      state.width = embed.size.value.width
+      state.height = embed.size.value.height
+      state.subtitles = embed.subtitles.value
+    })
+  }
 
   onScopeDispose(() => {
     for (const id of [

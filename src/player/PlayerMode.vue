@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { Clapperboard, Loader2 } from '@lucide/vue'
-import { useElementBounding, useFullscreen, useIdle } from '@vueuse/core'
+import { useElementBounding, useIdle } from '@vueuse/core'
 import { computed, onBeforeUnmount, ref, watchEffect } from 'vue'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import ControlBar from './ControlBar.vue'
+import { usePlayerFullscreen } from './embed'
 import LayoutCanvas from './LayoutCanvas.vue'
 import { usePlayer } from './player'
 import VideoOverlay from './VideoOverlay.vue'
@@ -11,7 +12,7 @@ import VideoTile from './VideoTile.vue'
 
 /** Watching: the videos fill the window, controls show on activity. Videos can be moved and resized right here. */
 const player = usePlayer()
-const { toggle: toggleFullscreen } = useFullscreen()
+const { toggle: toggleFullscreen } = usePlayerFullscreen()
 const { idle } = useIdle(2500)
 const interacting = ref(false)
 const menus = ref(0)
@@ -88,7 +89,7 @@ function doubleTap() {
           :inactive="hovered && controls ? 'show' : controls ? 'fade' : 'hide'"
           @wake="player.wake(view.participant!.id)"
           @reopen="player.send({ type: 'reopen', participantId: view.participant!.id })"
-          @focus="player.send({ type: 'focus', participantId: view.participant!.id })"
+          @open-page="player.send({ type: 'open-page-player', participantId: view.participant!.id })"
         />
       </template>
       <template #overlay="{ view, rect, canvas }">

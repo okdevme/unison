@@ -22,6 +22,11 @@ export type BackgroundMessage
     | { type: 'poll', participantId: string }
     | { type: 'highlight', candidateId: string | null }
     | { type: 'rescan' }
+    /**
+     * Open the Unison Player in this frame's page, showing the bound video itself in its slot (see `PagePlayer`). The
+     * page player script must have been injected into the frame first.
+     */
+    | { type: 'open-page-player', participantId: string }
 
 export type BindResponse = { ok: true, report: PlaybackReport } | { ok: false }
 export type PollResponse = { ok: true, report: PlaybackReport } | { ok: false }
@@ -85,7 +90,8 @@ export interface ViewState {
 }
 
 export type UiMessage
-  = | { type: 'subscribe', windowId: number }
+  /** A UI in a page (the page player) can't tell its window: the window of its tab is taken then. */
+  = | { type: 'subscribe', windowId?: number }
     | { type: 'add', tabId: number, frameId: number, candidateId: string }
     | { type: 'remove', participantId: string }
     | { type: 'reset' }
@@ -97,6 +103,13 @@ export type UiMessage
     | { type: 'hover', participantId: string | null }
     | { type: 'focus', participantId: string }
     | { type: 'reopen', participantId: string }
+    /**
+     * Show the tab of a video for a moment, so that the browser decodes its picture again, then come back to the tab of
+     * the UI.
+     */
+    | { type: 'wake', participantId: string }
+    /** Watch in the page of a video whose picture can't be mirrored: the Unison Player opens there (page player). */
+    | { type: 'open-page-player', participantId: string }
     | { type: 'toggle', participantId: string }
     /** Pause a synced video apart from the others, or resume it at the current timeline position. */
     | { type: 'set-paused', participantId: string, paused: boolean }
@@ -113,6 +126,12 @@ export interface BackgroundUiMessage { type: 'state', state: ViewState }
 
 /** Port opened by the Unison Player to the frame of a bound video to receive its picture. */
 export const MIRROR_PORT = 'unison-mirror'
+/**
+ * Content scripts can't connect to other tabs: the page player opens this port to the background instead, which
+ * connects `MIRROR_PORT` to the frame named by the first message and relays everything both ways.
+ */
+export const MIRROR_RELAY_PORT = 'unison-mirror-relay'
+export interface MirrorRelayTarget { tabId: number, frameId: number }
 
 export type MirrorRequest
   = | { type: 'start', participantId: string }

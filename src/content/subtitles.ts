@@ -68,11 +68,14 @@ interface Captions {
   text?: string
 }
 
-/** Caption element of the player around `video`: known players first, then elements named like captions. */
-function findCaptions(video: HTMLVideoElement): Captions | null {
-  const rect = video.getBoundingClientRect()
+/**
+ * Caption element of the player around `video`: known players first, then elements named like captions. `place` is the
+ * element where the video belongs, if it was moved out of its page (page player); the search starts there.
+ */
+function findCaptions(video: HTMLVideoElement, place: Element | null): Captions | null {
+  const rect = (place ?? video).getBoundingClientRect()
   const area = Math.max(1, rect.width * rect.height)
-  let container = video.parentElement
+  let container = place ?? video.parentElement
   for (let depth = 0; container && depth < MAX_DEPTH; depth++, container = container.parentElement) {
     const r = container.getBoundingClientRect()
     // Past the player: page content around it may contain unrelated "captions".
@@ -108,9 +111,14 @@ export class SubtitleReader {
   private readonly timer: ReturnType<typeof setInterval>
   private observer: MutationObserver | null = null
 
+  /**
+   * `place` gives the element where the video belongs when it was moved out of its page (page player): its player's
+   * captions are looked for there.
+   */
   constructor(
     private readonly video: HTMLVideoElement,
     private readonly onChange: (text: string | null) => void,
+    private readonly place: () => Element | null = () => null,
   ) {
     const signal = this.abort.signal
     const update = () => this.update()
@@ -155,7 +163,7 @@ export class SubtitleReader {
       if (now - this.searchedAt < SEARCH_MS)
         return null
       this.searchedAt = now
-      this.observe(findCaptions(this.video))
+      this.observe(findCaptions(this.video, this.place()))
     }
     if (!this.captions)
       return null

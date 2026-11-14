@@ -5,7 +5,6 @@ import type { ParticipantView, UiMessage, ViewState } from '@/core/protocol'
 import type { ParticipantStatus } from '@/core/types'
 import { useDebounceFn, useRafFn, useWindowSize } from '@vueuse/core'
 import { computed, inject, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue'
-import { browser } from 'wxt/browser'
 import {
   aspectOf,
   autoLayout,
@@ -24,6 +23,7 @@ import {
 } from '@/core/layout'
 import { useUnison } from '@/ui/useUnison'
 import { createDialogs } from './dialogs'
+import { useEmbed } from './embed'
 import { LayoutLibrary } from './library'
 import { useMirrors } from './mirror'
 import { loadLayouts, loadPrefs, saveLayouts, savePrefs, watchLayouts } from './storage'
@@ -35,8 +35,6 @@ const AUTO_GAP = 8
 export const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
 /** Frame step while paused, s. */
 const FRAME = 1 / 30
-/** How long a tab is shown to make the browser decode its picture again, ms. */
-const WAKE_MS = 600
 
 /** Statuses of videos that neither drive nor follow the timeline. Buffering and interrupted videos hold it back. */
 const INACTIVE = new Set<ParticipantStatus>([
@@ -111,7 +109,9 @@ function createPlayer() {
   const byId = computed(() => new Map(participants.value.map(p => [p.id, p])))
   const anchor = computed(() => participants.value.find(p => p.role === 'anchor') ?? null)
   const followers = computed(() => participants.value.filter(p => p.role === 'follower'))
-  const mirrors = useMirrors(() => participants.value)
+  /** Set when the player is mounted in the page of a video (the page player). */
+  const embed = useEmbed()
+  const mirrors = useMirrors(() => participants.value, embed)
 
   /** Layouts this tab wrote: their change events are not news. */
   const written: string[] = []
@@ -618,24 +618,8 @@ function createPlayer() {
   }
 
   /** Show the tab of a video for a moment, so that the browser decodes its picture again. */
-  async function wake(id: string) {
-    const p = byId.value.get(id)
-    if (p?.tabId == null)
-      return
-    const [self, target] = await Promise.all([
-      browser.tabs.getCurrent(),
-      browser.tabs.get(p.tabId).catch(() => null),
-    ])
-    if (!target?.id)
-      return
-    await browser.tabs.update(target.id, { active: true })
-    if (target.windowId !== self?.windowId)
-      await browser.windows.update(target.windowId, { focused: true })
-    await new Promise(resolve => setTimeout(resolve, WAKE_MS))
-    if (self?.id !== undefined) {
-      await browser.tabs.update(self.id, { active: true })
-      await browser.windows.update(self.windowId, { focused: true })
-    }
+  function wake(id: string) {
+    send({ type: 'wake', participantId: id })
   }
 
   // --------------------------------------------------------------- session
@@ -799,6 +783,7 @@ function createPlayer() {
     anchor,
     followers,
     mirrors,
+    embed,
     library,
     prefs,
     ready,

@@ -7,6 +7,7 @@ import { computed, onBeforeUnmount, ref, watch, watchPostEffect } from 'vue'
 import { Button } from '@/components/ui/button'
 import { formatTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
+import { useEmbed } from './embed'
 import { pictureFor } from './picture'
 import { isInactive } from './player'
 
@@ -29,11 +30,35 @@ const props = defineProps<{
   inactive?: 'hide' | 'fade' | 'show'
 }>()
 
-const emit = defineEmits<{ wake: [], reopen: [], focus: [] }>()
+const emit = defineEmits<{ wake: [], reopen: [], openPage: [] }>()
 
 const host = ref<HTMLElement>()
 
+/** The player is in the page of this video (page player): the tile shows the video element itself. */
+const embed = useEmbed()
+const embedded = computed(() => props.participant.id === embed?.participantId)
+let placedIn: HTMLElement | null = null
 watchPostEffect(() => {
+  const slot = embedded.value
+    ? host.value ?? null
+    : null
+  if (slot === placedIn)
+    return
+  if (placedIn)
+    embed!.release(placedIn)
+  placedIn = slot
+  if (slot)
+    embed!.place(slot)
+})
+onBeforeUnmount(() => {
+  if (placedIn)
+    embed!.release(placedIn)
+  placedIn = null
+})
+
+watchPostEffect(() => {
+  if (embedded.value)
+    return
   const stream = props.mirror?.stream
   const el = stream && pictureFor(stream)
   if (host.value && el && el.parentElement !== host.value)
@@ -68,12 +93,15 @@ const notice = computed(() => {
       ? { icon: RotateCcw, text: 'The tab of this video is closed.', action: 'reopen' as const }
       : { icon: Loader2, spin: true, text: 'Reconnecting…' }
   }
+  if (embedded.value)
+    return null
+  // The page can show the video itself: the player opens there.
   if (m?.issue === 'protected')
-    return { icon: ShieldOff, text: 'This video is protected: it can only be watched in its tab.', action: 'focus' as const }
+    return { icon: ShieldOff, text: 'This video is protected: it can only be watched in its tab.', action: 'openPage' as const }
   if (m?.issue === 'cross-origin')
-    return { icon: ShieldOff, text: 'This site doesn’t let other tabs show its video. It keeps playing in its tab.', action: 'focus' as const }
+    return { icon: ShieldOff, text: 'This site doesn’t let other tabs show its video. It keeps playing in its tab.', action: 'openPage' as const }
   if (m?.issue === 'unsupported')
-    return { icon: MonitorX, text: 'This browser can’t show this video here. It keeps playing in its tab.', action: 'focus' as const }
+    return { icon: MonitorX, text: 'This browser can’t show this video here. It keeps playing in its tab.', action: 'openPage' as const }
   if (m?.frozen)
     return { icon: MonitorPause, text: 'The browser paused this picture while its tab is in the background.', action: 'wake' as const }
   if (!m?.stream)
@@ -113,9 +141,10 @@ const captionSize = computed(() => `${Math.min(40, Math.max(11, props.picture.h 
     )"
     :style="{ left: `${picture.x}px`, top: `${picture.y}px`, width: `${picture.w}px`, height: `${picture.h}px` }"
   >
+    <!-- The video element of the page (page player) keeps its own styles: these win over the ones it's given. -->
     <div
       ref="host"
-      class="size-full"
+      class="size-full [&>video]:static! [&>video]:m-0! [&>video]:size-full! [&>video]:max-w-none! [&>video]:max-h-none! [&>video]:min-w-0! [&>video]:min-h-0! [&>video]:transform-none! [&>video]:border-0! [&>video]:p-0! [&>video]:bg-black! [&>video]:object-contain! [&>video]:opacity-100! [&>video]:visible! [&>video]:block! [&>video]:pointer-events-none!"
       :class="!inactive && held && 'opacity-50'"
     />
 
@@ -148,8 +177,8 @@ const captionSize = computed(() => `${Math.min(40, Math.max(11, props.picture.h 
       <Button v-else-if="notice.action === 'reopen'" size="sm" variant="secondary" data-no-drag @click.stop="emit('reopen')">
         Open the video
       </Button>
-      <Button v-else-if="notice.action === 'focus'" size="sm" variant="secondary" data-no-drag @click.stop="emit('focus')">
-        Go to tab
+      <Button v-else-if="notice.action === 'openPage'" size="sm" variant="secondary" data-no-drag @click.stop="emit('openPage')">
+        Watch in its tab
       </Button>
     </div>
 

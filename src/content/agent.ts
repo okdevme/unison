@@ -4,6 +4,7 @@ import type { BackgroundMessage, BindResponse, ContentMessage, MirrorRequest, Po
 import type { Candidate } from '@/core/types'
 import { browser } from 'wxt/browser'
 import { MIRROR_PORT } from '@/core/protocol'
+import { pagePlayer } from '@/page-player/api'
 import { VideoController } from './controller'
 import { describe, findVideos, signature, videoId } from './detector'
 import { Highlighter } from './highlight'
@@ -115,6 +116,13 @@ export class Agent {
       case 'rescan':
         this.scan(true)
         return { ok: true }
+      case 'open-page-player': {
+        const player = pagePlayer()
+        if (this.binding?.participantId !== message.participantId || !player)
+          return { ok: false }
+        player.open(message.participantId, this.binding.controller.video)
+        return { ok: true }
+      }
     }
   }
 
@@ -149,6 +157,8 @@ export class Agent {
   }
 
   private unbind(): void {
+    if (this.binding)
+      pagePlayer()?.close(this.binding.participantId)
     for (const mirror of this.mirrors)
       mirror.close()
     this.mirrors.clear()

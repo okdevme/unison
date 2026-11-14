@@ -25,6 +25,8 @@ const POLL_AFTER_PAUSED_MS = 3000
 const BIND_RETRY_MS = 2000
 const PERSIST_PLAYING_MS = 2000
 const RESCAN_MS = 5000
+/** How long a tab is shown to make the browser decode its picture again, ms. */
+const WAKE_MS = 600
 
 interface TabInfo {
   url: string
@@ -395,6 +397,51 @@ export class Hub {
       void this.onUiMessage(client, message as UiMessage)
   }
 
+  /** Show the tab of a video for a moment, so that the browser decodes its picture again, then the UI's tab. */
+  private async wake(participantId: string, client: UiClient): Promise<void> {
+    const p = this.engine.get(participantId)
+    if (p?.tabId == null)
+      return
+    const target = await browser.tabs.get(p.tabId).catch(() => null)
+    if (!target?.id)
+      return
+    const self = client.port.sender?.tab
+    await browser.tabs.update(target.id, { active: true }).catch(() => {})
+    if (target.windowId !== self?.windowId)
+      await browser.windows.update(target.windowId, { focused: true }).catch(() => {})
+    await new Promise(resolve => setTimeout(resolve, WAKE_MS))
+    if (self?.id !== undefined) {
+      await browser.tabs.update(self.id, { active: true }).catch(() => {})
+      await browser.windows.update(self.windowId, { focused: true }).catch(() => {})
+    }
+  }
+
+  /**
+   * Open the Unison Player in the page of a video, which shows the video itself in its slot: for videos whose picture
+   * can't be mirrored, such as protected ones. The player's script is injected into the video's frame on demand.
+   */
+  private async openPagePlayer(participantId: string): Promise<void> {
+    const p = this.engine.get(participantId)
+    if (p?.tabId == null || !this.engine.isConnected(p.id))
+      return
+    try {
+      await browser.scripting.executeScript({
+        target: {
+          tabId: p.tabId,
+          frameIds: [p.frameId],
+        },
+        files: ['/page-player.js'],
+      })
+    }
+    catch {
+      return
+    }
+    await this.sendToFrame(p.tabId, p.frameId, { type: 'open-page-player', participantId: p.id })
+    const tab = await browser.tabs.update(p.tabId, { active: true }).catch(() => undefined)
+    if (tab?.windowId !== undefined)
+      await browser.windows.update(tab.windowId, { focused: true }).catch(() => {})
+  }
+
   private highlighted: { tabId: number, frameId: number } | null = null
   /** Participant hovered in some UI, highlighted in every UI. */
   private hovered: { participantId: string, client: UiClient } | null = null
@@ -409,11 +456,14 @@ export class Hub {
   private async onUiMessage(client: UiClient, message: UiMessage): Promise<void> {
     switch (message.type) {
       case 'subscribe': {
-        client.windowId = message.windowId
-        const [tab] = await browser.tabs.query({ active: true, windowId: message.windowId })
+        const windowId = message.windowId ?? client.port.sender?.tab?.windowId
+        if (windowId === undefined)
+          break
+        client.windowId = windowId
+        const [tab] = await browser.tabs.query({ active: true, windowId })
         if (tab?.id !== undefined) {
           this.rememberTab(tab)
-          this.activeTabs.set(message.windowId, tab.id)
+          this.activeTabs.set(windowId, tab.id)
           await this.rescan(tab.id)
         }
         this.push(client)
@@ -476,6 +526,12 @@ export class Hub {
         }
         break
       }
+      case 'wake':
+        await this.wake(message.participantId, client)
+        break
+      case 'open-page-player':
+        await this.openPagePlayer(message.participantId)
+        break
       case 'reopen': {
         const p = this.engine.get(message.participantId)
         if (!p)
