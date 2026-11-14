@@ -51,6 +51,51 @@ async function accessibleNames(page: Page): Promise<string[]> {
   return nodes.map(n => n.name?.value ?? '').filter(Boolean)
 }
 
+interface DomNode {
+  nodeId: number
+  attributes?: string[]
+  children?: DomNode[]
+  shadowRoots?: DomNode[]
+}
+
+/** Elements of the page, closed shadow roots included, that have `attribute` (and `value`, if given), in order. */
+async function pierced(page: Page, attribute: string, value?: string) {
+  const cdp = await page.context().newCDPSession(page)
+  const { root } = await cdp.send('DOM.getDocument', { depth: -1, pierce: true }) as { root: DomNode }
+  const found: DomNode[] = []
+  const walk = (node: DomNode) => {
+    const attrs = node.attributes ?? []
+    for (let i = 0; i < attrs.length; i += 2) {
+      if (attrs[i] === attribute && (value === undefined || attrs[i + 1] === value))
+        found.push(node)
+    }
+    for (const child of [
+      ...(node.shadowRoots ?? []),
+      ...(node.children ?? []),
+    ])
+      walk(child)
+  }
+  walk(root)
+  const center = async (node: DomNode) => {
+    const { model } = await cdp.send('DOM.getBoxModel', { nodeId: node.nodeId }) as { model: { border: number[] } }
+    const [x1, y1, , , x3, y3] = model.border
+    return { x: (x1 + x3) / 2, y: (y1 + y3) / 2 }
+  }
+  const style = async (node: DomNode, name: string) => {
+    const { computedStyle } = await cdp.send('CSS.getComputedStyleForNode', { nodeId: node.nodeId }) as {
+      computedStyle: { name: string, value: string }[]
+    }
+    return computedStyle.find(p => p.name === name)?.value
+  }
+  await cdp.send('CSS.enable')
+  return {
+    nodes: found,
+    center,
+    style,
+    detach: () => cdp.detach(),
+  }
+}
+
 test('a protected video is marked, and the player opens in its page unless asked for a separate tab', async ({ context, driver, extensionId }) => {
   const { a, anchor } = await pair(context, driver, ['main'])
   const panel = await sidePanel(context, extensionId)
@@ -59,7 +104,8 @@ test('a protected video is marked, and the player opens in its page unless asked
   await openButton(panel).click()
   await expect.poll(() => embedded(a)).toBe(1)
   await expect.poll(async () => (await driver.state())?.player?.participantId).toBe(anchor)
-  await expect(panel.getByLabel('Unison Player open in its page')).toBeVisible()
+  // Green while the player is open in its page.
+  await expect(panel.getByLabel('Protected video', { exact: true })).toHaveClass(/fill-green-500/)
   await expect.poll(async () => (await accessibleNames(a)).includes('Unison Player')).toBe(true)
 
   // One player at a time: the separate tab takes over from the one in the page. The button is left out in the tab of
@@ -73,7 +119,7 @@ test('a protected video is marked, and the player opens in its page unless asked
   await expect(player).toHaveURL(/player\.html$/)
   await expect.poll(() => embedded(a)).toBe(0)
   await expect.poll(async () => (await driver.state())?.player?.participantId).toBeNull()
-  await expect(panel.getByLabel('Protected video', { exact: true })).toBeVisible()
+  await expect(panel.getByLabel('Protected video', { exact: true })).toHaveClass(/fill-red-500/)
 
   // An open player is brought to the front, not opened again.
   await panel.bringToFront()
@@ -87,9 +133,9 @@ test('with several protected videos, the page to open the player in is asked fir
   const { a, b, follower } = await pair(context, driver, ['main', 'second'])
   const panel = await sidePanel(context, extensionId)
 
-  await openButton(panel, 'Open Unison Player…').click()
+  await openButton(panel, 'Open Unison Player in…').click()
   const dialog = panel.getByRole('dialog')
-  await expect(dialog).toContainText('Protected videos can\'t be shown in a separate tab')
+  await expect(dialog).toContainText('Protected videos can only be watched in their tab')
   await dialog.getByRole('button', { name: /Fixture second/ }).click()
   await expect.poll(() => embedded(b)).toBe(1)
   expect(await embedded(a)).toBe(0)
@@ -149,4 +195,47 @@ test('Escape closes the player in a page, asking first when layouts are unsaved'
   await a.keyboard.press('Escape')
   await expect.poll(async () => (await accessibleNames(a)).includes('Close the player?')).toBe(true)
   expect(await embedded(a)).toBe(1)
+})
+
+test('videos are swapped between slots in the player of a page, whose cards show the ring of their handle', async ({ context, driver }) => {
+  const { a, anchor, follower } = await pair(context, driver, ['main'])
+  await a.setViewportSize({ width: 1280, height: 720 })
+  await driver.send({ type: 'open-player', participantId: anchor })
+  await expect.poll(() => embedded(a)).toBe(1)
+  await a.bringToFront()
+  const layout = await pierced(a, 'aria-label', 'Layout')
+  const button = await layout.center(layout.nodes[0])
+  await layout.detach()
+  await a.mouse.click(button.x, button.y)
+  await expect.poll(async () => (await accessibleNames(a)).filter(n => n === 'Drag to another slot').length).toBe(2)
+  // The popover zooms in.
+  await a.waitForTimeout(500)
+
+  const grips = await pierced(a, 'aria-label', 'Drag to another slot')
+  const from = await grips.center(grips.nodes[1])
+  await a.mouse.move(from.x, from.y)
+  // The card of the hovered handle is ringed (box-shadow), unlike its slot.
+  const cards = await pierced(a, 'class')
+  const rings = []
+  for (const node of cards.nodes.filter(n => n.attributes!.some(v => v.includes('has-[.video-grip:hover]:ring-1'))))
+    rings.push(await cards.style(node, 'box-shadow'))
+  expect(rings).toHaveLength(2)
+  expect(rings[1]).not.toBe('none')
+  expect(rings[0]).toBe('none')
+  await cards.detach()
+
+  const targets = await pierced(a, 'data-video-target')
+  const to = await targets.center(targets.nodes[0])
+  await targets.detach()
+  await grips.detach()
+  await a.mouse.down()
+  await a.mouse.move(to.x, to.y, { steps: 10 })
+  await a.mouse.up()
+  // The second video has the first slot now.
+  await expect.poll(async () => {
+    const slots = await pierced(a, 'data-slot-id')
+    await slots.detach()
+    const attrs = slots.nodes[0]?.attributes ?? []
+    return attrs[attrs.indexOf('data-slot-id') + 1]
+  }).toBe(`auto:${follower}`)
 })

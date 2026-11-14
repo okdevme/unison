@@ -25,4 +25,12 @@ describe('shadowStyles', () => {
       '@layer unison-properties{*,::before,::after,::backdrop{--tw-x:0}}\n@layer utilities{.a{--tw-x:5px;translate:var(--tw-x)}}',
     )
   })
+
+  it('gives unitless zeros the unit of their syntax, which plain declarations need', () => {
+    const css = '@property --tw-ring-offset-width{syntax:"<length>";inherits:false;initial-value:0}'
+      + '@property --a{syntax:"<angle>";inherits:false;initial-value:0}'
+      + '@property --b{syntax:"<percentage>";inherits:false;initial-value:100%}'
+      + '@property --c{syntax:"*";inherits:false;initial-value:0}'
+    expect(shadowStyles(css)).toBe('@layer unison-properties{*,::before,::after,::backdrop{--tw-ring-offset-width:0px;--a:0deg;--b:100%;--c:0}}\n')
+  })
 })

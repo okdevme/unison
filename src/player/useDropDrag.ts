@@ -17,6 +17,11 @@ interface Drag {
  */
 export function useDropDrag(attribute: string, onDrop: (from: string, to: string) => void) {
   const drag = ref<Drag | null>(null)
+  /**
+   * Where targets are looked up: the document, or the shadow root of a player in a page, where the document's hit
+   * testing stops at the host.
+   */
+  let root: DocumentOrShadowRoot = document
   const key = attribute.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())
 
   function onMove(e: PointerEvent) {
@@ -25,7 +30,7 @@ export function useDropDrag(attribute: string, onDrop: (from: string, to: string
       return
     d.dx = e.clientX - d.x
     d.dy = e.clientY - d.y
-    const over = (document.elementsFromPoint(e.clientX, e.clientY)
+    const over = (root.elementsFromPoint(e.clientX, e.clientY)
       .find(e => e.getAttribute(`data-${attribute}`) != null && e.getAttribute(`data-${attribute}`) !== d.from) as HTMLElement | undefined)
       ?.dataset[key] ?? null
     d.over = over === d.from
@@ -51,6 +56,10 @@ export function useDropDrag(attribute: string, onDrop: (from: string, to: string
     if (e.button !== 0)
       return
     e.preventDefault()
+    const node = ((e.currentTarget ?? e.target) as Node | null)?.getRootNode()
+    root = node instanceof ShadowRoot
+      ? node
+      : document
     drag.value = {
       from,
       over: null,
