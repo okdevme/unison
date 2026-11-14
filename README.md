@@ -111,7 +111,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
   how unevenly they arrive, about 25 ms, at most 50 ms (`FrameSchedule` in `src/core/pacing.ts`); each is drawn in
   the first animation frame from when it is due. Layout geometry lives in `src/core/layout.ts`; saved layouts and
   player preferences are kept in `storage.local`.
-- **Page player** (`src/page-player`, script `page-player.js`) is the same player mounted in the page of a video that
+- **Page player** (`src/page-player`, script `content-scripts/page-player.js`) is the same player mounted in the page of a video that
   can't be mirrored. The background injects it into the video's frame on demand; it mounts in a closed shadow root
   of a top-layer `<unison-player>` element and moves the page's own `<video>` into its slot with `moveBefore`
   (which keeps playback and protected sessions going), and back on close. Nothing in it is specific to a site.

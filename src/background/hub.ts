@@ -570,7 +570,7 @@ export class Hub {
           tabId: p.tabId,
           frameIds: [p.frameId],
         },
-        files: ['/page-player.js'],
+        files: ['/content-scripts/page-player.js'],
       })
     }
     catch {

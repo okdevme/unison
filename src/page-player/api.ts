@@ -1,7 +1,7 @@
 /**
  * The page player: the Unison Player mounted in the page of a video, for videos whose picture can't be mirrored
  * (protected ones, other origins, browsers that can't capture). The page keeps playing the video, and the player shows
- * the element itself in its slot. Its script (`src/entrypoints/page-player.ts`) is injected on demand into the video's
+ * the element itself in its slot. Its script (`src/entrypoints/page-player.content.ts`) is injected on demand into the video's
  * frame, in the content scripts' world, where it registers itself under `PAGE_PLAYER_KEY` for the agent to call.
  */
 export interface PagePlayer {
