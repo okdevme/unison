@@ -67,7 +67,7 @@ function nudgeHint(step: number) {
 <template>
   <div class="space-y-2">
     <div class="flex items-center gap-2">
-      <div class="flex min-w-0 flex-1 -space-x-px">
+      <div class="flex min-w-0 flex-1">
         <template v-if="offset !== null">
           <Tip v-for="b in before" :key="b.step">
             <template #text>
