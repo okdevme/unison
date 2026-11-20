@@ -164,6 +164,7 @@ test('seeking a playing video into an unbuffered range moves everyone there', as
   await driver.add(a)
   const followerId = await driver.add(b)
   await driver.send({ type: 'set-offset', participantId: followerId, offset: 5 })
+  await expect.poll(async () => (await driver.state())?.participants.find(p => p.id === followerId)?.offset).toBe(5)
 
   await video.play(a)
   await expectInSync(a, b, 5)

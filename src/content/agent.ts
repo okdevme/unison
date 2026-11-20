@@ -110,7 +110,7 @@ export class Agent {
           return { ok: false }
         return {
           ok: true,
-          report: this.binding.controller.snapshot(),
+          report: this.binding.controller.poll(),
         }
       case 'highlight':
         this.highlighter.show(message.candidateId
@@ -163,6 +163,15 @@ export class Agent {
         event,
         report,
       }),
+      // The next episode, say: another video, which the background binds again only if it is the same one.
+      changed: () => {
+        if (this.binding?.participantId !== participantId)
+          return
+        this.unbind()
+        // The background binds again from the candidates it knows: they must tell the new duration first.
+        this.scan(true)
+        this.send({ type: 'unbound', participantId })
+      },
     })
     this.binding = { participantId, candidateId, controller }
     return {

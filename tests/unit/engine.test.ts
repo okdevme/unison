@@ -576,6 +576,61 @@ describe('buffering barrier', () => {
     expect(last('f')).toMatchObject({ paused: false, time: 72 })
   })
 
+  it('takes where a video lands beside the barrier\'s position, rather than sending it there over and over', () => {
+    const e = playing()
+    e.onReport('f', report({
+      time: 72,
+      paused: false,
+      waiting: true,
+      readyState: 2,
+    }))
+    now += SYNC.stallGraceMs
+    e.onReport('f', report({
+      time: 72,
+      paused: false,
+      waiting: true,
+      readyState: 2,
+    }))
+    expect(e.phase).toBe('buffering')
+    expect(last('f')).toMatchObject({ paused: true, time: 72 })
+    // Its player seeks to keyframes: it lands 0.6 s further, every time.
+    e.onReport('a', report({ time: 102, paused: true }))
+    e.onReport('f', report({ time: 72.6, paused: true }))
+    sent.length = 0
+    now += 500
+    e.tick()
+    expect(e.phase).toBe('buffering')
+    now += SYNC.resendMs
+    e.onReport('f', report({ time: 72.6, paused: true }))
+    e.tick()
+    expect(sent.filter(s => s.id === 'f' && s.command.time === 72 && s.command.paused)).toHaveLength(0)
+    expect(e.phase).toBe('playing')
+  })
+
+  it('sends a video that lands far from the barrier\'s position there again', () => {
+    const e = playing()
+    e.onReport('f', report({
+      time: 72,
+      paused: false,
+      waiting: true,
+      readyState: 2,
+    }))
+    now += SYNC.stallGraceMs
+    e.onReport('f', report({
+      time: 72,
+      paused: false,
+      waiting: true,
+      readyState: 2,
+    }))
+    e.onReport('a', report({ time: 102, paused: true }))
+    e.onReport('f', report({ time: 80, paused: true }))
+    sent.length = 0
+    now += SYNC.resendMs + 1
+    e.tick()
+    expect(e.phase).toBe('buffering')
+    expect(last('f')).toMatchObject({ paused: true, time: 72 })
+  })
+
   it('short waits do not trigger the barrier', () => {
     const e = playing()
     e.onReport('f', report({ time: 72, paused: false, waiting: true }))

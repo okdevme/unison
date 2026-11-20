@@ -97,11 +97,11 @@ test('shows the subtitles of the videos, from tracks and from the page', async (
   // Browsers pick the active cues of a paused video once its time changes.
   await driver.send({ type: 'seek', time: 9 })
   await expect(player.getByText('A longer subtitle & more')).toBeVisible()
-  await expect(player.getByText('Page subtitle 0')).toBeVisible()
+  await expect(player.getByText('Page subtitle 0', { exact: true })).toBeVisible()
 
   await player.keyboard.press('c')
   await expect(player.getByText('A longer subtitle & more')).toBeHidden()
-  await expect(player.getByText('Page subtitle 0')).toBeHidden()
+  await expect(player.getByText('Page subtitle 0', { exact: true })).toBeHidden()
 })
 
 test('dragging a video starts a layout that warns before closing and comes back once saved', async ({ context, driver, extensionId }) => {

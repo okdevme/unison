@@ -274,3 +274,32 @@ test('videos are swapped between slots in the player of a page, whose cards show
     return attrs[attrs.indexOf('data-slot-id') + 1]
   }).toBe(`auto:${follower}`)
 })
+
+test('the player opens in a page showing its video in a modal dialog, and takes clicks there', async ({ context, driver }) => {
+  const a = await openVideo(context, 'main', '&drm=1&modal=1')
+  const b = await openVideo(context, 'second')
+  const anchor = await driver.add(a)
+  await driver.add(b)
+  await expect.poll(async () => (await driver.state())?.participants.filter(p => p.protected).length).toBe(1)
+  await driver.send({ type: 'open-player', participantId: anchor })
+  await expect.poll(() => embedded(a)).toBe(1)
+  // The rest of the page is inert while the dialog is shown: the player is in the dialog.
+  expect(await a.evaluate(() => document.querySelector('unison-player')!.parentElement!.localName)).toBe('dialog')
+  await a.bringToFront()
+  await expect.poll(async () => (await accessibleNames(a)).includes('Play')).toBe(true)
+  // The control bar's: the first one laid out.
+  const play = await pierced(a, 'aria-label', 'Play')
+  let button: { x: number, y: number } | null = null
+  for (const node of play.nodes) {
+    button = await play.center(node).catch(() => null)
+    if (button)
+      break
+  }
+  await play.detach()
+  if (!button)
+    throw new Error('No Play button laid out')
+  await a.mouse.click(button.x, button.y)
+  await expect.poll(async () => (await driver.state())?.phase).toBe('playing')
+  // The video is in the player's closed shadow root now.
+  await expect.poll(async () => (await driver.state())?.participants.find(p => p.id === anchor)?.playing).toBe(true)
+})

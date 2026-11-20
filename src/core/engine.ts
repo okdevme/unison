@@ -36,6 +36,8 @@ export const SYNC = {
   stallGraceMs: 400,
   /** Tolerance for a paused video to count as positioned during the buffering barrier, seconds. */
   barrierTolerance: 0.35,
+  /** The same for a video sent there already, which may land beside it, seconds. */
+  barrierLanding: 1,
   /** How long a video may stay paused while the timeline plays before it is resumed, ms. */
   mismatchGraceMs: 700,
   /** Minimal delay between repeated corrective commands to the same video, ms. */
@@ -60,6 +62,8 @@ interface Runtime {
   /** Paused by Unison because the timeline is outside of the video. */
   held: boolean
   interruptedSince: number | null
+  /** Where the video was last sent, in its own time. */
+  sentTime: number | null
 }
 
 export interface ParticipantSnapshot {
@@ -606,6 +610,7 @@ export class SyncEngine {
         mismatchSince: null,
         held: false,
         interruptedSince: null,
+        sentTime: null,
       }
       this.runtime.set(id, r)
     }
@@ -654,7 +659,10 @@ export class SyncEngine {
   }
 
   private send(p: ParticipantRecord, command: ApplyCommand): void {
-    this.rt(p.id).lastCommandAt = this.io.now()
+    const r = this.rt(p.id)
+    r.lastCommandAt = this.io.now()
+    if (command.time !== undefined)
+      r.sentTime = command.time
     this.io.apply(p, { ...command, baseRate: this.session.clock.rate })
   }
 
@@ -730,7 +738,12 @@ export class SyncEngine {
         continue
       }
       const target = this.targetAt(p, now)!
-      const positioned = last.paused && Math.abs(last.time - target) <= SYNC.barrierTolerance
+      const off = Math.abs(last.time - target)
+      // Players seeking to keyframes land beside where they were sent, every time (Hulu, which breaks when sent there
+      // over and over): once there was time to get there, as close as it gets.
+      const landed = r.sentTime !== null && Math.abs(r.sentTime - target) < 1e-3 && now - r.lastCommandAt > SYNC.resendMs
+        && off <= SYNC.barrierLanding
+      const positioned = last.paused && (off <= SYNC.barrierTolerance || landed)
       if (!positioned) {
         ready = false
         if (now - r.lastCommandAt > SYNC.resendMs)

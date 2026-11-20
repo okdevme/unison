@@ -18,7 +18,12 @@ Start times are remembered per main video / synced video pair: adding the same p
 Clearing it also forgets it.
 
 After that, play / pause / seek / speed changes on **any** synced video are mirrored to all others. If a video
-buffers or shows an ad, the others pause and everything resumes together, still lined up.
+buffers or shows an ad, the others pause and everything resumes together, still lined up. If a video's page moves on
+to another video (the next episode playing on its own), that video shows as disconnected; going back to it connects it
+again.
+
+Streaming services work like any other site: Netflix, Prime Video, Max, Disney+, Paramount+, Hulu and Apple TV.
+Their videos are protected, so the Unison Player shows them in their own pages (see below).
 
 The pause button in a synced video's card pauses only that video: it keeps its start time, shows as **Paused** and
 takes no part in the sync until it is played again, from its card or in its own tab. It then jumps to the current
@@ -81,6 +86,48 @@ content script (every frame) ── runtime messages ──► background (SyncE
 - **Content script** (`src/content`) finds `<video>` elements (including open shadow roots and iframes), reports
   them, and drives the bound element: reports playback state, applies commands, and tells user actions apart from
   its own (expected-event suppression, ignoring small player-internal seeks).
+  - Players with a play state of their own (Prime Video) pause the element while they fetch a new position, play it
+    again afterwards, and undo plays and pauses made while they do. After a seek or a command, the controller lets the
+    player settle (`src/content/controller.ts`): the video is reported in the state it is meant to end in, the player's
+    own plays and pauses meanwhile are not taken for the user's (a key or pointer press in the page is), and a command
+    the player undid is applied again once it is done. Players that load a seek made while paused only once the
+    element plays or pauses (Prime Video) get a play and pause that the browser cuts short.
+  - The page's own controls drive the timeline: a seek, play or pause made with them is reported like any other user
+    action. Players driven through an adapter (below) move the content before their element (Netflix pauses the
+    element first, then seeks it); such a jump of the content is reported as the user's seek as soon as it shows, also
+    while paused, when the element tells nothing.
+  - Ads (`src/content/interruptions.ts`): the page's player says so, a visible ad label or countdown in the player
+    around the video ("Ad", "Ad 1 of 2", an element named like an ad part with a figure in it), or a clearly shorter
+    duration. Labels count only where they are seen (players fade out the container of their ad badge and keep it:
+    Paramount+) and while a video plays in the player (ads shown over a paused video, "pause ads", interrupt nothing),
+    and not at all for players whose adapter tells the content and its ads (Paramount+ keeps its pause ad's label up
+    while the video plays in the Unison Player).
+    The player's own play right after an ad is not the user's.
+  - Next episode: the tab's URL changes (handled by the background), or the element loads a video of another duration
+    that isn't an ad. The binding ends and the video shows as disconnected.
+  - Streams made to look live (an endless duration: Hulu) take their length from the page's timeline, the slider in
+    its player at the video's position or named like one (`src/content/timeline.ts`). Captions and sliders are looked
+    for in the player's shadow roots too (`src/content/shadow.ts`; Disney+ draws its captions in one).
+  - Captions drawn by the page (`src/content/subtitles.ts`): known players' boxes, else elements named with a caption
+    word of their own (`subtitles`, `caption`, `timedtext`, `timed-text`, `cc`, `cue`; `src/core/caption-names.ts`).
+    Titles named alike (`subTitle`, `subtitle-text` holding "S1, E1 · Pilot") are left out. Only what is seen is read:
+    transparent copies (Paramount+ measures its lines with one) and style sheets in the box (Hulu's) are left out.
+  - Players whose element can't be driven or read as is get an adapter in the page's own world
+    (`src/content/page-media.ts`, asked synchronously through DOM events by `src/content/media.ts`); seeks, plays and
+    pauses go through the page's player then:
+    - Netflix: its player breaks as soon as `currentTime` is set, and its element plays the content with the ads played
+      so far stitched in, in windows of their own length (`PlaygraphClock`, `src/core/playgraph.ts`).
+    - Disney+ (BAMTech's `disney-web-player`): its element's timeline is rebuilt on every seek, with slates or ads ahead
+      of the content, and its player plays again an element paused behind its back. The content position is anchored
+      to the element's time whenever the player tells its own (`AnchoredClock`, `src/core/anchored-clock.ts`).
+    - Avia (Paramount+, its API on the element as `player`): ads stitched into the stream; content and stream times as
+      Netflix's.
+    - Hulu: its player plays again an element paused behind its back, and clamps seeks of the element to what it has
+      loaded. Its element may run ahead of the content (by where its stream starts) and its seeks pass through other
+      positions, taking seconds: the content position is its player's (`getCurrentTime()`), anchored to the element's
+      time (`AnchoredClock`), and a seek of Unison's is told as its target until the player gets there.
+    - Pages that replace the element's own `play` and `pause` (Apple TV, which keeps a rate of its own and plays again
+      an element paused natively): content scripts don't see such changes, so the page's versions are called.
 - **Background** (`src/background`) owns the session, persists it to `storage.local`, polls bound videos, and
   re-binds videos after reloads or navigation. A video is recognised as "the same" by its tab URL (YouTube: video
   id; elsewhere origin + path + identifying query params) plus its duration.
@@ -114,7 +161,10 @@ content script (every frame) ── runtime messages ──► background (SyncE
 - **Page player** (`src/page-player`, script `content-scripts/page-player.js`) is the same player mounted in the page of a video that
   can't be mirrored. The background injects it into the video's frame on demand; it mounts in a closed shadow root
   of a top-layer `<unison-player>` element and moves the page's own `<video>` into its slot with `moveBefore`
-  (which keeps playback and protected sessions going), and back on close. Nothing in it is specific to a site.
+  (which keeps playback and protected sessions going), and back on close. Nothing in it is specific to a site. Pages
+  that show their player in a modal dialog (Apple TV) make everything outside it inert, the top layer included: the
+  element goes into that dialog then. Captions the browser draws in the video itself (a showing text track: Apple TV)
+  are hidden there (`::cue`), as the player draws subtitles itself.
   Content scripts can't reach other tabs, so its mirror connections go through the background
   (`src/background/relay.ts`). A video counts as protected once its element has media keys or met encrypted media
   (`PlaybackReport.protected`, remembered on the participant).
@@ -177,8 +227,17 @@ pnpm promo:render --theme light   # promo/out/light/*.png; pass scene ids to ren
 ## Known limitations
 
 - One video per tab.
-- Players that break when `currentTime` is set directly (e.g. Netflix) need a site adapter, which is not
-  implemented yet.
+- Streaming services: tested live on Netflix (with ads), Prime Video, Max, Disney+, Paramount+ (with ads), Hulu and
+  Apple TV, through Unison's commands and the services' own keyboard controls. Ads were seen on Netflix and Paramount+
+  only; Hulu's ads (in an element of their own) and ads on the other services rely on the generic detection. Other
+  players that stitch ads into the content's own stream (server-side ad insertion) need an adapter like Netflix's: the
+  ad is taken for an interruption, but the element's time includes the ads, so after one the video no longer lines up
+  with its start time.
+- A play or pause in a page with nothing pressed, right after a command of Unison's (within 150 ms), is taken for the
+  player undoing the command once the player has been seen acting on its own (Prime Video): such a media key press is
+  then undone.
+- A Netflix ad break reached while its tab was in the background was seen waiting until the tab was shown; the others
+  wait with it (for 3 minutes at most).
 - Volume sliders set the `<video>` element directly. Players that keep their own volume (e.g. YouTube) still play
   at the new level, but their own slider keeps showing the old one. Unmuting a video that started playing muted may
   pause it under the browser's autoplay policy; it is then marked “Needs a click”.
@@ -189,7 +248,8 @@ pnpm promo:render --theme light   # promo/out/light/*.png; pass scene ids to ren
   - Protected (DRM) videos and cross-origin videos served without CORS can't be shown in the player tab; they keep
     playing in their tabs and can be watched with the others there (**Watch in its tab**).
   - The page player covers only the frame of its video: for a video inside an iframe it fills that iframe. Pages
-    that replace their `<video>` element (next episode, some ads) and Firefox are not handled or tested yet.
+    that replace their `<video>` element for ads, and Firefox, are not handled or tested yet; a page moving on to the
+    next episode disconnects the video.
   - Chrome stops decoding videos whose tab stayed in the background for a while before the player started showing
     them. The player detects the still picture and offers **Show picture**, which flashes the tab once.
   - Pictures show slightly later than the sound of the tabs: about 10 ms to encode, 10 ms in WebRTC's jitter buffer

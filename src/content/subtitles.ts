@@ -1,3 +1,6 @@
+import { isEpisodeLabel, namesCaptions } from '@/core/caption-names'
+import { deepQuery, deepQueryAll } from './shadow'
+
 /** Caption containers of popular players. */
 const KNOWN_CAPTIONS = [
   '.ytp-caption-window-container',
@@ -18,10 +21,24 @@ const TRANSIENT_CAPTIONS = [
   // Prime Video
   { player: '.atvwebplayersdk-player-container', text: '.atvwebplayersdk-captions-text' },
 ]
-const GENERIC_CAPTIONS = '[class*="subtitle" i], [class*="caption" i], [id*="subtitle" i]'
+/**
+ * Named like captions: "timedtext" is Netflix's, "cc-" and "timed-text" Paramount+'s, test ids name the caption boxes
+ * of players with generated classes. Matches are kept only if a word of their name says so (`namesCaptions`).
+ */
+const GENERIC_CAPTIONS = [
+  '[class*="subtitle" i]',
+  '[class*="caption" i]',
+  '[class*="timedtext" i]',
+  '[class*="timed-text" i]',
+  '[class*="cc-" i]',
+  '[id*="subtitle" i]',
+  '[data-testid*="subtitle" i]',
+  '[data-testid*="caption" i]',
+  '[data-testid*="cue" i]',
+].join(', ')
 const CONTROLS = 'button, a, input, select, label, [role="button"], [role="menu"], [role="menuitem"], [role="menuitemradio"], [role="dialog"], [role="listbox"]'
 /** How far up from the video a player's caption container is looked for. */
-const MAX_DEPTH = 6
+const MAX_DEPTH = 10
 const SEARCH_MS = 2000
 
 function showingTrack(video: HTMLVideoElement): TextTrack | null {
@@ -62,6 +79,43 @@ function looksLikeCaptions(el: HTMLElement): boolean {
   return el.getClientRects().length > 0 && !el.closest(CONTROLS) && !el.querySelector(CONTROLS)
 }
 
+/**
+ * The rendered text of `el`, lines kept. `innerText` leaves out what isn't rendered but keeps what is transparent
+ * (players keep copies of their captions to measure them: Paramount+'s `tt-container-clone`, at opacity 0), and the
+ * text of style sheets in it.
+ */
+function visibleText(el: HTMLElement): string {
+  // eslint-disable-next-line unicorn/prefer-dom-node-text-content -- the rendered text: hidden parts left out, lines kept
+  let text = el.innerText
+  // Style sheets in the caption box come through too (Hulu's).
+  for (const sheet of el.querySelectorAll('style, script, template'))
+    text = text.replace(sheet.textContent ?? '', '')
+  for (const part of el.querySelectorAll<HTMLElement>('*')) {
+    const hidden = !part.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+    if (hidden && part.parentElement?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
+      // eslint-disable-next-line unicorn/prefer-dom-node-text-content -- as read above
+      const own = part.innerText
+      if (own)
+        text = text.replace(own, '')
+    }
+  }
+  return text
+}
+
+/**
+ * Named as captions with a word of their own (titles have "subtitles" too: Paramount+'s `subTitle`, Apple TV's
+ * `subtitle-text`), and not showing a title's episode label.
+ */
+function namedAsCaptions(el: HTMLElement): boolean {
+  const names = [
+    el.getAttribute('class'),
+    el.id,
+    el.getAttribute('data-testid'),
+  ]
+  // eslint-disable-next-line unicorn/prefer-dom-node-text-content -- the rendered text, as read later
+  return names.some(name => !!name && namesCaptions(name)) && !isEpisodeLabel(el.innerText)
+}
+
 interface Captions {
   element: HTMLElement
   /** Selector of the caption elements inside `element`, whose text is read; the element's own text otherwise. */
@@ -73,7 +127,13 @@ interface Captions {
  * element where the video belongs, if it was moved out of its page (page player); the search starts there.
  */
 function findCaptions(video: HTMLVideoElement, place: Element | null): Captions | null {
-  const rect = (place ?? video).getBoundingClientRect()
+  // The player's size: where the video was may have collapsed without it (page player).
+  let sized: Element | null = place ?? video
+  let rect = sized.getBoundingClientRect()
+  while (sized && rect.width * rect.height < 1) {
+    sized = sized.parentElement
+    rect = sized?.getBoundingClientRect() ?? rect
+  }
   const area = Math.max(1, rect.width * rect.height)
   let container = place ?? video.parentElement
   for (let depth = 0; container && depth < MAX_DEPTH; depth++, container = container.parentElement) {
@@ -82,15 +142,15 @@ function findCaptions(video: HTMLVideoElement, place: Element | null): Captions 
     if (r.width * r.height > area * 2.5)
       break
     for (const { player, text } of TRANSIENT_CAPTIONS) {
-      const element = container.querySelector<HTMLElement>(player)
+      const element = deepQuery(container, player)
       if (element)
         return { element, text }
     }
-    const known = container.querySelector<HTMLElement>(KNOWN_CAPTIONS)
+    const known = deepQuery(container, KNOWN_CAPTIONS)
     if (known)
       return { element: known }
-    for (const el of container.querySelectorAll<HTMLElement>(GENERIC_CAPTIONS)) {
-      if (looksLikeCaptions(el))
+    for (const el of deepQueryAll(container, GENERIC_CAPTIONS)) {
+      if (looksLikeCaptions(el) && namedAsCaptions(el))
         return { element: el }
     }
   }
@@ -168,8 +228,7 @@ export class SubtitleReader {
     if (!this.captions)
       return null
     const { element, text } = this.captions
-    // eslint-disable-next-line unicorn/prefer-dom-node-text-content -- the rendered text: hidden parts left out, lines kept
-    const read = (el: HTMLElement) => el.innerText
+    const read = (el: HTMLElement) => visibleText(el)
     return clean(text
       ? [
           ...element.querySelectorAll<HTMLElement>(text),

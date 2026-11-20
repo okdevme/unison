@@ -69,11 +69,12 @@ async function injectIntoOpenTabs(): Promise<void> {
               target: { tabId: tab.id, allFrames: true },
               files: ['/content-scripts/content.js'],
             }),
-            browser.scripting.executeScript({
-              target: { tabId: tab.id, allFrames: true },
-              files: ['/content-scripts/animation.js'],
-              world: 'MAIN',
-            }),
+            ...(['/content-scripts/animation.js', '/content-scripts/page-media.js'] as const).map(file =>
+              browser.scripting.executeScript({
+                target: { tabId: tab.id!, allFrames: true },
+                files: [file],
+                world: 'MAIN',
+              })),
           ],
     ),
   )

@@ -13,6 +13,13 @@ import { shadowStyles } from './styles'
  */
 const HOST_RESET = '@layer unison-reset{:host{all:initial}}'
 
+/**
+ * The page's video brings along the captions the browser draws in it (a showing text track: Apple TV). The player
+ * draws them itself, as it does for the others, styled alike and shown as it is asked: the element's own are hidden.
+ */
+const NATIVE_CUES = 'video::-webkit-media-text-track-container{display:none!important}'
+  + 'video::cue{color:transparent!important;background:transparent!important;text-shadow:none!important}'
+
 /** The host element covers the page in the top layer, above whatever the page stacks or clips. */
 const COVER: Record<string, string> = {
   'position': 'fixed',
@@ -50,6 +57,18 @@ function move(parent: Node, node: Node, ref: Node | null): void {
   parent.insertBefore(node, ref)
 }
 
+/**
+ * Where the host goes. Pages that show their player in a modal dialog (Apple TV) make everything outside it inert, the
+ * top layer included: the host goes into that dialog then.
+ */
+function hostParent(video: HTMLVideoElement): Element {
+  const own = video.closest('dialog')
+  if (own?.matches(':modal'))
+    return own
+  const modals = Array.from(document.querySelectorAll('dialog')).filter(dialog => dialog.matches(':modal'))
+  return modals.at(-1) ?? document.documentElement
+}
+
 class MountedPlayer {
   private readonly host = document.createElement('unison-player')
   private readonly placeholder = document.createComment('unison-player')
@@ -73,7 +92,7 @@ class MountedPlayer {
     // Closed: page scripts don't get to the pictures of other tabs shown inside.
     const shadow = this.host.attachShadow({ mode: 'closed' })
     const sheet = new CSSStyleSheet()
-    sheet.replaceSync(`${HOST_RESET}\n${shadowStyles(css)}`)
+    sheet.replaceSync(`${HOST_RESET}\n${shadowStyles(css)}\n${NATIVE_CUES}`)
     shadow.adoptedStyleSheets = [sheet]
 
     const root = document.createElement('div')
@@ -151,7 +170,7 @@ class MountedPlayer {
       portal,
       close: () => this.close(),
     })
-    document.documentElement.append(this.host)
+    hostParent(video).append(this.host)
     this.host.showPopover()
     this.app = createApp(PlayerApp)
     this.app.provide(EMBED_KEY, embed)
