@@ -5,7 +5,8 @@ import { Hub } from '@/background/hub'
 import { loadOffsets, OffsetMemory } from '@/background/offsets'
 import { relayMirrorPort } from '@/background/relay'
 import { loadSession, restoreAfterRestart } from '@/background/storage'
-import { MIRROR_RELAY_PORT, UI_PORT } from '@/core/protocol'
+import { serveTicks } from '@/background/ticks'
+import { MIRROR_RELAY_PORT, TICKS_PORT, UI_PORT } from '@/core/protocol'
 
 const ALIVE_KEY = 'unison:alive'
 
@@ -39,6 +40,8 @@ export default defineBackground(() => {
   browser.runtime.onConnect.addListener((port) => {
     if (port.name === MIRROR_RELAY_PORT)
       return relayMirrorPort(port)
+    if (port.name === TICKS_PORT)
+      return serveTicks(port)
     if (port.name !== UI_PORT)
       return
     // A UI waking the service worker sends `subscribe` before the hub has loaded.

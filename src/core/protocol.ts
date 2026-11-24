@@ -177,6 +177,9 @@ export const MIRROR_PORT = 'unison-mirror'
  * connects `MIRROR_PORT` to the frame named by the first message and relays everything both ways.
  */
 export const MIRROR_RELAY_PORT = 'unison-mirror-relay'
+
+/** A content script's page can't keep time while hidden: the background sends a message every period (ms) it names. */
+export const TICKS_PORT = 'unison-ticks'
 export interface MirrorRelayTarget { tabId: number, frameId: number }
 
 export type MirrorRequest

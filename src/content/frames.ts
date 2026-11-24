@@ -1,4 +1,5 @@
 import { FrameStamps } from '@/core/stamps'
+import { ticks } from './ticks'
 
 /** Chrome's breakout box, exposed to windows there only. */
 interface Generator extends MediaStreamTrack {
@@ -51,13 +52,13 @@ export function pollFrames(
   /** When a frame was last sent (ms). */
   let sentAt = Number.NEGATIVE_INFINITY
   let stopped = false
-  let timer: ReturnType<typeof setInterval> | undefined
+  let stopTicks: (() => void) | undefined
 
   const stop = () => {
     if (stopped)
       return
     stopped = true
-    clearInterval(timer)
+    stopTicks?.()
     writer.close().catch(() => {})
     track.stop()
   }
@@ -104,6 +105,7 @@ export function pollFrames(
       .finally(() => pending--)
   }
 
-  timer = setInterval(poll, POLL_MS)
+  // Not the page's own timer: a hidden tab that plays no sound runs it once a second.
+  stopTicks = ticks(POLL_MS, poll)
   return { track, stop }
 }
