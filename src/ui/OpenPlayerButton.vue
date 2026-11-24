@@ -52,7 +52,7 @@ function choose(participantId: string) {
 </script>
 
 <template>
-  <ButtonGroup v-if="protectedVideos.length && player?.participantId !== null" class="w-full">
+  <ButtonGroup v-if="protectedVideos.length && player?.participantId !== null" class="w-full" v-bind="$attrs">
     <Button class="flex-1" @click="open">
       <span class="relative">
         <MonitorPlay />
@@ -91,15 +91,15 @@ function choose(participantId: string) {
           Protected videos can only be watched in their tab, one at a time.
         </DialogDescription>
       </DialogHeader>
-      <div class="space-y-1">
+      <div class="space-y-1 min-w-0 -mx-2">
         <button
           v-for="p in protectedVideos"
           :key="p.id"
           type="button"
-          class="hover:bg-accent focus-visible:ring-ring/50 w-full rounded-md px-2 -mx-2 py-1.5 text-left outline-none focus-visible:ring-2"
+          class="hover:bg-accent focus-visible:ring-ring/50 w-full rounded-md px-2 py-1.5 text-left outline-none focus-visible:ring-2"
           @click="choose(p.id)"
         >
-          <ParticipantCard mini :participant="p" :active="false" />
+          <ParticipantCard mini :participant="p" :active="false" class="min-w-0" />
         </button>
       </div>
     </DialogContent>

@@ -140,8 +140,8 @@ function highlight(c: CandidateView | null) {
         </div>
       </header>
 
-      <main v-if="state" class="space-y-5 overflow-y-auto p-4">
-        <VideoList :state="state" @send="send">
+      <main v-if="state" class="overflow-y-auto overflow-x-hidden scrollbar-thin">
+        <VideoList class="p-4 pb-0" :state="state" @send="send">
           <template #no-anchor>
             <CurrentTab
               :tab="tab"
@@ -164,6 +164,8 @@ function highlight(c: CandidateView | null) {
         </VideoList>
         <OpenPlayerButton
           v-if="anchor && followers.length && !inPlayer"
+          class="p-4 pt-0 mt-5 sticky bottom-0 bg-background z-10
+            before:absolute before:bottom-full before:left-0 before:w-full before:h-5 before:bg-linear-to-t before:from-background before:to-transparent"
           :state="state"
           @open="emit('openPlayer', $event)"
         />
