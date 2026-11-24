@@ -524,7 +524,7 @@ test('the main video opens the videos with their offset controls', async ({ cont
   await expect(trigger).toContainText('+1')
   await trigger.click()
   const list = player.locator('[data-slot="popover-content"]')
-  await expect(list.getByRole('heading', { name: 'Synced videos' })).toBeVisible()
+  await expect(list.getByRole('heading')).toHaveCount(0)
   await expect(list.getByText('Fixture second')).toBeVisible()
   await expect(list.getByRole('button', { name: 'Play', exact: true })).toBeVisible()
   await expect(list.getByRole('button', { name: 'Hide', exact: true })).toHaveCount(0)

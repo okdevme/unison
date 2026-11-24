@@ -39,7 +39,7 @@ function send(message: UiMessage) {
           <span v-if="player.followers.length" class="text-muted-foreground text-xs tabular-nums">+{{ player.followers.length }}</span>
         </Button>
       </PopoverTrigger>
-      <PopoverContent side="top" :collision-padding="10" class="max-h-[70vh] w-100 overflow-y-auto scrollbar-thin p-4">
+      <PopoverContent side="top" :collision-padding="10" class="max-h-[70vh] w-100 rounded-xl overflow-y-auto scrollbar-thin p-2">
         <VideoList v-if="player.state" :state="player.state" :confirm-remove="false" @send="send" />
       </PopoverContent>
     </Popover>

@@ -24,7 +24,7 @@ const props = defineProps<{
 const emit = defineEmits<{ over: [on: boolean] }>()
 onBeforeUnmount(() => emit('over', false))
 
-const WIDTH = 340
+const WIDTH = 360
 const MARGIN = 8
 const player = usePlayer()
 const panel = ref<HTMLElement>()

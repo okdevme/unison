@@ -40,7 +40,20 @@ const tab = computed(() => state.value?.activeTab?.kind === 'candidate'
 /** The active tab holds the Unison Player: nothing to open. */
 const inPlayer = computed(() => state.value?.activeTab?.kind === 'player'
   || (!!state.value?.player && state.value.player.tabId === state.value.activeTab?.tabId))
-const showAddSlot = computed(() => !followers.value.length || (tab.value && !tab.value?.participantId))
+
+const hint = computed(() => {
+  if (!anchor.value) {
+    if (!tab.value)
+      return 'Open a tab with a video to sync other videos with.'
+
+    return null
+  }
+
+  if (followers.value.length === 0 && (!tab.value || tab.value.participantId === anchor.value.id))
+    return 'Open a tab with another video to sync it with the main video.'
+
+  return null
+})
 
 function add(c: CandidateView) {
   send({
@@ -141,22 +154,13 @@ function highlight(c: CandidateView | null) {
       </header>
 
       <main v-if="state" class="overflow-y-auto overflow-x-hidden scrollbar-thin">
-        <VideoList class="p-4 pb-0" :state="state" @send="send">
-          <template #no-anchor>
-            <CurrentTab
-              :tab="tab"
-              :has-anchor="false"
-              :hint="!tab ? 'Open a tab with a video to sync other videos with.' : undefined"
-              @add="add"
-              @highlight="highlight"
-            />
-          </template>
+        <VideoList class="p-4" :state="state" @send="send">
           <template #add>
             <CurrentTab
-              v-if="showAddSlot"
+              v-if="(tab && !tab.participantId) || hint"
               :tab="tab"
-              :has-anchor="true"
-              :hint="followers.length === 0 && (!tab || tab.participantId === anchor?.id) ? 'Open a tab with another video to sync it with the main video.' : undefined"
+              :action-label="anchor ? 'Add to sync' : 'Use as main video'"
+              :hint="hint"
               @add="add"
               @highlight="highlight"
             />
@@ -164,8 +168,9 @@ function highlight(c: CandidateView | null) {
         </VideoList>
         <OpenPlayerButton
           v-if="anchor && followers.length && !inPlayer"
-          class="p-4 pt-0 mt-5 sticky bottom-0 bg-background z-10
-            before:absolute before:bottom-full before:left-0 before:w-full before:h-5 before:bg-linear-to-t before:from-background before:to-transparent"
+          class="p-4 pt-0 sticky bottom-0 bg-background z-10
+            before:absolute before:bottom-full before:left-0 before:w-full before:h-4 before:pointer-events-none
+            before:bg-linear-to-t before:from-background before:to-transparent"
           :state="state"
           @open="emit('openPlayer', $event)"
         />

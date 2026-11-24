@@ -8,7 +8,10 @@ import Tip from './Tip.vue'
 import VideoCard from './VideoCard.vue'
 
 /** Videos of the active tab that can be added, or a hint when there are none. */
-const props = defineProps<{ tab: ActiveTabView | null, hasAnchor: boolean, hint?: string }>()
+const props = withDefaults(
+  defineProps<{ tab: ActiveTabView | null, actionLabel?: string, hint?: string | null }>(),
+  { actionLabel: 'Add' },
+)
 const emit = defineEmits<{ add: [candidate: CandidateView], highlight: [candidate: CandidateView | null] }>()
 
 const expanded = ref(false)
@@ -21,14 +24,13 @@ const candidates = computed(() => {
 const visible = computed(() => (expanded.value
   ? candidates.value
   : candidates.value.slice(0, 1)))
-const actionLabel = computed(() => (props.hasAnchor ? 'Add to sync' : 'Use as main video'))
 const reason = computed(() => {
   if (!props.tab || props.tab.participantId)
     return null
   if (props.tab.restricted)
-    return { icon: ShieldOff, text: 'Unison can\'t access videos on this page.' }
+    return { icon: ShieldOff, text: 'Unison can\'t access videos in this tab.' }
   if (!props.tab.candidates.length)
-    return { icon: PlayOff, text: 'No videos found in this tab.', note: 'If the page has a player, start playing it once.' }
+    return { icon: PlayOff, text: 'No videos found in this tab.' }
   return null
 })
 
