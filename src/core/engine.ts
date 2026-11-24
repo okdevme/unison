@@ -48,6 +48,11 @@ export const SYNC = {
   staleMs: 10_000,
   /** Videos the timeline jumped past are held this close to their end, seconds. */
   endMargin: 0.25,
+  /**
+   * Videos ending before the timeline does are paused this long before their end, never reaching it: streaming
+   * services' players close or go on to the next episode once their video ends. Seconds.
+   */
+  holdMargin: 0.5,
 }
 
 interface Runtime {
@@ -64,6 +69,8 @@ interface Runtime {
   interruptedSince: number | null
   /** Where the video was last sent, in its own time. */
   sentTime: number | null
+  /** The hold point last sent (`ApplyCommand.holdAt`); undefined until one was sent to the connected video. */
+  holdAt: number | null | undefined
 }
 
 export interface ParticipantSnapshot {
@@ -167,7 +174,32 @@ export class SyncEngine {
     if (local < 0)
       return false
     const duration = this.duration(p)
-    return !(duration > 0 && Number.isFinite(duration) && local >= duration)
+    if (!(duration > 0 && Number.isFinite(duration)))
+      return true
+    return local < (this.holdPoint(p) ?? duration)
+  }
+
+  /**
+   * Local time at which a video that ends before the timeline does is held, so that it never ends (and its page's
+   * player doesn't close or go on to the next episode). Null for the videos the timeline ends with, and while the
+   * video's own end is unknown. Videos whose end is unknown count as longer.
+   */
+  holdPoint(p: ParticipantRecord): number | null {
+    if (p.offset === null)
+      return null
+    const duration = this.duration(p)
+    if (!(duration > 0 && Number.isFinite(duration)))
+      return null
+    const end = duration + p.offset
+    const longer = this.session.participants.some((q) => {
+      if (q === p || q.offset === null)
+        return false
+      const d = this.duration(q)
+      return !(d > 0 && Number.isFinite(d)) || d + q.offset > end + 1e-3
+    })
+    return longer
+      ? Math.max(0, duration - SYNC.holdMargin)
+      : null
   }
 
   status(p: ParticipantRecord): ParticipantStatus {
@@ -288,6 +320,7 @@ export class SyncEngine {
     r.mismatchSince = null
     r.interruptedSince = null
     r.correction = 1
+    r.holdAt = undefined
     if (p.offset !== null && !p.paused && opts.align !== false)
       this.align(p)
   }
@@ -325,10 +358,12 @@ export class SyncEngine {
     r.stallSince = null
     r.mismatchSince = null
     this.io.changed()
-    if (corrected && r.connected) {
+    // A free video plays to its end.
+    if ((corrected || r.holdAt != null) && r.connected) {
       this.send(p, {
         at: this.io.now(),
         rate: this.session.clock.rate,
+        holdAt: null,
       })
     }
   }
@@ -360,6 +395,7 @@ export class SyncEngine {
         at: this.io.now(),
         paused: true,
         rate: this.session.clock.rate,
+        holdAt: null,
       })
     }
   }
@@ -611,6 +647,7 @@ export class SyncEngine {
         held: false,
         interruptedSince: null,
         sentTime: null,
+        holdAt: undefined,
       }
       this.runtime.set(id, r)
     }
@@ -663,6 +700,8 @@ export class SyncEngine {
     r.lastCommandAt = this.io.now()
     if (command.time !== undefined)
       r.sentTime = command.time
+    if (command.holdAt !== undefined)
+      r.holdAt = command.holdAt
     this.io.apply(p, { ...command, baseRate: this.session.clock.rate })
   }
 
@@ -677,6 +716,7 @@ export class SyncEngine {
     r.mismatchSince = null
     r.settleUntil = now + SYNC.settleMs
     const rate = this.session.clock.rate
+    const holdAt = this.holdPoint(p)
     r.held = !this.inRange(p, target)
     if (r.held) {
       // Played to its end naturally: leave it finished instead of rewinding it.
@@ -685,13 +725,14 @@ export class SyncEngine {
       const duration = this.duration(p)
       const edge = target < 0
         ? 0
-        : Math.max(0, duration - SYNC.endMargin)
+        : holdAt ?? Math.max(0, duration - SYNC.endMargin)
       this.send(p, {
         at: now,
         time: edge,
         paused: true,
         rate,
         seekThreshold: 0.1,
+        holdAt,
       })
       return
     }
@@ -702,6 +743,7 @@ export class SyncEngine {
       paused: !playing,
       rate,
       seekThreshold: opts.seekThreshold ?? (playing ? 0.25 : 0.05),
+      holdAt,
     })
   }
 
@@ -767,6 +809,14 @@ export class SyncEngine {
       const last = r.last
       if (!last || last.interrupted)
         continue
+      // The timeline's end moved (a video removed or started elsewhere, a duration learned): tell where to hold now.
+      const holdAt = this.holdPoint(p)
+      if (r.holdAt === undefined || (r.holdAt === null) !== (holdAt === null)
+        || (holdAt !== null && Math.abs(r.holdAt! - holdAt) > 1e-3)) {
+        // Not a correction: other commands are not held back by it.
+        r.holdAt = holdAt
+        this.io.apply(p, { at: now, holdAt })
+      }
       const inRange = this.inRange(p, this.targetAt(p, now)!)
       if (inRange && r.held) {
         this.align(p)

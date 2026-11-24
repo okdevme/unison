@@ -108,6 +108,9 @@ export class VideoController {
   private settleTimer: ReturnType<typeof setTimeout> | null = null
   /** The element dropped its media: what it loads next may be another video. */
   private reloaded = false
+  /** Where the video is paused before it reaches its end (`ApplyCommand.holdAt`). */
+  private holdAt: number | null = null
+  private holdTimer: ReturnType<typeof setTimeout> | null = null
   private sample = {
     time: 0,
     at: 0,
@@ -159,6 +162,7 @@ export class VideoController {
         return
       if (!this.inSeek)
         this.takeSample()
+      this.checkHold()
       if (Date.now() - this.lastReportAt >= REPORT_INTERVAL_MS)
         this.sendReport()
     })
@@ -194,6 +198,7 @@ export class VideoController {
   dispose(): void {
     this.abort.abort()
     this.endSettling()
+    this.clearHoldTimer()
     if (!this.rateLocked && this.baseRate !== null && Math.abs(this.video.playbackRate - this.baseRate) > 1e-3) {
       // Drop drift correction, keep the base rate.
       this.video.playbackRate = this.baseRate
@@ -248,6 +253,8 @@ export class VideoController {
 
   apply(cmd: ApplyCommand): void {
     const v = this.video
+    if (cmd.holdAt !== undefined)
+      this.holdAt = cmd.holdAt
     if (this.interrupted())
       return
     const now = Date.now()
@@ -321,6 +328,43 @@ export class VideoController {
       this.startSettling(paused, true)
     else if (this.settling?.ours && cmd.paused !== undefined)
       this.settling.paused = cmd.paused
+    this.checkHold()
+  }
+
+  // -------------------------------------------------------------------- hold
+
+  private clearHoldTimer(): void {
+    if (this.holdTimer !== null)
+      clearTimeout(this.holdTimer)
+    this.holdTimer = null
+  }
+
+  /**
+   * Pauses a playing video at its hold point, before it reaches its end: players close, or go on to the next episode,
+   * once their video ended. Timed to the point, and checked on each 'timeupdate' too, as hidden tabs' timers may run
+   * late. A pause of Unison's, which the player settles in.
+   */
+  private checkHold(): void {
+    this.clearHoldTimer()
+    const at = this.holdAt
+    const v = this.video
+    if (at === null || this.abort.signal.aborted || v.paused || v.seeking || this.media.seeking
+      || this.intendedPaused() || this.interrupted()) {
+      return
+    }
+    const remaining = at - this.media.time
+    if (remaining > 0) {
+      const rate = Math.max(0.1, v.playbackRate)
+      this.holdTimer = setTimeout(() => {
+        this.holdTimer = null
+        this.checkHold()
+      }, (remaining / rate) * 1000)
+      return
+    }
+    this.expect.pause = Date.now() + EXPECT_MS
+    this.awaitingStart = false
+    this.media.pause()
+    this.startSettling(true, true)
   }
 
   /** Play or pause like a click on the video: not expected, so it is reported as a user action. */
@@ -652,6 +696,7 @@ export class VideoController {
     else {
       this.sendReport()
     }
+    this.checkHold()
   }
 
   private onPause(): void {
@@ -765,11 +810,13 @@ export class VideoController {
       this.checkSettling()
     }
     this.sendReport()
+    this.checkHold()
   }
 
   private onRateChange(): void {
     const rate = this.video.playbackRate
     const now = Date.now()
+    this.checkHold()
     // Several commands may change the rate at once: each of their events shows the last rate.
     if (this.expect.rate > now && Math.abs(rate - this.expectedRate) < 1e-3)
       return this.sendReport()

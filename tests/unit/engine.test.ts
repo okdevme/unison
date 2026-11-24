@@ -746,8 +746,97 @@ describe('ranges', () => {
     expect(last('f')!.time).toBeCloseTo(600 - SYNC.endMargin)
   })
 
-  it('lets the main video play to its end', () => {
+  it('holds a video that ends before the timeline does short of its end', () => {
     const e = syncedPair()
+    e.onEvent('a', {
+      kind: 'play',
+      at: now,
+      time: 598,
+      rate: 1,
+    })
+    // The main video ends at 600, the synced one at 630 on the timeline.
+    expect(last('f')).toMatchObject({ paused: false, holdAt: null })
+    expect(e.holdPoint(e.get('a')!)).toBe(600 - SYNC.holdMargin)
+    e.onReport('a', report({ time: 598, paused: false }))
+    e.onReport('f', report({ time: 568, paused: false }))
+    e.tick()
+    // Played in its tab, it learns where to hold on the next tick.
+    expect(sent.filter(s => s.id === 'a').map(s => s.command)).toEqual([
+      { at: now, holdAt: 600 - SYNC.holdMargin },
+    ])
+
+    // Paused by its tab at the hold point: finished, not played again.
+    now += 1600
+    e.onReport('a', report({ time: 600 - SYNC.holdMargin, paused: true }))
+    e.onReport('f', report({ time: 569.6, paused: false }))
+    expect(e.status(e.get('a')!)).toBe('finished')
+    now += 1000
+    e.onReport('a', report({ time: 600 - SYNC.holdMargin, paused: true }))
+    e.tick()
+    now += 1000
+    e.tick()
+    expect(e.phase).toBe('playing')
+    expect(sent.filter(s => s.id === 'a' && s.command.paused === false)).toHaveLength(0)
+
+    // Jumped past: held at the same point.
+    e.onEvent('f', {
+      kind: 'seek',
+      at: now,
+      time: 590,
+      rate: 1,
+    })
+    expect(last('a')).toMatchObject({ time: 600 - SYNC.holdMargin, paused: true, holdAt: 600 - SYNC.holdMargin })
+  })
+
+  it('sends a new hold point when the end of the timeline moves', () => {
+    const e = syncedPair()
+    e.onEvent('a', {
+      kind: 'play',
+      at: now,
+      time: 300,
+      rate: 1,
+    })
+    e.onReport('a', report({ time: 300, paused: false }))
+    e.onReport('f', report({ time: 270, paused: false }))
+    e.tick()
+    expect(last('a')).toMatchObject({ holdAt: 600 - SYNC.holdMargin })
+    sent.length = 0
+    e.tick()
+    expect(sent).toHaveLength(0)
+
+    // The synced video now ends first.
+    e.setOffset('f', -30)
+    expect(last('f')).toMatchObject({ holdAt: 600 - SYNC.holdMargin })
+    e.tick()
+    expect(last('a')).toEqual({ at: now, holdAt: null })
+
+    // Detached from the timeline: it may play to its end.
+    e.clearOffset('f')
+    expect(last('f')).toMatchObject({ holdAt: null })
+  })
+
+  it('does not hold a video whose end is unknown or the only one', () => {
+    const e = makeEngine()
+    e.setAnchor(record('a'), { time: 100, paused: false })
+    e.connect('a', report({ time: 100, paused: false }))
+    expect(last('a')).toMatchObject({ holdAt: null })
+    e.addFollower(record('f', 0))
+    e.connect('f', report({ time: 70, duration: -1 }), { align: false })
+    e.setOffset('f', 30)
+    expect(last('f')).toMatchObject({ holdAt: null })
+    e.tick()
+    // A video of unknown end counts as longer.
+    expect(last('a')).toMatchObject({ holdAt: 600 - SYNC.holdMargin })
+  })
+
+  it('lets the video the timeline ends with play to its end', () => {
+    const e = makeEngine()
+    e.setAnchor(record('a'), { time: 100, paused: true })
+    e.connect('a', report({ time: 100 }), { align: false })
+    e.addFollower(record('f', 500))
+    e.connect('f', report({ time: 70, duration: 500 }), { align: false })
+    e.setOffset('f', 30)
+    sent.length = 0
     e.onEvent('a', {
       kind: 'seek',
       at: now,
@@ -762,12 +851,16 @@ describe('ranges', () => {
     })
     now += 900
     e.onReport('a', report({ time: 599.9, paused: false }))
-    e.onReport('f', report({ time: 569.9, paused: false }))
+    e.onReport('f', report({ time: 500 - SYNC.holdMargin, paused: true, duration: 500 }))
+    expect(e.holdPoint(e.get('a')!)).toBeNull()
     sent.length = 0
     now += 50
     e.tick()
     expect(e.status(e.get('a')!)).toBe('synced')
-    expect(sent.filter(s => s.id === 'a')).toHaveLength(0)
+    expect(sent.filter(s => s.id === 'a').map(s => s.command)).toEqual([
+      { at: now, holdAt: null },
+    ])
+    sent.length = 0
 
     // ended naturally: not rewound when the timeline is paused
     now += 100

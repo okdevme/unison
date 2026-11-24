@@ -181,3 +181,46 @@ test('seeking a playing video into an unbuffered range moves everyone there', as
   await expectInSync(a, b, 5)
   expect(await video.time(b)).toBeGreaterThan(90)
 })
+
+for (const [kind, query] of [
+  ['element', ''],
+  ['Prime-like player', '&stubborn=1'],
+]) {
+  test(`holds a video that ends before the others short of its end (${kind})`, async ({ context, driver }) => {
+    const a = await openVideo(context, 'main', query)
+    const b = await openVideo(context, 'second')
+    await a.evaluate(() => {
+      const w = window as unknown as { ended?: boolean }
+      w.ended = false
+      document.querySelector('video')!.addEventListener('ended', () => (w.ended = true))
+    })
+    const anchorId = await driver.add(a)
+    const followerId = await driver.add(b)
+    // The main video ends at 120 s on the timeline, the synced one at 130 s.
+    await driver.send({ type: 'set-offset', participantId: followerId, offset: 10 })
+    await video.seek(a, 116)
+    await expect.poll(() => video.time(b)).toBeCloseTo(106, 0)
+    // The Prime-like player pauses for its seek a while.
+    await a.waitForFunction(() => !document.querySelector('video')!.seeking && document.querySelector('video')!.readyState >= 3)
+    await new Promise(r => setTimeout(r, 1000))
+    await video.play(a)
+    await expect.poll(() => video.paused(b)).toBe(false)
+
+    const status = async (id: string) => (await driver.state())?.participants.find(p => p.id === id)?.status
+    await expect.poll(() => status(anchorId), { timeout: 10_000 }).toBe('finished')
+    await expect.poll(() => video.paused(a)).toBe(true)
+    await new Promise(r => setTimeout(r, 1500))
+    expect(await video.paused(a)).toBe(true)
+    expect(await a.evaluate(() => (window as unknown as { ended: boolean }).ended)).toBe(false)
+    expect(await video.time(a)).toBeGreaterThan(119)
+    expect(await video.time(a)).toBeLessThan(120)
+    expect(await status(anchorId)).toBe('finished')
+    expect(await video.paused(b)).toBe(false)
+    expect((await driver.state())?.phase).toBe('playing')
+
+    // Back into its range: it plays again.
+    await video.seek(b, 80)
+    await expect.poll(() => video.paused(a)).toBe(false)
+    await expectInSync(a, b, 10)
+  })
+}
