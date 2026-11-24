@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Volume1, Volume2, VolumeX } from '@lucide/vue'
-import { useEventListener } from '@vueuse/core'
+import { refDebounced, useEventListener } from '@vueuse/core'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
@@ -26,9 +26,10 @@ const CONFIRM_MS = 1500
 const root = ref<HTMLElement>()
 const thumb = shallowRef<HTMLElement>()
 const hovered = ref(false)
+const triggered = refDebounced(hovered, () => hovered.value ? 700 : 300)
 const dragging = ref(false)
 const keyed = ref(false)
-const open = computed(() => hovered.value || dragging.value || keyed.value)
+const open = computed(() => (hovered.value && triggered.value) || dragging.value || keyed.value)
 
 const reported = computed(() => (props.muted
   ? 0
