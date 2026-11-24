@@ -68,6 +68,45 @@ test('captures the offset when the second video is started during playback', asy
   await expect.poll(() => video.paused(b)).toBe(true)
 })
 
+test('small offset edits carry a playing follower there by its rate, without seeking', async ({ context, driver }) => {
+  const a = await openVideo(context, 'main')
+  const b = await openVideo(context, 'second')
+  await driver.add(a)
+  const followerId = await driver.add(b)
+  await driver.send({ type: 'set-offset', participantId: followerId, offset: 10 })
+  await video.seek(a, 30)
+  await expect.poll(() => video.time(b)).toBeCloseTo(20, 0)
+  await video.play(a)
+  // Under way: the follower plays once the background learns of the play.
+  await expect.poll(() => video.time(b)).toBeGreaterThan(21)
+  await expectInSync(a, b, 10, 0.05)
+  interface Watch { rates: number[], seeks: number }
+  await b.evaluate(() => {
+    const v = document.querySelector('video')!
+    const w = { rates: [] as number[], seeks: 0 }
+    ;(window as unknown as { watch: Watch }).watch = w
+    v.addEventListener('ratechange', () => w.rates.push(v.playbackRate))
+    v.addEventListener('seeking', () => w.seeks++)
+  })
+
+  // Small steps, one right after the other: 0.2 s at 25 % slower take 0.8 s.
+  await driver.send({ type: 'nudge', participantId: followerId, delta: 0.1 })
+  await driver.send({ type: 'nudge', participantId: followerId, delta: 0.1 })
+  await expect
+    .poll(async () => {
+      const [ta, tb] = await Promise.all([
+        video.time(a),
+        video.time(b),
+      ])
+      return Math.abs(ta - 10.2 - tb)
+    }, { timeout: 2000 })
+    .toBeLessThan(0.05)
+  await expect.poll(() => b.evaluate(() => document.querySelector('video')!.playbackRate), { timeout: 5000 }).toBe(1)
+  const { rates, seeks } = await b.evaluate(() => (window as unknown as { watch: Watch }).watch)
+  expect(seeks).toBe(0)
+  expect(rates).toContain(0.75)
+})
+
 test('restores the last offset of a known pair until it is cleared', async ({ context, driver }) => {
   const a = await openVideo(context, 'main')
   const b = await openVideo(context, 'second')

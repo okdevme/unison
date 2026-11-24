@@ -75,6 +75,8 @@ export interface ApplyCommand {
   baseRate?: number
   /** Minimal difference that justifies a seek, seconds. */
   seekThreshold?: number
+  /** With `rate`: how long that rate holds before the content script goes back to `baseRate`, ms. */
+  rateFor?: number
   /**
    * Local media time at which the content script pauses the video on its own, so that it never reaches its end
    * (players close or go on to the next episode then). Null clears it, undefined keeps the last one.

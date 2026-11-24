@@ -144,6 +144,84 @@ describe('offsets', () => {
     expect(last('f')!.time).toBeCloseTo(69.9)
   })
 
+  describe('offset edits while playing', () => {
+    /** Synced pair playing for 2 s: anchor at 102 s, follower at 72 s. */
+    function playingPair(follower: Partial<PlaybackReport> = {}) {
+      const e = syncedPair()
+      e.play()
+      now += 2000
+      e.onReport('a', report({ time: 102, paused: false }))
+      e.onReport('f', report({ time: 72, paused: false, ...follower }))
+      sent.length = 0
+      return e
+    }
+
+    it('carry the follower there by a timed rate change, without a seek', () => {
+      const e = playingPair()
+      e.nudge('f', 0.1)
+      const cmd = last('f')!
+      expect(cmd.time).toBeUndefined()
+      expect(cmd.rate).toBeCloseTo(1 - SYNC.chaseStrength)
+      expect(cmd.rateFor).toBeCloseTo(0.1 / SYNC.chaseStrength * 1000)
+
+      // On its way: left alone.
+      now += 200
+      sent.length = 0
+      e.onReport('a', report({ time: 102.2, paused: false }))
+      e.onReport('f', report({ time: 72.15, paused: false, rate: 1 - SYNC.chaseStrength }))
+      expect(sent.filter(s => s.id === 'f')).toHaveLength(0)
+
+      // There: nothing left to correct.
+      now += 200 + SYNC.chaseSettleMs + 100
+      e.onReport('a', report({ time: 103, paused: false }))
+      e.onReport('f', report({ time: 72.9, paused: false }))
+      expect(sent.filter(s => s.id === 'f')).toHaveLength(0)
+    })
+
+    it('a step during a chase carries the follower from where it is', () => {
+      const e = playingPair()
+      e.nudge('f', 0.1)
+      now += 200
+      e.onReport('a', report({ time: 102.2, paused: false }))
+      e.onReport('f', report({ time: 72.15, paused: false, rate: 1 - SYNC.chaseStrength }))
+      e.nudge('f', 0.1)
+      // Target 102.2 - 30.2 = 72.0, 0.15 s behind where the follower is.
+      const cmd = last('f')!
+      expect(cmd.time).toBeUndefined()
+      expect(cmd.rate).toBeCloseTo(1 - SYNC.chaseStrength)
+      expect(cmd.rateFor).toBeCloseTo(0.15 / SYNC.chaseStrength * 1000)
+    })
+
+    it('speed the follower up when it is to be further on', () => {
+      const e = playingPair()
+      e.nudge('f', -0.5)
+      expect(last('f')!.rate).toBeCloseTo(1 + SYNC.chaseStrength)
+      expect(last('f')!.rateFor).toBeCloseTo(2000)
+    })
+
+    it('seek beyond the chase limit', () => {
+      const e = playingPair()
+      e.setOffset('f', 30 + SYNC.chaseMax + 0.5)
+      expect(last('f')!.time).toBeCloseTo(102 - 31.5)
+      expect(last('f')!.rateFor).toBeUndefined()
+    })
+
+    it('seek videos whose rate cannot be changed', () => {
+      const e = playingPair({ rateLocked: true })
+      e.nudge('f', 0.1)
+      expect(last('f')!.time).toBeCloseTo(71.9)
+      expect(last('f')!.rateFor).toBeUndefined()
+    })
+
+    it('capture aligns as usual', () => {
+      const e = playingPair({ time: 72.1 })
+      e.captureOffset('f')
+      expect(e.get('f')!.offset).toBeCloseTo(29.9)
+      expect(last('f')!.rateFor).toBeUndefined()
+      expect(last('f')!.seekThreshold).toBe(0.25)
+    })
+  })
+
   it('clearing the offset detaches the follower', () => {
     const e = syncedPair()
     e.clearOffset('f')

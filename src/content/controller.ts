@@ -2,6 +2,7 @@ import type { ApplyCommand, PlaybackReport, UserEvent, UserEventKind } from '@/c
 import { matchesDuration } from '@/core/candidates'
 import { Interruptions, inUnisonPlayer } from './interruptions'
 import { Media } from './media'
+import { ticks } from './ticks'
 
 /** How long an expected media event caused by Unison is waited for, ms. */
 const EXPECT_MS = 2000
@@ -40,6 +41,8 @@ const AD_MAX_DURATION = 180
 const PAGE_MOVE_MS = 1500
 /** A seek of Unison's under way that lands this close to a new command's target is not made again, s. */
 const RESEEK_MARGIN = 1
+/** How often a rate held for a time (`ApplyCommand.rateFor`) checks whether that time is over, ms. */
+const RATE_FOR_TICK_MS = 10
 
 export interface ControllerHost {
   report: (report: PlaybackReport) => void
@@ -111,6 +114,8 @@ export class VideoController {
   /** Where the video is paused before it reaches its end (`ApplyCommand.holdAt`). */
   private holdAt: number | null = null
   private holdTimer: ReturnType<typeof setTimeout> | null = null
+  /** A rate held for a time (`ApplyCommand.rateFor`). */
+  private rateFor: { stop: () => void } | null = null
   private sample = {
     time: 0,
     at: 0,
@@ -197,6 +202,7 @@ export class VideoController {
 
   dispose(): void {
     this.abort.abort()
+    this.endRateFor()
     this.endSettling()
     this.clearHoldTimer()
     if (!this.rateLocked && this.baseRate !== null && Math.abs(this.video.playbackRate - this.baseRate) > 1e-3) {
@@ -261,14 +267,12 @@ export class VideoController {
     if (cmd.baseRate !== undefined)
       this.baseRate = cmd.baseRate
 
-    if (cmd.rate !== undefined && !this.rateLocked && Math.abs(v.playbackRate - cmd.rate) > 1e-3) {
-      this.expect.rate = now + EXPECT_MS
-      this.expectedRate = cmd.rate
-      this.lastRateSetAt = now
-      v.playbackRate = cmd.rate
-    }
-    else if (cmd.rate !== undefined) {
-      this.expectedRate = cmd.rate
+    if (cmd.rate !== undefined) {
+      // A new rate replaces a timed one.
+      this.endRateFor()
+      this.setRate(cmd.rate)
+      if (cmd.rateFor !== undefined && cmd.rateFor > 0 && !this.rateLocked)
+        this.startRateFor(now + cmd.rateFor)
     }
 
     let acted = false
@@ -329,6 +333,42 @@ export class VideoController {
     else if (this.settling?.ours && cmd.paused !== undefined)
       this.settling.paused = cmd.paused
     this.checkHold()
+  }
+
+  private setRate(rate: number): void {
+    const v = this.video
+    if (!this.rateLocked && Math.abs(v.playbackRate - rate) > 1e-3) {
+      const now = Date.now()
+      this.expect.rate = now + EXPECT_MS
+      this.expectedRate = rate
+      this.lastRateSetAt = now
+      v.playbackRate = rate
+    }
+    else {
+      this.expectedRate = rate
+    }
+  }
+
+  // ---------------------------------------------------------------- rate for
+
+  /**
+   * Goes back to the base rate at `until` (`ApplyCommand.rateFor`). Ticks keep time in hidden tabs too, whose own
+   * timers fire once a second, which would carry the video too far.
+   */
+  private startRateFor(until: number): void {
+    const stop = ticks(RATE_FOR_TICK_MS, () => {
+      if (Date.now() < until)
+        return
+      this.endRateFor()
+      this.setRate(this.baseRate ?? 1)
+    })
+    this.rateFor = { stop }
+  }
+
+  /** Stops waiting to go back to the base rate, keeping the rate as it is. */
+  private endRateFor(): void {
+    this.rateFor?.stop()
+    this.rateFor = null
   }
 
   // -------------------------------------------------------------------- hold
@@ -826,6 +866,8 @@ export class VideoController {
       this.expect.rate = 0
       return this.sendReport()
     }
+    // The user's rate: kept.
+    this.endRateFor()
     this.expectedRate = rate
     this.baseRate = rate
     this.emit('rate')

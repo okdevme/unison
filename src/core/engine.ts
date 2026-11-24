@@ -32,6 +32,12 @@ export const SYNC = {
   correctionGain: 0.5,
   /** Time after a command during which drift is not corrected, ms. */
   settleMs: 1200,
+  /** Relative playback rate change that carries a playing follower to an edited offset, instead of a seek. */
+  chaseStrength: 0.25,
+  /** Offset edits moving a follower further than this seek instead, seconds. */
+  chaseMax: 1,
+  /** Time after the rate change for an offset edit ended during which drift is not corrected, ms. */
+  chaseSettleMs: 700,
   /** How long a video may wait for data before others are paused, ms. */
   stallGraceMs: 400,
   /** Tolerance for a paused video to count as positioned during the buffering barrier, seconds. */
@@ -334,14 +340,56 @@ export class SyncEngine {
     r.stallSince = null
   }
 
+  /**
+   * A user's offset edit. A playing follower is carried to its new position by a stronger rate change for as long as
+   * it takes (`chase`): seeks there made it buffer at each small step. Further steps seek.
+   */
   setOffset(id: string, offset: number): void {
+    const p = this.applyOffset(id, offset)
+    if (p && !this.chase(p))
+      this.align(p)
+  }
+
+  /** Sets the offset, returns the participant if it is to be aligned to it. */
+  private applyOffset(id: string, offset: number): ParticipantRecord | null {
     const p = this.get(id)
     if (!p || p.role === 'anchor' || !Number.isFinite(offset))
-      return
+      return null
     p.offset = offset
     this.io.changed()
-    if (this.rt(id).connected && !p.paused)
-      this.align(p)
+    return this.rt(id).connected && !p.paused
+      ? p
+      : null
+  }
+
+  /** Brings a playing follower to its target by a timed rate change; false where a seek has to do it. */
+  private chase(p: ParticipantRecord): boolean {
+    const now = this.io.now()
+    const r = this.rt(p.id)
+    const last = r.last
+    if (this.session.phase !== 'playing' || !last || r.held)
+      return false
+    if (last.paused || last.seeking || last.waiting || last.rateLocked || last.interrupted || last.blocked)
+      return false
+    const target = this.targetAt(p, now)
+    if (target === null || !this.inRange(p, target))
+      return false
+    const remaining = target - extrapolate(last, now)
+    if (Math.abs(remaining) > SYNC.chaseMax)
+      return false
+    const rate = this.session.clock.rate
+    // The follower gains `rate * chaseStrength` seconds on the timeline each second.
+    const ms = (Math.abs(remaining) / (rate * SYNC.chaseStrength)) * 1000
+    r.correction = 1
+    r.mismatchSince = null
+    r.settleUntil = now + ms + SYNC.chaseSettleMs
+    this.send(p, {
+      at: now,
+      rate: rate * (1 + Math.sign(remaining) * SYNC.chaseStrength),
+      rateFor: ms,
+      holdAt: this.holdPoint(p),
+    })
+    return true
   }
 
   /** Detach a follower from the timeline until a new offset is set or captured. */
@@ -414,7 +462,10 @@ export class SyncEngine {
     if (!p || p.role === 'anchor' || !last)
       return
     const now = this.io.now()
-    this.setOffset(id, this.timelineAt(now) - extrapolate(last, now))
+    // The video is in place already: aligned as usual, which leaves small differences to rate correction.
+    const aligned = this.applyOffset(id, this.timelineAt(now) - extrapolate(last, now))
+    if (aligned)
+      this.align(aligned)
   }
 
   // ---------------------------------------------------------- global control
