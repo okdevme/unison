@@ -53,7 +53,7 @@ const current = computed(() => props.id === player.selected)
           <ChevronDown />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" class="w-52">
+      <DropdownMenuContent align="end" side="top" class="w-52">
         <DropdownMenuItem :disabled="!pending" variant="destructive" @select="player.discard(id)">
           Discard changes
         </DropdownMenuItem>
