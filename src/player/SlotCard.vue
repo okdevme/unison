@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
 import ParticipantCard from '@/ui/ParticipantCard.vue'
 import Tip from '@/ui/Tip.vue'
 import { useEmbed } from './embed'
-import { isInactive } from './player'
+import { usePlayer } from './player'
 
 /**
  * A slot with its video, or a video without a slot. The number turns into the handle that moves the slot, the video
@@ -36,9 +36,10 @@ const emit = defineEmits<{
   hover: [on: boolean]
 }>()
 const embed = useEmbed()
+const player = usePlayer()
 /** Dimmed like its picture on the canvas: hidden, inactive in the player, or without a slot. */
 const dimmed = computed(() => props.row.hidden || !props.row.slot
-  || (props.dimInactive && !!props.row.participant && isInactive(props.row.participant.status)))
+  || (props.dimInactive && !!props.row.participant && player.inactive(props.row.participant.id)))
 </script>
 
 <template>

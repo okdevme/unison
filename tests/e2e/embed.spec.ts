@@ -129,6 +129,31 @@ test('a protected video is marked, and the player opens in its page unless asked
   expect(await embedded(a)).toBe(0)
 })
 
+test('a protected video is left out of Auto in a separate player tab once the controls hide', async ({ context, driver, extensionId }) => {
+  const { anchor, follower } = await pair(context, driver, ['second'])
+  // Synced from the start: only its picture keeps it from taking part in the player.
+  await driver.send({ type: 'set-offset', participantId: follower, offset: 0 })
+  const player = await context.newPage()
+  await player.setViewportSize({ width: 1280, height: 720 })
+  await player.goto(`chrome-extension://${extensionId}/player.html`)
+  const second = player.locator(`[data-slot-id="auto:${follower}"]`)
+  await expect(second).toHaveCount(1)
+  await expect(player.getByText('This video is protected')).toBeVisible({ timeout: 15_000 })
+  await player.keyboard.press('k')
+  await expect.poll(async () => (await driver.state())?.phase).toBe('playing')
+  await expect.poll(async () => (await driver.state())?.participants.find(p => p.id === follower)?.status).toBe('synced')
+
+  // Its picture can't be shown here: the main video takes its place.
+  await player.mouse.move(640, 5)
+  const main = player.locator(`[data-slot-id="auto:${anchor}"]`)
+  const shared = (await main.boundingBox())!.width
+  await expect(second).toHaveCount(0, { timeout: 5000 })
+  await expect.poll(async () => (await main.boundingBox())!.width).toBeGreaterThan(shared + 100)
+
+  await player.mouse.move(640, 15)
+  await expect(second).toHaveCount(1)
+})
+
 test('the tab of a page with the player open is titled and iconed as the player\'s, and gets its own back', async ({ context, driver }) => {
   const { a, anchor } = await pair(context, driver, ['main'])
   const icons = () => a.evaluate(() => Array.from(

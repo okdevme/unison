@@ -1,7 +1,8 @@
 import type { InjectionKey } from 'vue'
+import type { Mirror } from './mirror'
 import type { PlayerPrefs } from './storage'
 import type { Aspect, Layout, LayoutData, Order, Rect, Size, Slot } from '@/core/layout'
-import type { ParticipantView, PlayerHandoff, UiMessage, ViewState } from '@/core/protocol'
+import type { MirrorIssue, ParticipantView, PlayerHandoff, UiMessage, ViewState } from '@/core/protocol'
 import type { ParticipantStatus } from '@/core/types'
 import { useDebounceFn, useRafFn, useWindowSize } from '@vueuse/core'
 import { computed, inject, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue'
@@ -47,6 +48,27 @@ const INACTIVE = new Set<ParticipantStatus>([
 
 export function isInactive(status: ParticipantStatus): boolean {
   return INACTIVE.has(status)
+}
+
+/** What keeps the picture of a video from showing in the player: its tile shows a notice instead. */
+export type TileNotice = MirrorIssue | 'closed' | 'reconnecting' | 'frozen' | 'connecting'
+
+/** The notice of a video's tile, null while it shows its picture. `embedded`: the page player shows its element. */
+export function tileNotice(p: ParticipantView, mirror: Mirror | undefined, embedded: boolean): TileNotice | null {
+  if (p.status === 'disconnected') {
+    return p.tabId === null
+      ? 'closed'
+      : 'reconnecting'
+  }
+  if (embedded)
+    return null
+  if (mirror?.issue)
+    return mirror.issue
+  if (mirror?.frozen)
+    return 'frozen'
+  if (!mirror?.stream)
+    return 'connecting'
+  return null
 }
 
 export interface SlotView {
@@ -196,12 +218,29 @@ function createPlayer() {
       : DEFAULT_RATIO
   }
 
+  /** What the tile of a video shows instead of its picture, if anything. */
+  function notice(id: string): TileNotice | null {
+    const p = byId.value.get(id)
+    return p
+      ? tileNotice(p, mirrors.get(id), id === embed?.participantId)
+      : null
+  }
+
+  /**
+   * The video takes no part in the player right now: it doesn't follow the timeline, or its picture can't be shown
+   * here. The player hides it along with the controls and fades it until hovered.
+   */
+  function inactive(id: string): boolean {
+    const p = byId.value.get(id)
+    return !!p && (isInactive(p.status) || notice(id) !== null)
+  }
+
   const present = (id: string | null): id is string => id !== null && byId.value.has(id)
   /** Videos Auto has room for, hidden ones included: they keep their place, shown like inactive videos. */
   const placed = computed(() => (order.value.filter(present) as string[]).slice(0, MAX_SLOTS))
   /** Placed videos Auto lays out: in a collapsed player, those that are shown. */
   const laidOut = computed(() => (collapsed.value && mode.value === 'player'
-    ? placed.value.filter(id => !hidden.value.includes(id) && !isInactive(byId.value.get(id)!.status))
+    ? placed.value.filter(id => !hidden.value.includes(id) && !inactive(id))
     : placed.value))
 
   /** The automatic layout of the laid out videos for a canvas of `box` px. */
@@ -880,6 +919,8 @@ function createPlayer() {
     range,
     highlighted,
     pictureRatio,
+    notice,
+    inactive,
     select,
     toggleAuto,
     setRect,

@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import type { Component } from 'vue'
 import type { Mirror } from './mirror'
+import type { TileNotice } from './player'
 import type { Rect } from '@/core/layout'
 import type { ParticipantView } from '@/core/protocol'
 import { Loader2, MonitorPause, MonitorX, RotateCcw, ShieldOff, SquareArrowOutUpRight } from '@lucide/vue'
@@ -9,7 +11,7 @@ import { formatTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { useEmbed } from './embed'
 import { pictureFor } from './picture'
-import { isInactive } from './player'
+import { usePlayer } from './player'
 
 /** The picture of one video in its slot, with its subtitles and what keeps it from showing. */
 const props = defineProps<{
@@ -85,31 +87,24 @@ watch([
 }, { immediate: true })
 onBeforeUnmount(() => props.mirror?.show(tile, null))
 
-const notice = computed(() => {
-  const p = props.participant
-  const m = props.mirror
-  if (p.status === 'disconnected') {
-    return p.tabId === null
-      ? { icon: RotateCcw, text: 'The tab of this video is closed.', action: 'reopen' as const }
-      : { icon: Loader2, spin: true, text: 'Reconnecting…' }
-  }
-  if (embedded.value)
-    return null
+const NOTICES: Record<TileNotice, { icon: Component, spin?: boolean, text: string, action?: 'reopen' | 'openPage' | 'wake' }> = {
+  'closed': { icon: RotateCcw, text: 'The tab of this video is closed.', action: 'reopen' },
+  'reconnecting': { icon: Loader2, spin: true, text: 'Reconnecting…' },
   // The page can show the video itself: the player opens there.
-  if (m?.issue === 'protected')
-    return { icon: ShieldOff, text: 'This video is protected: it can only be watched in its tab.', action: 'openPage' as const }
-  if (m?.issue === 'cross-origin')
-    return { icon: ShieldOff, text: 'This site doesn\'t let other tabs show its video: it can only be watched in its tab.', action: 'openPage' as const }
-  if (m?.issue === 'unsupported')
-    return { icon: MonitorX, text: 'This browser can\'t show this video here: it can only be watched in its tab.', action: 'openPage' as const }
-  if (m?.frozen)
-    return { icon: MonitorPause, text: 'The browser paused this picture while its tab is in the background.', action: 'wake' as const }
-  if (!m?.stream)
-    return { icon: Loader2, spin: true, text: 'Connecting…' }
-  return null
+  'protected': { icon: ShieldOff, text: 'This video is protected: it can only be watched in its tab.', action: 'openPage' },
+  'cross-origin': { icon: ShieldOff, text: 'This site doesn\'t let other tabs show its video: it can only be watched in its tab.', action: 'openPage' },
+  'unsupported': { icon: MonitorX, text: 'This browser can\'t show this video here: it can only be watched in its tab.', action: 'openPage' },
+  'frozen': { icon: MonitorPause, text: 'The browser paused this picture while its tab is in the background.', action: 'wake' },
+  'connecting': { icon: Loader2, spin: true, text: 'Connecting…' },
+}
+
+const player = usePlayer()
+const notice = computed(() => {
+  const kind = player.notice(props.participant.id)
+  return kind && NOTICES[kind]
 })
 
-const inactiveNow = computed(() => props.hidden || notice.value != null || isInactive(props.participant.status))
+const inactiveNow = computed(() => props.hidden || player.inactive(props.participant.id))
 
 /** Why the video doesn't follow the timeline. */
 const idle = computed(() => {
