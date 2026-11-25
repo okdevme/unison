@@ -58,16 +58,16 @@ export const steps = [
     caption: 'Open the reaction video<br>and add it to Unison.',
   },
   {
-    title: 'Add the movie',
-    caption: 'Open the movie in another tab. Click Unison and add it to sync.',
+    title: 'Add another video',
+    caption: 'Open the movie or episode in another tab. Click Unison and add it to sync.',
   },
   {
     title: 'Press play to sync',
-    caption: 'Keep the main video playing. Start your movie at the matching moment.<br>Unison remembers the timing automatically.',
-    players: ['Main video', 'Movie'],
+    caption: 'Keep the main video playing. Start others at the matching moment.<br>Unison remembers the timing automatically.',
+    players: ['Reaction', 'Movie'],
   },
   {
     title: 'Watch in sync',
-    caption: 'Play, pause or seek in either tab.<br>The other video follows.',
+    caption: 'Play, pause or seek in either tab.<br>The other videos follow.',
   },
 ] as const

@@ -3,6 +3,8 @@
   "type": "module",
   "version": "0.1.0",
   "description": "Sync playback of videos across browser tabs",
+  "license": "MIT",
+  "repository": "github:okdevme/unison",
   "scripts": {
     "dev": "wxt",
     "dev:firefox": "wxt -b firefox",

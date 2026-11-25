@@ -44,7 +44,7 @@ describe('urlKey', () => {
   })
 
   it('keeps identifying parts of other URLs', () => {
-    expect(urlKey('https://kino.pub/item/view/123/s1e2?utm_source=x#player')).toBe('https://kino.pub/item/view/123/s1e2')
+    expect(urlKey('https://videos.example.org/item/view/123/s1e2?utm_source=x#player')).toBe('https://videos.example.org/item/view/123/s1e2')
     expect(urlKey('https://www.example.com/watch/?id=5&t=10')).toBe('https://example.com/watch?id=5')
     expect(urlKey('https://example.com/watch?id=5')).not.toBe(urlKey('https://example.com/watch?id=6'))
   })

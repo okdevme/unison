@@ -1,0 +1,293 @@
+# AGENTS.md
+
+WXT + Vue 3 + shadcn-vue (Tailwind v4) browser extension syncing `<video>` playback across tabs. `README.md` is
+for end users (features, usage, store links); keep internals here. If an untracked `AGENTS.local.md` exists, read it
+too: it holds notes for the local machine and user.
+
+## Guidelines
+- Sound stays in the tabs: the player shows pictures only, and cards set the volume of the tab's `<video>`
+  (`src/ui/VolumeControl.vue`, `set-volume`). Keyboard shortcuts exist in the Unison Player only; keys pressed on a
+  card's volume slider stop there.
+- Prefer generic sync logic over per-site adapters. Supported targets: YouTube, Netflix, Prime Video, HBO Max,
+  Disney+, Paramount+ and Apple TV (Hulu has an adapter but isn't advertised), plus any site with a plain `<video>`.
+- `README.md` describes the product in UI terms only. Update it when user-visible behaviour changes.
+
+## Commands
+- Verify: `pnpm lint` (`@antfu/eslint-config`, `pnpm lint:fix` to autofix), `pnpm typecheck` (vue-tsc, needs
+  `.wxt/` from `pnpm wxt prepare`/postinstall), then `pnpm test`.
+- Single unit test: `pnpm vitest run tests/unit/engine.test.ts -t "<name>"`.
+- `pnpm test:e2e` builds Chrome first. Playwright runs against `.output/chrome-mv3`, so after code changes
+  run `pnpm build:chrome` before `pnpm exec playwright test -g "<name>"`.
+- TypeScript is pinned to 6.0.x: `typescript-eslint` needs `<6.1`, `@vitest/eslint-plugin` needs `>=6`.
+- Pre-commit hook (simple-git-hooks + lint-staged) runs `eslint --fix` on staged files. After changing the hook
+  config, run `pnpm simple-git-hooks`. `SKIP_SIMPLE_GIT_HOOKS=1` skips it.
+
+## How it works
+
+```
+content script (every frame) ── runtime messages ──► background (SyncEngine) ◄── port ── popup / side panel / player
+```
+
+- **Content script** (`src/content`) finds `<video>` elements (open shadow roots and iframes included), reports them,
+  and drives the bound one: reports playback state, applies commands, and tells user actions apart from its own.
+  Seeks, plays and pauses made with the page's own controls are user actions like any other.
+- **Background** (`src/background`, the hub) owns the session, persists it to `storage.local`, polls bound videos,
+  and rebinds videos after reloads or navigation. A video is recognised as "the same" by its tab URL (`urlKey`:
+  YouTube video id; elsewhere origin + path + identifying query params) plus its duration.
+- **SyncEngine** (`src/core/engine.ts`) keeps a single timeline in main-video time; each synced video maps to it as
+  `local = timeline − offset`.
+  - User actions on any video move the timeline; everyone else is aligned to it.
+  - The main video drives the timeline clock; the others are drift-corrected by nudging `playbackRate` (±5 %), or by
+    seeking when off by more than 1 s (0.25 s for players that reset the rate).
+  - A video waiting for data for more than 400 ms, or playing an ad, triggers a barrier: all pause at the same
+    timeline position and resume together once every video is ready.
+  - Videos outside their range (before their start, after their end) are held paused and start automatically. Once
+    every video has finished, the timeline stops, and "Play all again" starts over from the earliest start.
+  - Disconnected videos are retried until their tab is closed or they are removed; the others keep playing.
+  - Start times are remembered per main video / synced video pair; clearing one forgets it.
+- **Persistence:** tab reloads and SPA navigation away and back rebind the video and align it. After a service worker
+  restart, content scripts keep their binding and re-attach. After a browser restart, the session is restored paused
+  and videos rebind when their pages are opened again. Closing the main video's tab (or removing it) ends the
+  session; closing a whole window keeps the videos, in case the browser is shutting down.
+- **Unison Player** (`src/player`, `player.html`) is another UI client of the hub; the page player
+  (`src/page-player`) is the same app mounted in the page of a video that can't be mirrored. Details below.
+
+## Architecture notes
+- Entrypoints are in `src/entrypoints/`: background, content script (all frames), popup, sidepanel, player. Popup
+  and side panel both mount `src/ui/App.vue`; the player tab mounts `src/player/PlayerApp.vue`.
+- `src/core/engine.ts` (`SyncEngine`) is pure: time and side effects come only through its `io`
+  (`now`/`apply`/`changed`). Unit tests drive it by mutating the module-level `now` in `tests/unit/engine.test.ts`.
+  Engine changes need unit tests.
+- Naming: in code the main video is `anchor` and synced videos are `follower`s. Follower time =
+  `timeline − offset`, and `offset === null` means "awaiting offset". In the UI, always say "Main video" /
+  "Synced videos", never use reaction/movie wording. "Offset" is internal only: never show it in the UI. Use
+  "Starts at" (or variants such as "Starts 1s later", "Start time", "Awaiting start").
+- New UI actions go through four places: the `UiMessage` union in `src/core/protocol.ts`, `Hub.onUiMessage` in
+  `src/background/hub.ts`, `send(...)` in `App.vue`, and the component emits
+  (`VideoList.vue` → `ParticipantCard.vue` → `OffsetControl.vue`). Card buttons live in `src/ui/actions/`; each
+  place passes the ones it needs into the card's `#actions` slot.
+- `src/content/controller.ts` tells user actions apart from its own commands. A user seek emits on `seeking`,
+  not `seeked`: switching back caused seeks into unbuffered ranges to be reverted.
+  Players with a play state of their own (Prime Video) pause the element during seeks and undo plays/pauses made
+  while busy: after a seek or a command, the controller "settles" (`Settling`): it reports the intended state, swallows
+  the player's own plays/pauses (toward the intended state; against it while seeking/loading, or right after a seek
+  the player made itself), re-applies a command the player undid, and kicks seeks stuck while paused with a cut-short
+  `play()`+`pause()`. Only presses (`pointerdown`/`keydown`/`touchstart` outside `<unison-player>`) mark user intent.
+  Don't swallow plays/pauses on timing alone: tests and media keys pause programmatically right after commands. The
+  one exception, `COMMAND_ECHO_MS` (an undo within 150 ms of a command), applies only once the player was seen acting
+  on its own (`selfWilled`); e2e tests acting right after a command should wait a moment.
+  Adapter players move the content before their element (Netflix pauses, then seeks): `pageSeeked` reports such
+  jumps as user seeks (on events, reports and polls); while a seek of Unison's is pending it ignores jumps back to
+  where the video was (Disney's clock lags). Commands pause before they seek (Hulu resumes seeks made while playing).
+- Videos ending before the timeline does never reach their end (streaming players close or go on to the next episode
+  then): the engine sends them `holdAt` (`SyncEngine.holdPoint`, `SYNC.holdMargin` before the end; null for the
+  videos the timeline ends with) with commands, and again from `tick` when the timeline's end moves. The controller
+  pauses itself there (timer, plus each `timeupdate`) as a command of its own. From the hold point on, the engine
+  treats the video as past its range (status "Finished").
+- Content time, seeks, plays and pauses go through `Media` (`src/content/media.ts`): the element, or a page-world
+  adapter (`src/content/page-media.ts`, MAIN-world content script, synchronous DOM-event protocol in
+  `src/core/page-media.ts`). Adapters: Netflix (setting `currentTime` breaks it, M7375; its element plays a
+  "playgraph" with played ads stitched in, `PlaygraphClock`; API `netflix.appContext.state.playerApp.getAPI()
+  .videoPlayer`, times from timers that hidden tabs throttle), Disney+ (`disney-web-player` ancestor's `mediaPlayer`
+  and `stateStore`; element timeline rebuilt per seek, `AnchoredClock` anchors at store updates), Avia/Paramount+
+  (`video.player`: `contentTime`/`streamTime`/`isAd`, `PlaygraphClock`), Hulu (`DashPlayer.getSitePlayer()`,
+  `getContentPlayerRef()` is a div around the video; element time is the content's) and `patched` (pages whose
+  element has own `play`/`pause`/`currentTime`, Apple TV: called in the MAIN world, which the isolated world bypasses).
+  Adapters with `state: () => null` only route commands. Plays through adapters can't see autoplay refusals:
+  `checkBlocked` infers them. Endless durations (Hulu, Disney elements) fall back to the page's timeline slider
+  (`src/content/timeline.ts`); caption/slider searches enter shadow roots (`src/content/shadow.ts`, `chrome.dom` for
+  closed ones).
+- Ads: `src/content/interruptions.ts` (page adapters, YouTube's `ad-showing`, visible ad labels/countdowns from
+  `src/core/ad-labels.ts`, shorter duration; not for adapters that tell the content). Labels count only if seen with
+  ancestors' opacity (Paramount+ fades its badge's container and keeps it) and while some video in the player plays
+  (pause ads); not at all for adapters that tell the content (`tellsContent`). Captions in the page
+  (`src/content/subtitles.ts`) need a caption word of their own in a name (`src/core/caption-names.ts`; titles are
+  named "subTitle"/"subtitle" too) and no episode label; their text leaves out transparent copies and style sheets
+  (`visibleText`). Native cue rendering of a moved video is hidden in the page player (`NATIVE_CUES`); CDP doesn't
+  report `::cue` matches, so it is checked by eye. Next episode: URL change (hub) or a reload of the element with another
+  duration that isn't an ad (`ControllerHost.changed`, the agent rescans before `unbound` so the hub doesn't rebind
+  the old candidate).
+- e2e fixture modes for this: `?stubborn=1` (Prime-like player), `?echo=1` (undoes the first pause, pauses for
+  seeks), `?ads=1` (`showAd(seconds)`, badge faded afterwards), `?episodes=1` (`nextEpisode()` via MSE with another
+  duration), `?avia=1` (SSAI player with Avia's API: pre-roll, mid-roll at 60 s, seeks moving before the element),
+  `?patched=1` (Apple-like own `play`/`pause`), `?endless=1` (MSE with an Infinity duration and a timeline slider),
+  `?modal=1` (player in a modal dialog), `?hulu=1` (Hulu-like site player: element 5 s ahead, slow seeks through
+  another position), `?subs=dom` (with title decoys named like subtitles, a transparent clone and a
+  rendered style sheet in the box), `?controls=1` (the page's own buttons and keys, through `window.player`, whose
+  `time()` is the content's); see `tests/e2e/players.spec.ts`. User control through a page's own player is a required
+  feature: the "own controls" tests cover it for each player kind.
+- The hub is exposed as `globalThis.unison` in the service worker, which is handy for driving state in tests.
+- Unison Player (`src/player/`): `player.ts` is the store shared by player and edit mode (provided once, returned as
+  `reactive`, so no `.value` through `usePlayer()`). Pictures: `src/player/mirror.ts` opens `MIRROR_PORT` straight to
+  the bound frame, `src/content/mirror.ts` answers with a WebRTC offer plus size and subtitles
+  (`src/content/subtitles.ts`). Its track comes from `src/content/frames.ts`: it polls `new VideoFrame(video)` every 4
+  ms (`src/content/ticks.ts`: a blob worker's timer, as Chrome throttles a hidden silent page's own timers to one
+  wake-up a second, which mirrored at 1 fps until the tab was heard; where the page's CSP blocks the worker, even for
+  content scripts (YouTube), the page's timer plus ticks from the background over `TICKS_PORT`. Not from the player:
+  drawing pictures delayed its timer by 16 ms or more several times a second, which skipped frames at 60 fps) and
+  writes each frame once to a `MediaStreamTrackGenerator`, stamped by `FrameStamps` (`src/core/stamps.ts`) from
+  its media time on the wall clock, and repeats it every 250 ms while paused. Don't go back to `captureStream()` (now
+  only the fallback: Firefox, failed reads): it samples the element on a timer of its own (30 fps, or the rate it saw
+  at start), which repeated every 4th frame of a 24 fps film and repeated or skipped others near the film's rate. The
+  background is not involved in mirroring. Hidden tabs get no `requestAnimationFrame`, which froze page-drawn
+  subtitles (YouTube when muted, Vidstack players): while a mirror is open, the MAIN-world content script
+  `src/content/animation.ts` runs a hidden page's frame callbacks from a timer and on `timeupdate`. Each `VideoTile`
+  reports its device-pixel size (`Mirror.show`), the sink sends the largest as a `view`, and the source sizes, prices
+  and pauses its encoding with `encodingFor` (`src/core/encoding.ts`). Codecs are ranked hardware-first via
+  `mediaCapabilities.encodingInfo({ type: 'webrtc' })`. The player draws pictures into canvases
+  (`src/player/picture.ts`: `MediaStreamTrackProcessor` → `FrameSchedule` in `src/core/pacing.ts` → `drawImage` in the
+  first `requestAnimationFrame` from when a frame is due), with `<video>` only as a fallback (Firefox).
+  `FrameSchedule` paces by the frames' RTP timestamps (`VideoFrame.metadata()`), not their arrivals, and holds them
+  back by a lag covering the arrivals' spread (about 25 ms). Don't show pictures with `<video>` or a
+  `MediaStreamTrackGenerator` in the player: with two or more WebRTC video sinks on screen, Chrome's viz
+  `FrameRateDecider` halves the display rate (165 → 82.5 Hz), and a video shows frames unevenly as they arrive. Keep
+  encoder reconfigurations rare (settled views, shrink only by half, even sizes): on Windows, odd H.264 sizes fall
+  back to software, and recreating hardware encoders often can kill the page's own decoder (`PIPELINE_ERROR_DECODE`,
+  keyed mutex).
+- Page player (`src/page-player/`, entry `src/entrypoints/page-player.content.ts`): for videos whose picture can't be
+  mirrored (DRM, other origins), "Watch in its tab" and the popup's default open (`open-player` with a `participantId`)
+  make the hub inject the player bundle into the video's frame on demand; the agent then mounts `PlayerApp` there, in a
+  closed shadow root of a top-layer `<unison-player>` popover, and the video's tile moves the page's own `<video>` into
+  its slot with `moveBefore` (back before a placeholder comment on release or close). Keep it generic, no per-site code.
+  The player learns of it through `useEmbed()` (`src/player/embed.ts`): content scripts have no `tabs`/`windows`, so
+  mirror ports go through `MIRROR_RELAY_PORT` in the background, `subscribe` takes the sender tab's window and `wake` is
+  a hub message. Inside the shadow root: hotkeys listen on the embed root (`HotkeysProvider` default `target`), portals
+  go to `embed.portal` (`ConfigProvider` `teleportTo`), full screen is the embed root's, `shadowStyles` turns `:root`
+  into `:host`, `rem` into `px` and `@property` into plain defaults, and `mount.ts` keeps focus in the player (pages
+  refocus their own elements on play/pause) and mounts the host inside a page's open modal dialog (Apple TV: the rest
+  of the page, top layer included, is inert). Playwright can't see into the closed root; drive it through the CDP
+  accessibility snapshot.
+- While a page player is subscribed, the hub decorates its tab through the top frame's agent (`decorate-tab`,
+  `src/content/tab-look.ts`): title "Unison Player in {page title}", favicon composed as an SVG (`src/core/tab-icon.ts`)
+  from Unison's icon and the page's favicon, fetched by the background into a `data:` URL. Undone on the player port's
+  disconnect. The hub strips the prefix and keeps the old favicon of decorated tabs, so cards show the page's own.
+- The page player's entry is a content script with `registration: 'runtime'` that nothing registers (the hub injects
+  it with `executeScript`), not an unlisted script: WXT's dev mode reloads the whole extension on changes to unlisted
+  scripts, which the player's code is part of, and that ended the player tab's HMR.
+- One player at a time, enforced by the hub: players subscribe with `player: { embedded }`, `ViewState.player` names
+  the open one. Switching asks the old player for its state (`handoff` → `player-state`), closes it (`tabs.remove` or
+  `close-page-player`, no unload prompt since `handedOff`), and sends the state to the new one before its first
+  `state` (`restore`, via `storage.session`). Protected videos: `PlaybackReport.protected` (`mediaKeys` or
+  `encrypted`), kept as `ParticipantRecord.protected`. e2e: `?drm=1` sets Clear Key media keys on the fixture.
+- Layout geometry, snapping and slot bookkeeping are pure in `src/core/layout.ts`; saved layouts, drafts and undo
+  live in `src/player/library.ts`. Both are unit-tested. `order[i]` is the video of slot i (null = empty slot):
+  edits of the shown layout remap it by slot id (`remapOrder`), switching layouts keeps the indexes. Auto slots
+  have ids `auto:<participantId>`; changing Auto first clones it into a new unsaved layout.
+
+## Known limitations
+- One video per tab.
+- Players that stitch ads into the content's own stream (server-side ad insertion) need an adapter like Netflix's:
+  without one, the ad is taken for an interruption, but the element's time includes the ads, so after one the video
+  no longer lines up with its start time. Ads were seen live on Netflix and Paramount+ only; the other services rely
+  on the generic detection.
+- A play or pause in a page with nothing pressed, right after a command of Unison's (within `COMMAND_ECHO_MS`), is
+  taken for the player undoing the command once the player was seen acting on its own (Prime Video): such a media
+  key press is then undone.
+- A Netflix ad break reached while its tab was in the background was seen waiting until the tab was shown; the others
+  wait with it (for 3 minutes at most).
+- Volume sliders set the `<video>` element directly: players that keep their own volume (YouTube) show the old level
+  in their own slider. Unmuting a video that started muted may pause it under the autoplay policy ("Needs a click").
+- Firefox has no Chrome-style side panel (the sidebar is used), and its support is best effort: `mozCaptureStream`
+  silences the element, so the content script plays the captured sound back in the tab. The page player isn't
+  handled in Firefox yet.
+- The page player covers only the frame of its video (for a video inside an iframe it fills that iframe). Pages that
+  replace their `<video>` element for ads aren't handled.
+- Chrome stops decoding videos whose tab stayed in the background for a while before the player showed them. The
+  player detects the still picture and offers "Show picture", which flashes the tab once.
+- Pictures show slightly later than the tabs' sound: about 10 ms to encode, 10 ms in WebRTC's jitter buffer and
+  15–25 ms of pacing (up to 50 ms), plus the screen's own delay. Without a hardware encoder, large pictures (4K full
+  screen) can fall below the original frame rate.
+
+## UI
+- `src/components/ui/` contains generated shadcn-vue components. If the `shadcn-vue` CLI fails (e.g. behind
+  an HTTPS proxy), fetch `https://shadcn-vue.com/r/styles/new-york-v4/<name>.json` manually and fix `cn` imports to
+  `@/lib/utils`.
+- Tooltips use `src/ui/Tip.vue` (`<Tip text="...">` around one element; `TooltipProvider` is in `App.vue`). Don't use native
+  `title` attributes. Wrap disabled buttons in a `<span>`, otherwise the tooltip never fires.
+- Never put a `DropdownMenuTrigger` inside a `Tip` or `HoverCardTrigger`: the menu injects their popper and opens
+  off-screen. Put the `Tip`/hover card around a `<span>` holding the whole `DropdownMenu`.
+- Player shortcuts are declared with TanStack `defineAppHotkeys` in `src/player/hotkeys.ts`; show them with
+  `useShortcut()` (`<Tip :shortcut>`, `DropdownMenuShortcut`). Reka menus handle keys on `window`, after the
+  document listeners, so player shortcuts pause while a menu is open (`useMenuOpen`); dialogs get an exclusive
+  `HotkeysProvider` scope in `PlayerRoot.vue`.
+- The player is always dark (`<html class="dark">` in `src/entrypoints/player/index.html`).
+
+## Testing quirks
+- e2e (`tests/e2e/sync.spec.ts`, `tests/e2e/player.spec.ts`, `tests/e2e/players.spec.ts`, shared fixtures in
+  `tests/e2e/helpers.ts`) launches a persistent Chromium context with the unpacked extension (`channel: 'chromium'`).
+  A `Driver` talks to the background through the UI port from the popup page.
+- Fixture server `tests/e2e/server.mjs` runs on :4517 with range support. `?slow=1` throttles the stream and
+  delays seeks by 2.5 s. `?name=x` sets the page title to `Fixture x`. `?subs=track` adds a showing WebVTT track,
+  `?subs=dom` subtitles drawn in animation frames next to a disabled `<track id="player-subtitles-0">`. Chrome
+  fills `activeCues` of a paused video only once its time changes.
+- Playwright pages are all visible (its focus emulation keeps every attached page visible), so the background-tab
+  picture freeze ("Show picture") is not covered. To measure mirroring with a really hidden source tab, launch
+  Chromium yourself with `--remote-debugging-port` under `xvfb-run` and drive it over raw CDP, which doesn't change
+  visibility (create source targets in the foreground once, then open another: media of tabs never shown doesn't
+  load; reach `unison` through the service worker target whose manifest name is Unison). Outbound `getStats()` in
+  the source frame shows codec, size, fps, QP and `qualityLimitationReason`. Chromium without a GPU has no hardware
+  encoders, so real encoder behaviour needs a desktop Chrome.
+- Player pictures are `<canvas>` elements with a `framesShown` count (`PictureCanvas`); their `width` is the
+  received frame's.
+- `tests/fixtures/clock.webm` (120 s, shows its own timestamp) is regenerated by
+  `node scripts/make-fixture-video.mjs`. It needs only Playwright's Chromium (WebCodecs VP9 plus an inline WebM
+  muxer, no ffmpeg).
+- To check the UI visually, write a throwaway Playwright spec that opens
+  `chrome-extension://<id>/sidepanel.html` and screenshots it. Delete the spec afterwards.
+- Automated tests run on local fixtures only. Real sites, browser-restart restore and the "window closed during
+  shutdown" path are verified by hand.
+
+## Debugging
+- The hub is `globalThis.unison` in the service worker console. Build a session there: candidate ids are in
+  `unison.frames` (tab → frame → candidates), then `await unison.add(tabId, frameId, candidateId)`; the first one
+  added is the main video.
+- Reloading the extension leaves the session paused: once `unison.engine.isConnected(id)` holds for every
+  participant, resume with `unison.engine.play(); unison.updateTimer()`.
+- Streaming tabs: read their state from the service worker with `chrome.scripting.executeScript({ world: 'MAIN' })`.
+  This is also the way to get source-side truth without disturbing a hidden tab (no CDP focus emulation), e.g.
+  `getVideoPlaybackQuality()` or polling `new VideoFrame(video).timestamp`. Netflix's tab title tells the episode.
+  Reloaded tabs land on detail pages (Hulu: the series page, whose preview video is a candidate too) or need a click
+  to play.
+- DevTools focus emulation (Playwright, chrome-devtools-mcp) keeps every tab `visible` and disturbs a source tab's
+  timing once it is inspected: measure mirroring from the player.
+- Inbound WebRTC stats: wrap `RTCPeerConnection` in an init script of the player page to collect its connections,
+  then `getStats()` on them. A negotiated H.265 means hardware encoding (Chrome has no software H.265 WebRTC
+  encoder); `mediaCapabilities` `powerEfficient` is unreliable for this.
+- Frame pacing: in the player page, watch `framesShown` of each canvas from a `requestAnimationFrame` loop and count
+  refreshes between changes (a 24 fps video at 165 Hz should show 6s and 7s, rAF should tick every 6.06 ms). Timings
+  of the received frames: `getStats()` inbound `jitterBufferDelay`, `totalDecodeTime`; `VideoFrame.metadata()` has
+  only `rtpTimestamp`. It is the sender's capture time on the wall clock (90 kHz): even within 1 to 2 ms where
+  arrivals spread over 30 ms, unchanged by seeks and playback rates, and running on through pauses (a paused hidden
+  video keeps sending frames). To tune `FrameSchedule`, log `[performance.now(), rtpTimestamp]` per frame in
+  `picture.ts` and replay it in a unit test (`tests/fixtures/arrivals-capture.json` is such a recording).
+- Hidden source tabs make frames current unevenly (picked up 28 to 60 ms apart for a 24 fps film), and playback
+  starts with a burst: `FramePacer` must cope with both (see `tests/fixtures/arrivals-30fps.json`). With stamped
+  frames the RTP timestamps are exact (41.7 ms apart). Page timers of hidden tabs (setInterval, setTimeout,
+  `scheduler.postTask`, `AbortSignal.timeout`) fire once a second unless the tab is audible; focus emulation hides
+  that, so measure it under xvfb (see Testing quirks). YouTube runs a 60 to 130 ms task on its main thread every 2 s,
+  which holds up any polling there: a 60 fps mirror loses 4 to 8 frames each time (a `longtask`
+  `PerformanceObserver` in the MAIN world shows it).
+- Encoder rate control budgets frames from `maxBitrate`: with too little headroom, hardware encoders follow each cut
+  with about a second of starved frames (QP up to 40, near-zero bitrate). Outbound `qpSum`/`bytesSent` sampled every
+  200 ms shows it.
+- Not reachable through DevTools: `chrome://` pages (`chrome://gpu`) and content scripts' isolated world, so outbound
+  encoder stats need logging from `src/content/mirror.ts`.
+
+## Store images
+Chrome Web Store promo tiles (440×280, 1400×560) and screenshots (1280×800) are Vue scenes in `promo/` that render
+the real UI (`src/ui/UnisonPanel.vue`) with mock state. The README shows copies of them from `docs/images/`: copy
+them again after re-rendering.
+
+```sh
+pnpm promo                        # live preview of all scenes at http://localhost:4518
+pnpm promo:render                 # promo/out/dark/*.png
+pnpm promo:render --theme light   # promo/out/light/*.png; pass scene ids to render only those
+```
+
+- Texts, titles, times and offsets: `promo/content.ts`. UI states per step: `promo/states.ts`.
+- Scene list and sizes: `promo/scenes.ts`. `promo/scenes/Banner.vue` adapts to any size with container queries.
+- Video stills come from `promo/assets/reaction.jpg` and `promo/assets/movie.jpg`. Replace them to change every scene.
+- `ElementHighlight` tracks a real control, keeping its outline and optional cursor attached as the UI changes.
+- Popup scenes anchor enlarged `ExtensionPanel` components below the browser toolbar. The sync guide shows starting
+  the movie while the main video plays, with `SyncLink` connecting the timestamp and play button. Adjust layouts in
+  each scene's styles.
