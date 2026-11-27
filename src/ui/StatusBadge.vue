@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import type { MaybeRefOrGetter } from 'vue'
 import type { ParticipantStatus } from '@/core/types'
 import { Loader2 } from '@lucide/vue'
-import { computed } from 'vue'
+import { computed, toValue } from 'vue'
 import { formatTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import Tip from './Tip.vue'

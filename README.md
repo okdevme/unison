@@ -32,7 +32,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/screenshot-5-synced.png" alt="Watch in sync. Play, pause or seek in either tab. The other videos follow." width="640">
+  <img src="docs/images/screenshot-5-player.png" alt="Watch in Unison Player. All videos in one tab, in a layout of your own. Play, pause or seek and they all follow." width="640">
 </p>
 
 ## Features

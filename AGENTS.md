@@ -284,7 +284,14 @@ pnpm promo:render                 # promo/out/dark/*.png
 pnpm promo:render --theme light   # promo/out/light/*.png; pass scene ids to render only those
 ```
 
-- Texts, titles, times and offsets: `promo/content.ts`. UI states per step: `promo/states.ts`.
+- Texts, titles, times, offsets and the player's saved layout: `promo/content.ts`. UI states per step and the
+  player's storage: `promo/states.ts`.
+- The player scene shows the real `PlayerApp` in an iframe (`promo/player.html`). `promo/vite.config.ts` swaps
+  `wxt/browser`, `src/player/mirror.ts` and `src/player/picture.ts` for `promo/mocks/` (fixed state, in-memory
+  storage, stills as pictures): keep the mocks in step with those modules' exports. The page is laid out at
+  `playerStage` (`promo/content.ts`, 16:9) and scaled down, and `promo/player.ts` hides the control bar's video menu,
+  too wide for it. The page sets `data-ready` once its pictures show; the renderer waits for it. Code shown in the
+  promo can't rely on WXT's auto-imports.
 - Scene list and sizes: `promo/scenes.ts`. `promo/scenes/Banner.vue` adapts to any size with container queries.
 - Video stills come from `promo/assets/reaction.jpg` and `promo/assets/movie.jpg`. Replace them to change every scene.
 - `ElementHighlight` tracks a real control, keeping its outline and optional cursor attached as the UI changes.
