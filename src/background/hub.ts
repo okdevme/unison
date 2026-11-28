@@ -6,14 +6,18 @@ import type {
   BindResponse,
   CandidateView,
   ContentMessage,
+  PlayerHandoff,
+  PlayerView,
   PollResponse,
   UiMessage,
   ViewState,
 } from '@/core/protocol'
 import type { ApplyCommand, Candidate, ParticipantRecord, PlaybackReport, SessionRecord } from '@/core/types'
 import { browser } from 'wxt/browser'
+import unisonIcon from '@/assets/icon.svg?raw'
 import { matchesDuration, score, sortCandidates } from '@/core/candidates'
 import { SyncEngine } from '@/core/engine'
+import { composeIcon, pageTitle } from '@/core/tab-icon'
 import { urlKey } from '@/core/url-key'
 import { OffsetMemory } from './offsets'
 import { saveSession } from './storage'
@@ -25,6 +29,13 @@ const POLL_AFTER_PAUSED_MS = 3000
 const BIND_RETRY_MS = 2000
 const PERSIST_PLAYING_MS = 2000
 const RESCAN_MS = 5000
+/** How long a tab is shown to make the browser decode its picture again, ms. */
+const WAKE_MS = 600
+/** How long a player closed for another one is given to hand over its state, ms. */
+const HANDOFF_TIMEOUT_MS = 1000
+/** A handover not taken by a new player within this is dropped, ms. */
+const HANDOFF_TTL_MS = 60_000
+const HANDOFF_KEY = 'unison:handoff'
 
 interface TabInfo {
   url: string
@@ -35,6 +46,19 @@ interface TabInfo {
 interface UiClient {
   port: Browser.runtime.Port
   windowId: number | null
+  /** Set for a Unison Player: the video it is embedded with, null in a tab of its own. */
+  player?: { embedded: string | null }
+  /** A player being closed for another one: it no longer counts. */
+  closing?: boolean
+  /** States are sent once subscribed: a player takes over what was handed over before its first state. */
+  subscribed?: boolean
+  /** Takes the player's answer to `handoff`. */
+  handoff?: (state: PlayerHandoff | null) => void
+}
+
+interface StoredHandoff {
+  state: PlayerHandoff
+  at: number
 }
 
 type Sender = Browser.runtime.MessageSender
@@ -55,6 +79,8 @@ export class Hub {
   private lastPersist = 0
   private persistTimer: ReturnType<typeof setTimeout> | null = null
   private pushTimer: ReturnType<typeof setTimeout> | null = null
+  /** Tabs titled and iconed as the Unison Player's, which is open in one of their pages; by the player's client. */
+  private decorated = new Map<number, UiClient>()
 
   constructor(
     session: SessionRecord,
@@ -94,11 +120,17 @@ export class Hub {
       }
       case 'report':
         if (this.reattach(message.participantId, tabId, frameId, message.report)) {
+          this.noteProtected(message.participantId, message.report)
+          const before = this.engine.lastReport(message.participantId)
           this.engine.onReport(message.participantId, message.report)
+          // Periodic pushes only run during playback: show sound changes of a paused video too.
+          if (before?.volume !== message.report.volume || before.muted !== message.report.muted)
+            this.schedulePush()
         }
         break
       case 'event':
         if (this.reattach(message.participantId, tabId, frameId, message.report)) {
+          this.noteProtected(message.participantId, message.report)
           this.engine.onEvent(message.participantId, message.event)
           this.engine.onReport(message.participantId, message.report)
           this.schedulePush()
@@ -116,6 +148,15 @@ export class Hub {
         }
         this.schedulePush()
         break
+    }
+  }
+
+  /** A protected video stays known as one while it is disconnected. */
+  private noteProtected(id: string, report: PlaybackReport): void {
+    const p = this.engine.get(id)
+    if (p && report.protected && !p.protected) {
+      this.engine.update(id, { protected: true })
+      this.schedulePush()
     }
   }
 
@@ -190,9 +231,13 @@ export class Hub {
       .sendMessage(p.tabId, { type: 'poll', participantId: p.id } satisfies BackgroundMessage, { frameId: p.frameId })
       .then((response) => {
         const r = response as PollResponse | undefined
-        if (r?.ok)
+        if (r?.ok) {
+          this.noteProtected(p.id, r.report)
           this.engine.onReport(p.id, r.report)
-        else this.disconnect(p.id)
+        }
+        else {
+          this.disconnect(p.id)
+        }
       })
       .catch(() => this.disconnect(p.id))
       .finally(() => this.polling.delete(p.id))
@@ -263,6 +308,7 @@ export class Hub {
             favIconUrl: tab?.favIconUrl ?? p.favIconUrl,
           })
           this.engine.connect(p.id, response.report)
+          this.noteProtected(p.id, response.report)
           this.updateTimer()
           this.schedulePush()
           return
@@ -280,10 +326,16 @@ export class Hub {
     if (tab.id === undefined)
       return
     const prev = this.tabs.get(tab.id)
+    // The player's title and favicon aren't the page's: cards show the page's.
+    const decorated = this.decorated.has(tab.id)
     const info: TabInfo = {
       url: tab.url ?? prev?.url ?? '',
-      title: tab.title ?? prev?.title ?? '',
-      favIconUrl: tab.favIconUrl ?? prev?.favIconUrl,
+      title: tab.title !== undefined
+        ? pageTitle(tab.title)
+        : prev?.title ?? '',
+      favIconUrl: decorated && prev
+        ? prev.favIconUrl
+        : tab.favIconUrl ?? prev?.favIconUrl,
     }
     this.tabs.set(tab.id, info)
     if (tab.active && tab.windowId !== undefined)
@@ -304,10 +356,11 @@ export class Hub {
       }
       this.tryBindAll()
     }
-    if (change.title || change.favIconUrl) {
+    const info = this.tabs.get(tabId)
+    if ((change.title || change.favIconUrl) && info) {
       for (const p of this.engine.participants) {
         if (p.tabId === tabId && this.engine.isConnected(p.id)) {
-          this.engine.update(p.id, { title: tab.title || p.title, favIconUrl: tab.favIconUrl ?? p.favIconUrl })
+          this.engine.update(p.id, { title: info.title || p.title, favIconUrl: info.favIconUrl ?? p.favIconUrl })
         }
       }
     }
@@ -379,14 +432,209 @@ export class Hub {
     this.clients.add(client)
     port.onDisconnect.addListener(() => {
       this.clients.delete(client)
+      client.handoff?.(null)
+      this.undecorate(client)
+      if (client.player)
+        this.schedulePush()
       this.clearHighlights()
+      // A popup closed while one of its cards was hovered.
+      if (this.hovered?.client === client) {
+        this.hovered = null
+        this.schedulePush()
+      }
     })
     port.onMessage.addListener(message => void this.onUiMessage(client, message as UiMessage))
     for (const message of early)
       void this.onUiMessage(client, message as UiMessage)
   }
 
+  /** Show the tab of a video for a moment, so that the browser decodes its picture again, then the UI's tab. */
+  private async wake(participantId: string, client: UiClient): Promise<void> {
+    const p = this.engine.get(participantId)
+    if (p?.tabId == null)
+      return
+    const target = await browser.tabs.get(p.tabId).catch(() => null)
+    if (!target?.id)
+      return
+    const self = client.port.sender?.tab
+    await browser.tabs.update(target.id, { active: true }).catch(() => {})
+    if (target.windowId !== self?.windowId)
+      await browser.windows.update(target.windowId, { focused: true }).catch(() => {})
+    await new Promise(resolve => setTimeout(resolve, WAKE_MS))
+    if (self?.id !== undefined) {
+      await browser.tabs.update(self.id, { active: true }).catch(() => {})
+      await browser.windows.update(self.windowId, { focused: true }).catch(() => {})
+    }
+  }
+
+  // ----------------------------------------------------------------- player
+
+  /** The open Unison Player; the newest one if there are several for a moment. */
+  private get player(): UiClient | null {
+    let found: UiClient | null = null
+    for (const client of this.clients) {
+      if (client.player && !client.closing && client.port.sender?.tab?.id !== undefined)
+        found = client
+    }
+    return found
+  }
+
+  private playerView(): PlayerView | null {
+    const client = this.player
+    const tabId = client?.port.sender?.tab?.id
+    return client?.player && tabId !== undefined
+      ? { tabId, participantId: client.player.embedded }
+      : null
+  }
+
+  private async focusTab(tabId: number): Promise<void> {
+    const tab = await browser.tabs.update(tabId, { active: true }).catch(() => undefined)
+    if (tab?.windowId !== undefined)
+      await browser.windows.update(tab.windowId, { focused: true }).catch(() => {})
+  }
+
+  /** Ask a player for its state, kept for the player taking its place. */
+  private async handOff(client: UiClient): Promise<void> {
+    client.closing = true
+    const state = await new Promise<PlayerHandoff | null>((resolve) => {
+      const timer = setTimeout(resolve, HANDOFF_TIMEOUT_MS, null)
+      client.handoff = (answer) => {
+        clearTimeout(timer)
+        resolve(answer)
+      }
+      try {
+        client.port.postMessage({ type: 'handoff' } satisfies BackgroundUiMessage)
+      }
+      catch {
+        resolve(null)
+      }
+    })
+    client.handoff = undefined
+    if (state) {
+      const stored: StoredHandoff = {
+        state,
+        at: Date.now(),
+      }
+      // Kept across service worker restarts: the next player may come a while later.
+      await browser.storage.session.set({ [HANDOFF_KEY]: stored }).catch(() => {})
+    }
+  }
+
+  /** What the last closed player handed over, once. */
+  private async takeHandoff(): Promise<PlayerHandoff | null> {
+    const data = await browser.storage.session.get(HANDOFF_KEY).catch(() => ({} as Record<string, unknown>))
+    const stored = data[HANDOFF_KEY] as StoredHandoff | undefined
+    if (!stored)
+      return null
+    await browser.storage.session.remove(HANDOFF_KEY).catch(() => {})
+    return Date.now() - stored.at < HANDOFF_TTL_MS
+      ? stored.state
+      : null
+  }
+
+  /** One player at a time: the others hand over their state and close. */
+  private async closePlayers(except?: UiClient): Promise<void> {
+    for (const client of [...this.clients]) {
+      if (!client.player || client.closing || client === except)
+        continue
+      await this.handOff(client)
+      const sender = client.port.sender
+      const tabId = sender?.tab?.id
+      if (tabId === undefined)
+        continue
+      if (client.player.embedded !== null)
+        await this.sendToFrame(tabId, sender?.frameId ?? 0, { type: 'close-page-player' })
+      else await browser.tabs.remove(tabId).catch(() => {})
+    }
+    this.schedulePush()
+  }
+
+  /** Open the Unison Player in a tab of its own, or bring it to the front. */
+  private async openPlayerTab(): Promise<void> {
+    const current = this.player
+    const currentTab = current?.port.sender?.tab?.id
+    if (current?.player?.embedded === null && currentTab !== undefined)
+      return this.focusTab(currentTab)
+    await this.closePlayers()
+    const url = browser.runtime.getURL('/player.html')
+    const tabs = await browser.tabs.query({})
+    const open = tabs.find(tab => tab.url?.startsWith(url))
+    if (open?.id !== undefined)
+      await this.focusTab(open.id)
+    else await browser.tabs.create({ url }).catch(() => {})
+  }
+
+  /**
+   * Open the Unison Player in the page of a video, which shows the video itself in its slot: for videos whose picture
+   * can't be mirrored, such as protected ones. The player's script is injected into the video's frame on demand.
+   */
+  private async openPagePlayer(participantId: string): Promise<void> {
+    const current = this.player
+    const currentTab = current?.port.sender?.tab?.id
+    if (current?.player?.embedded === participantId && currentTab !== undefined)
+      return this.focusTab(currentTab)
+    const p = this.engine.get(participantId)
+    if (p?.tabId == null || !this.engine.isConnected(p.id))
+      return
+    try {
+      await browser.scripting.executeScript({
+        target: {
+          tabId: p.tabId,
+          frameIds: [p.frameId],
+        },
+        files: ['/content-scripts/page-player.js'],
+      })
+    }
+    catch {
+      return
+    }
+    await this.closePlayers()
+    await this.sendToFrame(p.tabId, p.frameId, { type: 'open-page-player', participantId: p.id })
+    await this.focusTab(p.tabId)
+  }
+
+  /** The Unison Player opened in a page of a tab: the tab gets the player's title and favicon. */
+  private async decorate(client: UiClient): Promise<void> {
+    const tabId = client.port.sender?.tab?.id
+    if (tabId === undefined || client.player?.embedded == null)
+      return
+    this.decorated.set(tabId, client)
+    const favicon = await faviconData(this.tabs.get(tabId)?.favIconUrl ?? client.port.sender?.tab?.favIconUrl)
+    if (this.decorated.get(tabId) === client) {
+      await this.sendToFrame(tabId, 0, {
+        type: 'decorate-tab',
+        icon: composeIcon(unisonIcon, favicon),
+      })
+    }
+  }
+
+  /** The Unison Player closed: its tab gets the page's own title and favicon back. */
+  private undecorate(client: UiClient): void {
+    const tabId = client.port.sender?.tab?.id
+    if (tabId === undefined || this.decorated.get(tabId) !== client)
+      return
+    this.decorated.delete(tabId)
+    void this.sendToFrame(tabId, 0, { type: 'undecorate-tab' })
+  }
+
+  /** A Unison Player connected: it takes over from any other one, with what that one handed over. */
+  private async onPlayerSubscribe(client: UiClient): Promise<void> {
+    void this.decorate(client)
+    await this.closePlayers(client)
+    const state = await this.takeHandoff()
+    if (state) {
+      try {
+        client.port.postMessage({ type: 'restore', state } satisfies BackgroundUiMessage)
+      }
+      catch {
+        // Gone already.
+      }
+    }
+  }
+
   private highlighted: { tabId: number, frameId: number } | null = null
+  /** Participant hovered in some UI, highlighted in every UI. */
+  private hovered: { participantId: string, client: UiClient } | null = null
 
   private clearHighlights(): void {
     if (!this.highlighted)
@@ -398,11 +646,19 @@ export class Hub {
   private async onUiMessage(client: UiClient, message: UiMessage): Promise<void> {
     switch (message.type) {
       case 'subscribe': {
-        client.windowId = message.windowId
-        const [tab] = await browser.tabs.query({ active: true, windowId: message.windowId })
+        const windowId = message.windowId ?? client.port.sender?.tab?.windowId
+        if (windowId === undefined)
+          break
+        client.windowId = windowId
+        if (message.player) {
+          client.player = message.player
+          await this.onPlayerSubscribe(client)
+        }
+        client.subscribed = true
+        const [tab] = await browser.tabs.query({ active: true, windowId })
         if (tab?.id !== undefined) {
           this.rememberTab(tab)
-          this.activeTabs.set(message.windowId, tab.id)
+          this.activeTabs.set(windowId, tab.id)
           await this.rescan(tab.id)
         }
         this.push(client)
@@ -442,15 +698,37 @@ export class Hub {
           this.sendToFrame(message.tabId, message.frameId, { type: 'highlight', candidateId: message.candidateId })
         }
         break
-      case 'focus': {
-        const p = this.engine.get(message.participantId)
-        if (p?.tabId != null) {
-          const tab = await browser.tabs.update(p.tabId, { active: true }).catch(() => undefined)
-          if (tab?.windowId !== undefined)
-            await browser.windows.update(tab.windowId, { focused: true }).catch(() => {})
+      case 'hover': {
+        this.clearHighlights()
+        const p = message.participantId
+          ? this.engine.get(message.participantId)
+          : undefined
+        this.hovered = p
+          ? { participantId: p.id, client }
+          : null
+        if (p?.tabId != null && p.candidateId && this.engine.isConnected(p.id)) {
+          this.highlighted = { tabId: p.tabId, frameId: p.frameId }
+          this.sendToFrame(p.tabId, p.frameId, { type: 'highlight', candidateId: p.candidateId })
         }
         break
       }
+      case 'focus': {
+        const p = this.engine.get(message.participantId)
+        if (p?.tabId != null)
+          await this.focusTab(p.tabId)
+        break
+      }
+      case 'wake':
+        await this.wake(message.participantId, client)
+        break
+      case 'open-player':
+        if (message.participantId === undefined)
+          await this.openPlayerTab()
+        else await this.openPagePlayer(message.participantId)
+        break
+      case 'player-state':
+        client.handoff?.(message.state)
+        break
       case 'reopen': {
         const p = this.engine.get(message.participantId)
         if (!p)
@@ -462,11 +740,38 @@ export class Hub {
         }
         break
       }
+      case 'toggle': {
+        const p = this.engine.get(message.participantId)
+        if (p?.tabId != null && this.engine.isConnected(p.id))
+          this.sendToFrame(p.tabId, p.frameId, { type: 'toggle', participantId: p.id })
+        break
+      }
+      case 'set-paused':
+        this.engine.setPaused(message.participantId, message.paused)
+        break
+      case 'set-volume': {
+        const p = this.engine.get(message.participantId)
+        if (p?.tabId != null && this.engine.isConnected(p.id)) {
+          this.sendToFrame(p.tabId, p.frameId, {
+            type: 'volume',
+            participantId: p.id,
+            volume: message.volume,
+            muted: message.muted,
+          })
+        }
+        break
+      }
       case 'play':
         this.engine.play()
         break
       case 'pause':
         this.engine.pause()
+        break
+      case 'seek':
+        this.engine.seek(message.time)
+        break
+      case 'set-rate':
+        this.engine.setRate(message.rate)
         break
     }
     this.updateTimer()
@@ -479,8 +784,8 @@ export class Hub {
       return
     if (this.engine.participants.some(p => p.tabId === tabId))
       return
-    const tab = await browser.tabs.get(tabId)
-    this.rememberTab(tab)
+    this.rememberTab(await browser.tabs.get(tabId))
+    const tab = this.tabs.get(tabId)!
     const id = crypto.randomUUID()
     const response = (await this.sendToFrame(tabId, frameId, { type: 'bind', participantId: id, candidateId })) as
       | BindResponse
@@ -493,10 +798,11 @@ export class Hub {
       frameId,
       candidateId,
       urlKey: urlKey(tab.url),
-      url: tab.url ?? '',
-      title: tab.title ?? '',
+      url: tab.url,
+      title: tab.title,
       favIconUrl: tab.favIconUrl,
       duration: candidate.duration,
+      protected: response.report.protected || undefined,
     }
     if (!this.engine.anchor) {
       this.engine.setAnchor(record, { time: response.report.time, paused: response.report.paused })
@@ -523,6 +829,11 @@ export class Hub {
   }
 
   private unbind(p: ParticipantRecord): void {
+    // A removed card gets no mouseleave.
+    if (this.hovered?.participantId === p.id) {
+      this.hovered = null
+      this.clearHighlights()
+    }
     if (p.tabId !== null)
       this.sendToFrame(p.tabId, p.frameId, { type: 'unbind', participantId: p.id })
   }
@@ -530,20 +841,31 @@ export class Hub {
   private view(windowId: number | null): ViewState {
     const engine = this.engine
     const now = Date.now()
-    const participants = engine.snapshot().map(({ record, status, time, duration }) => ({
-      id: record.id,
-      role: record.role,
-      title: record.title,
-      url: record.url,
-      favIconUrl: record.favIconUrl,
-      tabId: record.tabId,
-      status,
-      offset: record.offset,
-      time,
-      duration: duration ?? (record.duration > 0
-        ? record.duration
-        : null),
-    }))
+    const participants = engine.snapshot().map(({ record, status, time, duration }) => {
+      const last = status !== 'disconnected'
+        ? engine.lastReport(record.id)
+        : null
+      return {
+        id: record.id,
+        role: record.role,
+        title: record.title,
+        url: record.url,
+        urlKey: record.urlKey,
+        favIconUrl: record.favIconUrl,
+        tabId: record.tabId,
+        frameId: record.frameId,
+        status,
+        playing: last?.paused === false,
+        offset: record.offset,
+        time,
+        duration: duration ?? (record.duration > 0
+          ? record.duration
+          : null),
+        volume: last?.volume ?? null,
+        muted: last?.muted ?? false,
+        protected: !!record.protected || !!last?.protected,
+      }
+    })
 
     let activeTab: ActiveTabView | null = null
     const tabId = windowId !== null
@@ -567,22 +889,35 @@ export class Hub {
       activeTab = {
         tabId,
         title: tab?.title ?? '',
+        kind: url === browser.runtime.getURL('/player.html')
+          ? 'player'
+          : url.startsWith(browser.runtime.getURL('/'))
+            ? 'extension'
+            : 'candidate',
         favIconUrl: tab?.favIconUrl,
         participantId: host?.id ?? null,
         candidates: sortCandidates(candidates),
         restricted: !!url && !/^(?:https?|file):/.test(url),
       }
     }
+    const hovered = this.hovered?.participantId
     return {
       phase: engine.phase,
       timeline: engine.timelineAt(now),
+      rate: engine.clock.rate,
       finished: engine.phase === 'paused' && engine.finished,
       participants,
       activeTab,
+      highlighted: hovered && engine.get(hovered)
+        ? hovered
+        : null,
+      player: this.playerView(),
     }
   }
 
   private push(client: UiClient): void {
+    if (!client.subscribed)
+      return
     const message: BackgroundUiMessage = {
       type: 'state',
       state: this.view(client.windowId),
@@ -655,5 +990,33 @@ export class Hub {
       for (const client of this.clients) this.push(client)
     }
     this.updateTimer()
+  }
+}
+
+/** The page's favicon as a `data:` URL, for the tab's favicon to show it; null if there is none or it can't be read. */
+async function faviconData(url: string | undefined): Promise<string | null> {
+  if (!url)
+    return null
+  if (url.startsWith('data:'))
+    return url
+  if (!/^https?:/.test(url))
+    return null
+  try {
+    const response = await fetch(url)
+    if (!response.ok)
+      return null
+    const blob = await response.blob()
+    // Icons are often served without a type: the image decoder tells them apart anyway.
+    const type = blob.type || 'image/x-icon'
+    if (!type.startsWith('image/'))
+      return null
+    const bytes = new Uint8Array(await blob.arrayBuffer())
+    let binary = ''
+    for (let i = 0; i < bytes.length; i += 0x8000)
+      binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+    return `data:${type};base64,${btoa(binary)}`
+  }
+  catch {
+    return null
   }
 }

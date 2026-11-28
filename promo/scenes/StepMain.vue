@@ -25,7 +25,7 @@ onMounted(() => setTimeout(() => hover(addButton()), 50))
     >
       <ReactionPage class="context-page" :time="offset" :highlight="highlight" compact />
       <template #overlay>
-        <ExtensionPanel data-popup class="main-panel" :state="pickMain" :scale="1.7" @highlight="highlight = $event" />
+        <ExtensionPanel data-popup class="main-panel" :state="pickMain" :scale="1.55" @highlight="highlight = $event" />
       </template>
     </BrowserWindow>
     <ElementHighlight :target="addButton" cursor />

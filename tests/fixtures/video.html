@@ -3,16 +3,377 @@
   <head>
     <meta charset="UTF-8" />
     <title>Fixture video</title>
+    <link rel="icon" id="fixture-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2322c55e'/%3E%3C/svg%3E" />
     <style>
       body { margin: 0; background: #111; display: flex; align-items: center; justify-content: center; height: 100vh; }
+      #player { position: relative; width: 640px; height: 360px; }
+      .fixture-subtitles { position: absolute; inset: auto 0 24px; color: #fff; text-align: center; font: 20px sans-serif; }
     </style>
   </head>
   <body>
-    <video id="v" src="/clock.webm" width="640" height="360" controls preload="auto" muted></video>
+    <div id="player">
+      <video id="v" src="/clock.webm" width="640" height="360" controls preload="auto" muted></video>
+    </div>
     <script>
-      const name = new URLSearchParams(location.search).get('name') ?? 'video'
-      document.title = `Fixture ${name}`
-      if (new URLSearchParams(location.search).has('slow')) document.querySelector('video').src = '/clock.webm?slow=1'
+      const params = new URLSearchParams(location.search)
+      const video = document.querySelector('video')
+      document.title = `Fixture ${params.get('name') ?? 'video'}`
+      if (params.has('slow')) video.src = '/clock.webm?slow=1'
+      // ?drm=1: media keys set on the video, as protected (DRM) players do. Clear Key, so the picture still plays.
+      if (params.has('drm')) {
+        navigator.requestMediaKeySystemAccess('org.w3.clearkey', [{
+          initDataTypes: ['webm'],
+          videoCapabilities: [{ contentType: 'video/webm; codecs="vp9"' }],
+        }]).then(access => access.createMediaKeys()).then(keys => video.setMediaKeys(keys))
+      }
+      // ?subs=track: a native subtitle track; ?subs=dom: subtitles drawn by the page in animation frames, next to
+      // disabled tracks named like subtitles, like custom players (Vidstack) do.
+      if (params.get('subs') === 'track') {
+        const track = Object.assign(document.createElement('track'), { kind: 'subtitles', srclang: 'en', label: 'English', src: '/subs.vtt', default: true })
+        video.append(track)
+      }
+      // ?stubborn=1: a player with a play state of its own, like Prime Video's. It pauses the element for any seek, seeks
+      // the same place again a while later and then puts back its own state; plays while the element seeks are undone,
+      // and pauses then don't change its state.
+      if (params.has('stubborn')) {
+        let wanted = false
+        let own = false
+        let timer
+        const busy = () => video.seeking || video.readyState < 3
+        const settle = () => {
+          clearTimeout(timer)
+          timer = setTimeout(() => {
+            own = true
+            video.addEventListener('seeked', () => {
+              own = false
+              if (wanted)
+                video.play().catch(() => {})
+              else video.pause()
+            }, { once: true })
+            video.currentTime = video.currentTime
+          }, 300)
+        }
+        video.addEventListener('play', () => {
+          if (own)
+            return
+          if (busy()) {
+            video.pause()
+            settle()
+          }
+          else {
+            wanted = true
+          }
+        })
+        video.addEventListener('pause', () => {
+          if (!own && !busy())
+            wanted = false
+        })
+        video.addEventListener('seeking', () => {
+          if (own)
+            return
+          if (!video.paused)
+            video.pause()
+          settle()
+        })
+      }
+      // ?echo=1: a player that plays again right away when paused behind its back, the first time. Like Prime Video, it
+      // pauses its element while it seeks.
+      if (params.has('echo')) {
+        video.addEventListener('seeking', () => {
+          if (video.paused)
+            return
+          video.pause()
+          video.addEventListener('seeked', () => video.play().catch(() => {}), { once: true })
+        })
+        let echoed = false
+        video.addEventListener('pause', () => {
+          if (echoed || video.ended || video.seeking)
+            return
+          echoed = true
+          setTimeout(() => video.play().catch(() => {}), 30)
+        })
+      }
+      // ?ads=1: showAd(seconds) shows an ad's label with a countdown over the player, as players do during ads.
+      if (params.has('ads')) {
+        // The badge stays afterwards, faded out as a whole (Paramount+): its text is no ad any more.
+        window.showAd = (seconds) => {
+          const badge = Object.assign(document.createElement('div'), { className: 'ad-badge' })
+          Object.assign(badge.style, { position: 'absolute', top: '8px', left: '8px', color: '#ff0', font: '14px sans-serif' })
+          const text = Object.assign(document.createElement('span'), { className: 'ad-badge-text' })
+          badge.append(text)
+          document.getElementById('player').append(badge)
+          const end = Date.now() + seconds * 1000
+          const tick = () => {
+            const left = Math.ceil((end - Date.now()) / 1000)
+            if (left <= 0) {
+              text.textContent = 'Ad'
+              badge.style.opacity = '0'
+              return
+            }
+            text.textContent = `Ad · 0:${String(left).padStart(2, '0')}`
+            setTimeout(tick, 200)
+          }
+          tick()
+        }
+      }
+      // ?episodes=1: nextEpisode() loads another video into the element, with a duration of its own, as players do
+      // when they play the next episode.
+      if (params.has('episodes')) {
+        window.nextEpisode = async () => {
+          const bytes = await (await fetch('/clock.webm')).arrayBuffer()
+          const source = new MediaSource()
+          source.addEventListener('sourceopen', () => {
+            source.duration = 300
+            const buffer = source.addSourceBuffer('video/webm; codecs="vp9"')
+            buffer.appendBuffer(bytes)
+          }, { once: true })
+          video.src = URL.createObjectURL(source)
+          video.play().catch(() => {})
+        }
+      }
+      // The page's own player: what its controls (?controls=1) act through, and where it says the content is.
+      window.player = {
+        play: () => video.play().catch(() => {}),
+        pause: () => video.pause(),
+        seek: (time) => (video.currentTime = time),
+        time: () => video.currentTime,
+        paused: () => video.paused,
+      }
+      // Prime Video's controls pause the element and seek it at once: its 'pause' comes before its 'seeking'.
+      if (params.has('stubborn')) {
+        window.player.seek = (time) => {
+          video.pause()
+          video.currentTime = time
+        }
+      }
+      // ?hulu=1: Hulu's player, as `DashPlayer.getSitePlayer()`. Its element runs 5 s ahead of the content (where its
+      // stream starts), it tells the content's position as its element tells its time, and its seeks pause the element,
+      // pass through another position, and reach the content's a while later, playing on if it played.
+      if (params.has('hulu')) {
+        const LEAD = 5
+        let told = 0
+        let moving = false
+        let seeks = 0
+        let playing = false
+        video.addEventListener('timeupdate', () => {
+          if (!moving)
+            told = Math.max(0, video.currentTime - LEAD)
+        })
+        video.addEventListener('loadedmetadata', () => (video.currentTime = LEAD), { once: true })
+        const site = {
+          getContentPlayerRef: () => document.getElementById('player'),
+          getCurrentTime: () => told,
+          // During a seek, what it does once there.
+          play: () => {
+            playing = true
+            return video.play().catch(() => {})
+          },
+          pause: () => {
+            playing = false
+            video.pause()
+          },
+          seek: (content) => {
+            if (!moving)
+              playing = !video.paused
+            const seek = ++seeks
+            moving = true
+            const at = (ms, fn) => setTimeout(() => seek === seeks && fn(), ms)
+            at(100, () => {
+              video.pause()
+              video.currentTime = Math.max(0, content + LEAD - 15)
+            })
+            at(400, () => (told = content))
+            at(900, () => {
+              video.currentTime = content + LEAD
+              video.addEventListener('seeked', () => {
+                if (seek !== seeks)
+                  return
+                moving = false
+                if (playing)
+                  video.play().catch(() => {})
+              }, { once: true })
+            })
+          },
+        }
+        window.DashPlayer = { getSitePlayer: () => site }
+        Object.assign(window.player, {
+          play: () => site.play(),
+          pause: () => site.pause(),
+          seek: content => site.seek(content),
+          time: () => moving ? told : Math.max(0, video.currentTime - LEAD),
+          paused: () => moving ? !playing : video.paused,
+        })
+      }
+      // ?avia=1: a player that stitches its ads into the stream (server-side ad insertion), with its API on the element
+      // as Avia (Paramount+) has it: a pre-roll played already, and a mid-roll at 60 s of content. Its times are updated
+      // from a timer. Its seeks move its own times at once and pause the element, which seeks a while later (Netflix).
+      if (params.has('avia')) {
+        const BREAKS = [{ start: 0, length: 4 }, { start: 60, length: 6 }]
+        const toContent = (element) => {
+          let content = element
+          for (const b of BREAKS) {
+            const at = b.start + BREAKS.filter(x => x.start < b.start).reduce((sum, x) => sum + x.length, 0)
+            if (element >= at + b.length)
+              content -= b.length
+            else if (element >= at)
+              return { content: b.start, ad: true }
+          }
+          return { content, ad: false }
+        }
+        const toElement = content => content + BREAKS.filter(b => b.start <= content).reduce((sum, b) => sum + b.length, 0)
+        const api = { contentTime: 0, streamTime: 0, contentDuration: 0, isAd: false, playbackState: 'paused' }
+        let moving = false
+        const tick = () => {
+          if (moving)
+            return
+          const { content, ad } = toContent(video.currentTime)
+          Object.assign(api, {
+            streamTime: video.currentTime,
+            contentTime: content,
+            isAd: ad,
+            contentDuration: Math.max(0, video.duration - BREAKS.reduce((sum, b) => sum + b.length, 0)),
+            playbackState: video.paused ? 'paused' : 'playing',
+          })
+        }
+        setInterval(tick, 250)
+        let timer
+        let seeks = 0
+        let playing = false
+        api.seek = (content) => {
+          // A seek made while another goes on takes over from it, and its play state.
+          if (!moving)
+            playing = !video.paused
+          const seek = ++seeks
+          moving = true
+          Object.assign(api, { contentTime: content, streamTime: toElement(content), isAd: false })
+          video.pause()
+          clearTimeout(timer)
+          timer = setTimeout(() => {
+            video.currentTime = toElement(content)
+            video.addEventListener('seeked', () => {
+              if (seek !== seeks)
+                return
+              moving = false
+              tick()
+              if (playing)
+                video.play().catch(() => {})
+            }, { once: true })
+          }, 300)
+        }
+        api.play = () => video.play().catch(() => {})
+        api.pause = () => video.pause()
+        video.player = api
+        video.addEventListener('loadedmetadata', () => {
+          video.currentTime = toElement(0)
+          tick()
+        }, { once: true })
+        Object.assign(window.player, {
+          seek: content => api.seek(content),
+          time: () => moving ? api.contentTime : toContent(video.currentTime).content,
+        })
+      }
+      // ?patched=1: a player that replaces the element's play and pause with its own, keeping a rate of its own, and
+      // plays the element again at once when it is paused behind its back (Apple TV).
+      if (params.has('patched')) {
+        const nativePlay = HTMLMediaElement.prototype.play
+        const nativePause = HTMLMediaElement.prototype.pause
+        let rate = 0
+        video.play = () => {
+          rate = 1
+          return nativePlay.call(video)
+        }
+        video.pause = () => {
+          rate = 0
+          nativePause.call(video)
+        }
+        video.addEventListener('pause', () => {
+          if (rate === 1 && !video.ended && !video.seeking)
+            nativePlay.call(video).catch(() => {})
+        })
+      }
+      // ?endless=1: a stream made to look live, with an endless duration (Hulu, Disney+); the page's timeline tells the
+      // length.
+      if (params.has('endless')) {
+        video.removeAttribute('src')
+        video.load()
+        const timeline = Object.assign(document.createElement('div'), { className: 'timeline' })
+        Object.assign(timeline.style, { position: 'absolute', left: '0', right: '0', top: '0', height: '4px', background: '#888' })
+        timeline.setAttribute('role', 'slider')
+        timeline.setAttribute('aria-label', 'Timeline')
+        timeline.setAttribute('aria-valuemin', '0')
+        document.getElementById('player').append(timeline)
+        video.addEventListener('timeupdate', () => timeline.setAttribute('aria-valuenow', String(Math.floor(video.currentTime))))
+        fetch('/clock.webm').then(r => r.arrayBuffer()).then((bytes) => {
+          const source = new MediaSource()
+          source.addEventListener('sourceopen', () => {
+            source.duration = Infinity
+            const buffer = source.addSourceBuffer('video/webm; codecs="vp9"')
+            buffer.addEventListener('updateend', () => {
+              timeline.setAttribute('aria-valuemax', String(Math.floor(buffer.buffered.end(0))))
+              source.setLiveSeekableRange(0, buffer.buffered.end(0))
+            }, { once: true })
+            buffer.appendBuffer(bytes)
+          }, { once: true })
+          video.src = URL.createObjectURL(source)
+        })
+      }
+      // ?modal=1: the player shown in a modal dialog, which makes the rest of the page inert (Apple TV).
+      if (params.has('modal')) {
+        const dialog = document.createElement('dialog')
+        Object.assign(dialog.style, { padding: '0', border: '0', background: '#000' })
+        document.body.append(dialog)
+        dialog.append(document.getElementById('player'))
+        dialog.showModal()
+      }
+      // ?controls=1: the page's own controls, as buttons and keys (Space, arrows).
+      if (params.has('controls')) {
+        const bar = Object.assign(document.createElement('div'), { id: 'own-controls' })
+        Object.assign(bar.style, { position: 'absolute', top: '8px', right: '8px', display: 'flex', gap: '4px', zIndex: '1' })
+        const toggle = () => (window.player.paused() ? window.player.play() : window.player.pause())
+        const step = seconds => window.player.seek(Math.max(0, window.player.time() + seconds))
+        for (const [id, label, action] of [['own-back', '-10', () => step(-10)], ['own-toggle', 'Play/Pause', toggle], ['own-forward', '+10', () => step(10)]]) {
+          const button = Object.assign(document.createElement('button'), { id, textContent: label })
+          button.addEventListener('click', action)
+          bar.append(button)
+        }
+        document.getElementById('player').append(bar)
+        window.addEventListener('keydown', (e) => {
+          const action = { ' ': toggle, ArrowLeft: () => step(-10), ArrowRight: () => step(10) }[e.key]
+          if (!action)
+            return
+          e.preventDefault()
+          e.stopPropagation()
+          action()
+        }, true)
+      }
+      if (params.get('subs') === 'dom') {
+        video.append(Object.assign(document.createElement('track'), { id: 'player-subtitles-0', kind: 'subtitles', srclang: 'en', src: '/subs.vtt' }))
+        // The title above it, named like subtitles too, as players do (Paramount+'s `subTitle`, Apple TV's `subtitle-text`).
+        const title = Object.assign(document.createElement('div'), { className: 'player-title' })
+        Object.assign(title.style, { position: 'absolute', top: '8px', left: '8px', color: '#fff', font: '14px sans-serif' })
+        title.append(
+          Object.assign(document.createElement('span'), { className: 'subTitle', textContent: 'S1 E2 ' }),
+          Object.assign(document.createElement('span'), { className: 'subtitle-text', textContent: 'S1, E2 · Pilot' }),
+        )
+        document.getElementById('player').append(title)
+        const box = Object.assign(document.createElement('div'), { className: 'fixture-subtitles' })
+        document.getElementById('player').append(box)
+        // With a transparent copy of the line in it, to measure it (Paramount+).
+        const line = document.createElement('div')
+        const clone = Object.assign(document.createElement('div'), { className: 'fixture-subtitles-clone' })
+        Object.assign(clone.style, { position: 'absolute', left: '-9999px', opacity: '0' })
+        // And a style sheet of its own, whose text Hulu's page renders.
+        const sheet = Object.assign(document.createElement('style'), { textContent: '@keyframes fixture-blink { 50% { opacity: 0 } }' })
+        sheet.style.cssText = 'display: block; font-size: 1px'
+        box.append(sheet, line, clone)
+        const show = () => {
+          const text = `Page subtitle ${Math.floor(video.currentTime / 10)}`
+          if (line.textContent !== text)
+            line.textContent = clone.textContent = text
+          requestAnimationFrame(show)
+        }
+        show()
+      }
     </script>
   </body>
 </html>

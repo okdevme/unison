@@ -37,6 +37,11 @@ try {
       await document.fonts.ready
       await Promise.all([...document.images].map(image => image.decode()))
     })
+    // Pages in frames (the Unison Player) mark their root `data-ready` once their pictures show.
+    await page.waitForFunction(() => [
+      ...document.querySelectorAll('iframe'),
+    ]
+      .every(frame => frame.contentDocument?.documentElement.hasAttribute('data-ready')))
     // Let simulated hover and measured overlays settle.
     await page.waitForTimeout(1200)
     const file = `${out}${scene.id}.png`

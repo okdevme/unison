@@ -16,7 +16,7 @@ function send(message: UiMessage) {
 </script>
 
 <template>
-  <div class="extension-panel bg-background relative z-10 overflow-hidden rounded-2xl border" :style="{ width: `${380 * scale + 2}px` }">
+  <div class="extension-panel bg-background relative z-10 overflow-hidden rounded-2xl border" :style="{ width: `${(mode === 'popup' ? 400 : 380) * scale + 2}px` }">
     <div :style="{ zoom: scale }">
       <UnisonPanel :mode="mode" :state="state" @send="send" />
     </div>

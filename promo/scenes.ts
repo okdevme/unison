@@ -44,8 +44,8 @@ export const scenes: Scene[] = [
     height: 800,
   },
   {
-    id: 'screenshot-5-synced',
-    component: 'StepSynced',
+    id: 'screenshot-5-player',
+    component: 'StepPlayer',
     width: 1280,
     height: 800,
   },

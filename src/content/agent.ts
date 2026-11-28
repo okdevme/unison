@@ -1,10 +1,15 @@
+import type { Browser } from 'wxt/browser'
 import type { ContentScriptContext } from 'wxt/utils/content-script-context'
-import type { BackgroundMessage, BindResponse, ContentMessage, PollResponse } from '@/core/protocol'
+import type { BackgroundMessage, BindResponse, ContentMessage, MirrorRequest, PollResponse } from '@/core/protocol'
 import type { Candidate } from '@/core/types'
 import { browser } from 'wxt/browser'
+import { MIRROR_PORT } from '@/core/protocol'
+import { pagePlayer } from '@/page-player/api'
 import { VideoController } from './controller'
 import { describe, findVideos, signature, videoId } from './detector'
 import { Highlighter } from './highlight'
+import { MirrorSource } from './mirror'
+import { TabLook } from './tab-look'
 
 const SCAN_INTERVAL_MS = 1500
 
@@ -20,6 +25,10 @@ export class Agent {
   private lastSignature = ''
   private scanTimer: number | null = null
   private highlighter = new Highlighter()
+  /** Unison Player connections showing the bound video. */
+  private mirrors = new Set<MirrorSource>()
+  /** The tab's title and favicon while the Unison Player is open in it, in the top frame only. */
+  private tabLook = new TabLook()
 
   constructor(private ctx: ContentScriptContext) {}
 
@@ -42,13 +51,35 @@ export class Agent {
       return false
     }
     browser.runtime.onMessage.addListener(listener)
+    const onConnect = (port: Browser.runtime.Port) => {
+      if (port.name === MIRROR_PORT)
+        this.acceptMirror(port)
+    }
+    browser.runtime.onConnect.addListener(onConnect)
     this.ctx.onInvalidated(() => {
       browser.runtime.onMessage.removeListener(listener)
-      this.binding?.controller.dispose()
-      this.binding = null
+      browser.runtime.onConnect.removeListener(onConnect)
+      this.unbind()
       this.highlighter.clear()
+      this.tabLook.restore()
     })
     this.scan()
+  }
+
+  /** The player names the participant it wants; it is shown only while this frame plays it. */
+  private acceptMirror(port: Browser.runtime.Port): void {
+    const start = (message: unknown) => {
+      port.onMessage.removeListener(start)
+      const request = message as MirrorRequest
+      if (request.type !== 'start' || this.binding?.participantId !== request.participantId) {
+        port.disconnect()
+        return
+      }
+      const mirror = new MirrorSource(port, this.binding.controller.video)
+      this.mirrors.add(mirror)
+      port.onDisconnect.addListener(() => this.mirrors.delete(mirror))
+    }
+    port.onMessage.addListener(start)
   }
 
   private handle(message: BackgroundMessage): BindResponse | PollResponse | { ok: boolean } | undefined {
@@ -64,12 +95,22 @@ export class Agent {
           return { ok: false }
         this.binding.controller.apply(message.command)
         return { ok: true }
+      case 'toggle':
+        if (this.binding?.participantId !== message.participantId)
+          return { ok: false }
+        this.binding.controller.toggle()
+        return { ok: true }
+      case 'volume':
+        if (this.binding?.participantId !== message.participantId)
+          return { ok: false }
+        this.binding.controller.setVolume(message.volume, message.muted)
+        return { ok: true }
       case 'poll':
         if (this.binding?.participantId !== message.participantId)
           return { ok: false }
         return {
           ok: true,
-          report: this.binding.controller.snapshot(),
+          report: this.binding.controller.poll(),
         }
       case 'highlight':
         this.highlighter.show(message.candidateId
@@ -78,6 +119,24 @@ export class Agent {
         return { ok: true }
       case 'rescan':
         this.scan(true)
+        return { ok: true }
+      case 'open-page-player': {
+        const player = pagePlayer()
+        if (this.binding?.participantId !== message.participantId || !player)
+          return { ok: false }
+        player.open(message.participantId, this.binding.controller.video)
+        return { ok: true }
+      }
+      case 'close-page-player':
+        pagePlayer()?.close()
+        return { ok: true }
+      case 'decorate-tab':
+        if (window !== window.top)
+          return { ok: false }
+        this.tabLook.apply(message.icon)
+        return { ok: true }
+      case 'undecorate-tab':
+        this.tabLook.restore()
         return { ok: true }
     }
   }
@@ -104,6 +163,15 @@ export class Agent {
         event,
         report,
       }),
+      // The next episode, say: another video, which the background binds again only if it is the same one.
+      changed: () => {
+        if (this.binding?.participantId !== participantId)
+          return
+        this.unbind()
+        // The background binds again from the candidates it knows: they must tell the new duration first.
+        this.scan(true)
+        this.send({ type: 'unbound', participantId })
+      },
     })
     this.binding = { participantId, candidateId, controller }
     return {
@@ -113,6 +181,11 @@ export class Agent {
   }
 
   private unbind(): void {
+    if (this.binding)
+      pagePlayer()?.close(this.binding.participantId)
+    for (const mirror of this.mirrors)
+      mirror.close()
+    this.mirrors.clear()
     this.binding?.controller.dispose()
     this.binding = null
   }

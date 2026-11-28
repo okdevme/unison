@@ -11,6 +11,8 @@ export type ParticipantStatus
     | 'buffering'
     | 'out-of-range'
     | 'finished'
+    /** A synced video paused by the user apart from the others. */
+    | 'paused'
     | 'synced'
 
 /** A video element found by a content script. */
@@ -45,6 +47,11 @@ export interface PlaybackReport {
   ended: boolean
   /** The site resets playbackRate, so drift can only be corrected by seeking. */
   rateLocked: boolean
+  /** 0..1, independent of `muted`. */
+  volume: number
+  muted: boolean
+  /** The video is protected (DRM, encrypted media): its picture can't be read, only shown by its page. */
+  protected: boolean
 }
 
 export type UserEventKind = 'play' | 'started' | 'pause' | 'seek' | 'rate'
@@ -68,6 +75,13 @@ export interface ApplyCommand {
   baseRate?: number
   /** Minimal difference that justifies a seek, seconds. */
   seekThreshold?: number
+  /** With `rate`: how long that rate holds before the content script goes back to `baseRate`, ms. */
+  rateFor?: number
+  /**
+   * Local media time at which the content script pauses the video on its own, so that it never reaches its end
+   * (players close or go on to the next episode then). Null clears it, undefined keeps the last one.
+   */
+  holdAt?: number | null
 }
 
 /** Persisted part of a participant. */
@@ -86,6 +100,10 @@ export interface ParticipantRecord {
   duration: number
   /** followerTime = timeline - offset. Null while awaiting setup. Anchor is always 0. */
   offset: number | null
+  /** A follower paused apart from the timeline: it keeps its offset, but is not synced until resumed. */
+  paused?: boolean
+  /** The video was seen protected (DRM): remembered while it is disconnected. */
+  protected?: boolean
 }
 
 export interface Clock {

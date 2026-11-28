@@ -14,9 +14,17 @@ const VOLATILE_PARAMS = new Set([
   'index',
   'fbclid',
   'gclid',
+  'msclkid',
   'ref',
+  'ref_',
   'from',
   'source',
+  'autoplay',
+  // Netflix: where the title was picked from.
+  'trackid',
+  'tctx',
+  // Prime Video
+  'jic',
 ])
 
 function youtubeId(url: URL): string | null {

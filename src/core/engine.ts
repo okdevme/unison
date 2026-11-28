@@ -32,10 +32,18 @@ export const SYNC = {
   correctionGain: 0.5,
   /** Time after a command during which drift is not corrected, ms. */
   settleMs: 1200,
+  /** Relative playback rate change that carries a playing follower to an edited offset, instead of a seek. */
+  chaseStrength: 0.25,
+  /** Offset edits moving a follower further than this seek instead, seconds. */
+  chaseMax: 1,
+  /** Time after the rate change for an offset edit ended during which drift is not corrected, ms. */
+  chaseSettleMs: 700,
   /** How long a video may wait for data before others are paused, ms. */
   stallGraceMs: 400,
   /** Tolerance for a paused video to count as positioned during the buffering barrier, seconds. */
   barrierTolerance: 0.35,
+  /** The same for a video sent there already, which may land beside it, seconds. */
+  barrierLanding: 1,
   /** How long a video may stay paused while the timeline plays before it is resumed, ms. */
   mismatchGraceMs: 700,
   /** Minimal delay between repeated corrective commands to the same video, ms. */
@@ -46,6 +54,11 @@ export const SYNC = {
   staleMs: 10_000,
   /** Videos the timeline jumped past are held this close to their end, seconds. */
   endMargin: 0.25,
+  /**
+   * Videos ending before the timeline does are paused this long before their end, never reaching it: streaming
+   * services' players close or go on to the next episode once their video ends. Seconds.
+   */
+  holdMargin: 0.5,
 }
 
 interface Runtime {
@@ -60,6 +73,10 @@ interface Runtime {
   /** Paused by Unison because the timeline is outside of the video. */
   held: boolean
   interruptedSince: number | null
+  /** Where the video was last sent, in its own time. */
+  sentTime: number | null
+  /** The hold point last sent (`ApplyCommand.holdAt`); undefined until one was sent to the connected video. */
+  holdAt: number | null | undefined
 }
 
 export interface ParticipantSnapshot {
@@ -163,7 +180,32 @@ export class SyncEngine {
     if (local < 0)
       return false
     const duration = this.duration(p)
-    return !(duration > 0 && Number.isFinite(duration) && local >= duration)
+    if (!(duration > 0 && Number.isFinite(duration)))
+      return true
+    return local < (this.holdPoint(p) ?? duration)
+  }
+
+  /**
+   * Local time at which a video that ends before the timeline does is held, so that it never ends (and its page's
+   * player doesn't close or go on to the next episode). Null for the videos the timeline ends with, and while the
+   * video's own end is unknown. Videos whose end is unknown count as longer.
+   */
+  holdPoint(p: ParticipantRecord): number | null {
+    if (p.offset === null)
+      return null
+    const duration = this.duration(p)
+    if (!(duration > 0 && Number.isFinite(duration)))
+      return null
+    const end = duration + p.offset
+    const longer = this.session.participants.some((q) => {
+      if (q === p || q.offset === null)
+        return false
+      const d = this.duration(q)
+      return !(d > 0 && Number.isFinite(d)) || d + q.offset > end + 1e-3
+    })
+    return longer
+      ? Math.max(0, duration - SYNC.holdMargin)
+      : null
   }
 
   status(p: ParticipantRecord): ParticipantStatus {
@@ -172,6 +214,8 @@ export class SyncEngine {
       return 'disconnected'
     if (p.offset === null)
       return 'awaiting-offset'
+    if (p.paused)
+      return 'paused'
     const last = r.last
     if (last?.interrupted)
       return 'interrupted'
@@ -282,7 +326,8 @@ export class SyncEngine {
     r.mismatchSince = null
     r.interruptedSince = null
     r.correction = 1
-    if (p.offset !== null && opts.align !== false)
+    r.holdAt = undefined
+    if (p.offset !== null && !p.paused && opts.align !== false)
       this.align(p)
   }
 
@@ -295,14 +340,56 @@ export class SyncEngine {
     r.stallSince = null
   }
 
+  /**
+   * A user's offset edit. A playing follower is carried to its new position by a stronger rate change for as long as
+   * it takes (`chase`): seeks there made it buffer at each small step. Further steps seek.
+   */
   setOffset(id: string, offset: number): void {
+    const p = this.applyOffset(id, offset)
+    if (p && !this.chase(p))
+      this.align(p)
+  }
+
+  /** Sets the offset, returns the participant if it is to be aligned to it. */
+  private applyOffset(id: string, offset: number): ParticipantRecord | null {
     const p = this.get(id)
     if (!p || p.role === 'anchor' || !Number.isFinite(offset))
-      return
+      return null
     p.offset = offset
     this.io.changed()
-    if (this.rt(id).connected)
-      this.align(p)
+    return this.rt(id).connected && !p.paused
+      ? p
+      : null
+  }
+
+  /** Brings a playing follower to its target by a timed rate change; false where a seek has to do it. */
+  private chase(p: ParticipantRecord): boolean {
+    const now = this.io.now()
+    const r = this.rt(p.id)
+    const last = r.last
+    if (this.session.phase !== 'playing' || !last || r.held)
+      return false
+    if (last.paused || last.seeking || last.waiting || last.rateLocked || last.interrupted || last.blocked)
+      return false
+    const target = this.targetAt(p, now)
+    if (target === null || !this.inRange(p, target))
+      return false
+    const remaining = target - extrapolate(last, now)
+    if (Math.abs(remaining) > SYNC.chaseMax)
+      return false
+    const rate = this.session.clock.rate
+    // The follower gains `rate * chaseStrength` seconds on the timeline each second.
+    const ms = (Math.abs(remaining) / (rate * SYNC.chaseStrength)) * 1000
+    r.correction = 1
+    r.mismatchSince = null
+    r.settleUntil = now + ms + SYNC.chaseSettleMs
+    this.send(p, {
+      at: now,
+      rate: rate * (1 + Math.sign(remaining) * SYNC.chaseStrength),
+      rateFor: ms,
+      holdAt: this.holdPoint(p),
+    })
+    return true
   }
 
   /** Detach a follower from the timeline until a new offset is set or captured. */
@@ -311,6 +398,7 @@ export class SyncEngine {
     if (!p || p.role === 'anchor' || p.offset === null)
       return
     p.offset = null
+    delete p.paused
     const r = this.rt(id)
     const corrected = r.correction !== 1
     r.correction = 1
@@ -318,10 +406,44 @@ export class SyncEngine {
     r.stallSince = null
     r.mismatchSince = null
     this.io.changed()
-    if (corrected && r.connected) {
+    // A free video plays to its end.
+    if ((corrected || r.holdAt != null) && r.connected) {
       this.send(p, {
         at: this.io.now(),
         rate: this.session.clock.rate,
+        holdAt: null,
+      })
+    }
+  }
+
+  /**
+   * Pause a synced follower apart from the timeline, keeping its offset, or resume it: it joins the timeline at its
+   * current position.
+   */
+  setPaused(id: string, paused: boolean): void {
+    const p = this.get(id)
+    if (!p || p.role === 'anchor' || p.offset === null || !!p.paused === paused)
+      return
+    const r = this.rt(id)
+    if (!paused) {
+      delete p.paused
+      this.io.changed()
+      if (r.connected)
+        this.align(p)
+      return
+    }
+    p.paused = true
+    r.correction = 1
+    r.held = false
+    r.stallSince = null
+    r.mismatchSince = null
+    this.io.changed()
+    if (r.connected) {
+      this.send(p, {
+        at: this.io.now(),
+        paused: true,
+        rate: this.session.clock.rate,
+        holdAt: null,
       })
     }
   }
@@ -340,7 +462,10 @@ export class SyncEngine {
     if (!p || p.role === 'anchor' || !last)
       return
     const now = this.io.now()
-    this.setOffset(id, this.timelineAt(now) - extrapolate(last, now))
+    // The video is in place already: aligned as usual, which leaves small differences to rate correction.
+    const aligned = this.applyOffset(id, this.timelineAt(now) - extrapolate(last, now))
+    if (aligned)
+      this.align(aligned)
   }
 
   // ---------------------------------------------------------- global control
@@ -364,6 +489,22 @@ export class SyncEngine {
     this.alignAll()
   }
 
+  /** Move the timeline to `time`, keeping the play state. */
+  seek(time: number): void {
+    if (!this.anchor || !Number.isFinite(time))
+      return
+    this.setClock(time, this.io.now(), this.session.phase)
+    this.alignAll()
+  }
+
+  setRate(rate: number): void {
+    if (!this.anchor || !Number.isFinite(rate) || rate <= 0)
+      return
+    const now = this.io.now()
+    this.setClock(this.timelineAt(now), now, this.session.phase, rate)
+    this.alignAll()
+  }
+
   // ------------------------------------------------------------------ input
 
   onEvent(id: string, ev: UserEvent): void {
@@ -377,6 +518,12 @@ export class SyncEngine {
     if (p.offset === null) {
       if (ev.kind === 'started')
         this.captureStartedFollower(p, ev)
+      return
+    }
+    if (p.paused) {
+      // Its own pauses and seeks don't move the others; playing it again brings it back.
+      if (ev.kind === 'play')
+        this.resumeByUser(p)
       return
     }
     if (r.last?.interrupted)
@@ -428,7 +575,7 @@ export class SyncEngine {
     if (!r.connected)
       return
     r.last = report
-    if (p.offset === null)
+    if (p.offset === null || p.paused)
       return
 
     const now = this.io.now()
@@ -550,6 +697,8 @@ export class SyncEngine {
         mismatchSince: null,
         held: false,
         interruptedSince: null,
+        sentTime: null,
+        holdAt: undefined,
       }
       this.runtime.set(id, r)
     }
@@ -565,7 +714,7 @@ export class SyncEngine {
 
   /** Connected participants that take part in sync. */
   private active(): ParticipantRecord[] {
-    return this.session.participants.filter(p => p.offset !== null && this.rt(p.id).connected)
+    return this.session.participants.filter(p => p.offset !== null && !p.paused && this.rt(p.id).connected)
   }
 
   /** Participant whose playback drives the timeline clock. `playingId` is treated as playing. */
@@ -579,7 +728,7 @@ export class SyncEngine {
     return ordered.find((p) => {
       const r = this.rt(p.id)
       const last = r.last
-      if (p.offset === null || !r.connected || !last)
+      if (p.offset === null || p.paused || !r.connected || !last)
         return false
       if (last.interrupted || last.blocked || (last.paused && p.id !== playingId))
         return false
@@ -598,7 +747,12 @@ export class SyncEngine {
   }
 
   private send(p: ParticipantRecord, command: ApplyCommand): void {
-    this.rt(p.id).lastCommandAt = this.io.now()
+    const r = this.rt(p.id)
+    r.lastCommandAt = this.io.now()
+    if (command.time !== undefined)
+      r.sentTime = command.time
+    if (command.holdAt !== undefined)
+      r.holdAt = command.holdAt
     this.io.apply(p, { ...command, baseRate: this.session.clock.rate })
   }
 
@@ -613,6 +767,7 @@ export class SyncEngine {
     r.mismatchSince = null
     r.settleUntil = now + SYNC.settleMs
     const rate = this.session.clock.rate
+    const holdAt = this.holdPoint(p)
     r.held = !this.inRange(p, target)
     if (r.held) {
       // Played to its end naturally: leave it finished instead of rewinding it.
@@ -621,13 +776,14 @@ export class SyncEngine {
       const duration = this.duration(p)
       const edge = target < 0
         ? 0
-        : Math.max(0, duration - SYNC.endMargin)
+        : holdAt ?? Math.max(0, duration - SYNC.endMargin)
       this.send(p, {
         at: now,
         time: edge,
         paused: true,
         rate,
         seekThreshold: 0.1,
+        holdAt,
       })
       return
     }
@@ -638,6 +794,7 @@ export class SyncEngine {
       paused: !playing,
       rate,
       seekThreshold: opts.seekThreshold ?? (playing ? 0.25 : 0.05),
+      holdAt,
     })
   }
 
@@ -674,7 +831,12 @@ export class SyncEngine {
         continue
       }
       const target = this.targetAt(p, now)!
-      const positioned = last.paused && Math.abs(last.time - target) <= SYNC.barrierTolerance
+      const off = Math.abs(last.time - target)
+      // Players seeking to keyframes land beside where they were sent, every time (Hulu, which breaks when sent there
+      // over and over): once there was time to get there, as close as it gets.
+      const landed = r.sentTime !== null && Math.abs(r.sentTime - target) < 1e-3 && now - r.lastCommandAt > SYNC.resendMs
+        && off <= SYNC.barrierLanding
+      const positioned = last.paused && (off <= SYNC.barrierTolerance || landed)
       if (!positioned) {
         ready = false
         if (now - r.lastCommandAt > SYNC.resendMs)
@@ -698,6 +860,14 @@ export class SyncEngine {
       const last = r.last
       if (!last || last.interrupted)
         continue
+      // The timeline's end moved (a video removed or started elsewhere, a duration learned): tell where to hold now.
+      const holdAt = this.holdPoint(p)
+      if (r.holdAt === undefined || (r.holdAt === null) !== (holdAt === null)
+        || (holdAt !== null && Math.abs(r.holdAt! - holdAt) > 1e-3)) {
+        // Not a correction: other commands are not held back by it.
+        r.holdAt = holdAt
+        this.io.apply(p, { at: now, holdAt })
+      }
       const inRange = this.inRange(p, this.targetAt(p, now)!)
       if (inRange && r.held) {
         this.align(p)
@@ -714,6 +884,22 @@ export class SyncEngine {
         this.align(p)
       }
     }
+  }
+
+  /**
+   * A paused follower was played in its tab: it joins the timeline at its current position, and starts the timeline
+   * if that was paused, as playing any synced video does.
+   */
+  private resumeByUser(p: ParticipantRecord): void {
+    delete p.paused
+    this.io.changed()
+    if (this.session.phase !== 'paused') {
+      this.align(p)
+      return
+    }
+    const now = this.io.now()
+    this.setClock(this.timelineAt(now), now, 'playing')
+    this.alignAll()
   }
 
   /** An awaiting follower was started by the user while the timeline plays. */

@@ -58,16 +58,39 @@ export const steps = [
     caption: 'Open the reaction video<br>and add it to Unison.',
   },
   {
-    title: 'Add the movie',
-    caption: 'Open the movie in another tab. Click Unison and add it to sync.',
+    title: 'Add another video',
+    caption: 'Open the movie or episode in another tab. Click Unison and add it to sync.',
   },
   {
     title: 'Press play to sync',
-    caption: 'Keep the main video playing. Start your movie at the matching moment.<br>Unison remembers the timing automatically.',
-    players: ['Main video', 'Movie'],
+    caption: 'Keep the main video playing. Start others at the matching moment.<br>Unison remembers the timing automatically.',
+    players: ['Reaction', 'Movie'],
   },
   {
-    title: 'Watch in sync',
-    caption: 'Play, pause or seek in either tab.<br>The other video follows.',
+    title: 'Watch in Unison Player',
+    caption: 'All videos in one tab, in a layout of your own.<br>Play, pause or seek and they all follow.',
   },
 ] as const
+
+/**
+ * Size of the Unison Player page in the last step, CSS px, and the scale the scene shows it at: laid out larger than
+ * shown, so that its control bar has room.
+ */
+export const playerStage = { w: 896, h: 504, scale: 0.74 }
+
+/** Saved Unison Player layout of the last step: the reaction fills the player, the movie sits on its bottom edge. */
+export const playerLayout = {
+  id: 'promo-layout',
+  name: 'My layout',
+  aspect: { w: 16, h: 9 },
+  slots: [
+    {
+      id: 'reaction',
+      rect: { x: 0, y: 0, w: 1, h: 1 },
+    },
+    {
+      id: 'movie',
+      rect: { x: 0, y: 0.43, w: 1, h: 0.57 },
+    },
+  ],
+}

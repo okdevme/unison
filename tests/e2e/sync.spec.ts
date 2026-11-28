@@ -1,118 +1,5 @@
-import type { BrowserContext, Page } from '@playwright/test'
-import type { Browser, browser as ExtensionApi } from 'wxt/browser'
-import type { ViewState } from '../../src/core/protocol'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { test as base, chromium, expect } from '@playwright/test'
-
-/** Available inside extension pages evaluated by the driver. */
-declare const chrome: typeof ExtensionApi
-
-const extensionPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.output/chrome-mv3')
-const FIXTURE = 'http://localhost:4517/video.html'
-
-const test = base.extend<{ context: BrowserContext, extensionId: string, driver: Driver }>({
-  // eslint-disable-next-line no-empty-pattern
-  context: async ({}, use) => {
-    const context = await chromium.launchPersistentContext('', {
-      channel: 'chromium',
-      args: [
-        `--disable-extensions-except=${extensionPath}`,
-        `--load-extension=${extensionPath}`,
-        '--autoplay-policy=no-user-gesture-required',
-      ],
-    })
-    await use(context)
-    await context.close()
-  },
-  extensionId: async ({ context }, use) => {
-    let [worker] = context.serviceWorkers()
-    worker ??= await context.waitForEvent('serviceworker')
-    await use(new URL(worker.url()).host)
-  },
-  driver: async ({ context, extensionId }, use) => {
-    const page = await context.newPage()
-    await page.goto(`chrome-extension://${extensionId}/popup.html`)
-    await use(new Driver(page))
-  },
-})
-
-/** Talks to the background like the UI does. */
-class Driver {
-  constructor(readonly page: Page) {}
-
-  async subscribe(windowOf: Page) {
-    await windowOf.bringToFront()
-    const title = await windowOf.title()
-    await this.page.evaluate(async (title) => {
-      const [tab] = await chrome.tabs.query({ title })
-      const w = window as unknown as { port?: Browser.runtime.Port, state?: ViewState }
-      w.port?.disconnect()
-      w.port = chrome.runtime.connect({ name: 'unison-ui' })
-      w.port.onMessage.addListener((m: { state: ViewState }) => (w.state = m.state))
-      w.port.postMessage({ type: 'subscribe', windowId: tab.windowId })
-    }, title)
-  }
-
-  state(): Promise<ViewState | undefined> {
-    return this.page.evaluate(() => (window as unknown as { state?: ViewState }).state)
-  }
-
-  send(message: object) {
-    return this.page.evaluate(m => (window as unknown as { port: Browser.runtime.Port }).port.postMessage(m), message)
-  }
-
-  /** Add the main video of the given page. */
-  async add(videoPage: Page) {
-    await this.subscribe(videoPage)
-    const title = await videoPage.title()
-    await expect
-      .poll(async () => {
-        const s = await this.state()
-        return s?.activeTab?.title === title
-          ? s.activeTab.candidates.length
-          : 0
-      })
-      .toBeGreaterThan(0)
-    const tab = (await this.state())!.activeTab!
-    const c = tab.candidates[0]
-    await this.send({
-      type: 'add',
-      tabId: c.tabId,
-      frameId: c.frameId,
-      candidateId: c.candidateId,
-    })
-    await expect.poll(async () => (await this.state())?.activeTab?.participantId ?? null).not.toBeNull()
-    return (await this.state())!.activeTab!.participantId!
-  }
-}
-
-async function openVideo(context: BrowserContext, name: string) {
-  const page = await context.newPage()
-  await page.goto(`${FIXTURE}?name=${name}`)
-  await page.waitForFunction(() => (document.querySelector('video') as HTMLVideoElement).readyState >= 1)
-  return page
-}
-
-const video = {
-  time: (p: Page) => p.evaluate(() => document.querySelector('video')!.currentTime),
-  paused: (p: Page) => p.evaluate(() => document.querySelector('video')!.paused),
-  play: (p: Page) => p.evaluate(() => document.querySelector('video')!.play()),
-  pause: (p: Page) => p.evaluate(() => document.querySelector('video')!.pause()),
-  seek: (p: Page, t: number) => p.evaluate(t => (document.querySelector('video')!.currentTime = t), t),
-}
-
-async function expectInSync(a: Page, b: Page, offset: number, tolerance = 0.25) {
-  await expect
-    .poll(async () => {
-      const [ta, tb] = await Promise.all([
-        video.time(a),
-        video.time(b),
-      ])
-      return Math.abs(ta - offset - tb)
-    }, { timeout: 15_000 })
-    .toBeLessThan(tolerance)
-}
+import type { Page } from '@playwright/test'
+import { expect, expectInSync, FIXTURE, openVideo, test, video } from './helpers'
 
 test('syncs playback between two tabs', async ({ context, driver }) => {
   const a = await openVideo(context, 'main')
@@ -179,6 +66,45 @@ test('captures the offset when the second video is started during playback', asy
 
   await video.pause(a)
   await expect.poll(() => video.paused(b)).toBe(true)
+})
+
+test('small offset edits carry a playing follower there by its rate, without seeking', async ({ context, driver }) => {
+  const a = await openVideo(context, 'main')
+  const b = await openVideo(context, 'second')
+  await driver.add(a)
+  const followerId = await driver.add(b)
+  await driver.send({ type: 'set-offset', participantId: followerId, offset: 10 })
+  await video.seek(a, 30)
+  await expect.poll(() => video.time(b)).toBeCloseTo(20, 0)
+  await video.play(a)
+  // Under way: the follower plays once the background learns of the play.
+  await expect.poll(() => video.time(b)).toBeGreaterThan(21)
+  await expectInSync(a, b, 10, 0.05)
+  interface Watch { rates: number[], seeks: number }
+  await b.evaluate(() => {
+    const v = document.querySelector('video')!
+    const w = { rates: [] as number[], seeks: 0 }
+    ;(window as unknown as { watch: Watch }).watch = w
+    v.addEventListener('ratechange', () => w.rates.push(v.playbackRate))
+    v.addEventListener('seeking', () => w.seeks++)
+  })
+
+  // Small steps, one right after the other: 0.2 s at 25 % slower take 0.8 s.
+  await driver.send({ type: 'nudge', participantId: followerId, delta: 0.1 })
+  await driver.send({ type: 'nudge', participantId: followerId, delta: 0.1 })
+  await expect
+    .poll(async () => {
+      const [ta, tb] = await Promise.all([
+        video.time(a),
+        video.time(b),
+      ])
+      return Math.abs(ta - 10.2 - tb)
+    }, { timeout: 2000 })
+    .toBeLessThan(0.05)
+  await expect.poll(() => b.evaluate(() => document.querySelector('video')!.playbackRate), { timeout: 5000 }).toBe(1)
+  const { rates, seeks } = await b.evaluate(() => (window as unknown as { watch: Watch }).watch)
+  expect(seeks).toBe(0)
+  expect(rates).toContain(0.75)
 })
 
 test('restores the last offset of a known pair until it is cleared', async ({ context, driver }) => {
@@ -277,6 +203,7 @@ test('seeking a playing video into an unbuffered range moves everyone there', as
   await driver.add(a)
   const followerId = await driver.add(b)
   await driver.send({ type: 'set-offset', participantId: followerId, offset: 5 })
+  await expect.poll(async () => (await driver.state())?.participants.find(p => p.id === followerId)?.offset).toBe(5)
 
   await video.play(a)
   await expectInSync(a, b, 5)
@@ -293,3 +220,46 @@ test('seeking a playing video into an unbuffered range moves everyone there', as
   await expectInSync(a, b, 5)
   expect(await video.time(b)).toBeGreaterThan(90)
 })
+
+for (const [kind, query] of [
+  ['element', ''],
+  ['Prime-like player', '&stubborn=1'],
+]) {
+  test(`holds a video that ends before the others short of its end (${kind})`, async ({ context, driver }) => {
+    const a = await openVideo(context, 'main', query)
+    const b = await openVideo(context, 'second')
+    await a.evaluate(() => {
+      const w = window as unknown as { ended?: boolean }
+      w.ended = false
+      document.querySelector('video')!.addEventListener('ended', () => (w.ended = true))
+    })
+    const anchorId = await driver.add(a)
+    const followerId = await driver.add(b)
+    // The main video ends at 120 s on the timeline, the synced one at 130 s.
+    await driver.send({ type: 'set-offset', participantId: followerId, offset: 10 })
+    await video.seek(a, 116)
+    await expect.poll(() => video.time(b)).toBeCloseTo(106, 0)
+    // The Prime-like player pauses for its seek a while.
+    await a.waitForFunction(() => !document.querySelector('video')!.seeking && document.querySelector('video')!.readyState >= 3)
+    await new Promise(r => setTimeout(r, 1000))
+    await video.play(a)
+    await expect.poll(() => video.paused(b)).toBe(false)
+
+    const status = async (id: string) => (await driver.state())?.participants.find(p => p.id === id)?.status
+    await expect.poll(() => status(anchorId), { timeout: 10_000 }).toBe('finished')
+    await expect.poll(() => video.paused(a)).toBe(true)
+    await new Promise(r => setTimeout(r, 1500))
+    expect(await video.paused(a)).toBe(true)
+    expect(await a.evaluate(() => (window as unknown as { ended: boolean }).ended)).toBe(false)
+    expect(await video.time(a)).toBeGreaterThan(119)
+    expect(await video.time(a)).toBeLessThan(120)
+    expect(await status(anchorId)).toBe('finished')
+    expect(await video.paused(b)).toBe(false)
+    expect((await driver.state())?.phase).toBe('playing')
+
+    // Back into its range: it plays again.
+    await video.seek(b, 80)
+    await expect.poll(() => video.paused(a)).toBe(false)
+    await expectInSync(a, b, 10)
+  })
+}

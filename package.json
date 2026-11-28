@@ -5,6 +5,8 @@
   "private": true,
   "packageManager": "pnpm@12.15.0",
   "description": "Sync playback of videos across browser tabs",
+  "license": "MIT",
+  "repository": "github:okdevme/unison",
   "scripts": {
     "dev": "wxt",
     "dev:firefox": "wxt -b firefox",
@@ -31,6 +33,7 @@
   },
   "dependencies": {
     "@lucide/vue": "^1.61.0",
+    "@tanstack/vue-hotkeys": "^0.21.1",
     "@vueuse/core": "^15.0.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

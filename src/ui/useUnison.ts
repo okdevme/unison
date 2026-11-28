@@ -4,8 +4,15 @@ import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { browser } from 'wxt/browser'
 import { UI_PORT } from '@/core/protocol'
 
+export interface UnisonOptions {
+  /** Set by a Unison Player: the video it is embedded with, null in a tab of its own. */
+  player?: { embedded: string | null }
+  /** Messages other than the state (handovers between players). */
+  onMessage?: (message: Exclude<BackgroundUiMessage, { type: 'state' }>) => void
+}
+
 /** Live connection to the background: exposes the view state and a command sender. */
-export function useUnison() {
+export function useUnison(options: UnisonOptions = {}) {
   const state = shallowRef<ViewState | null>(null)
   const connected = ref(false)
   let port: Browser.runtime.Port | null = null
@@ -14,7 +21,7 @@ export function useUnison() {
   let retry: ReturnType<typeof setTimeout> | null = null
 
   function connect() {
-    if (disposed || windowId.value === null)
+    if (disposed)
       return
     port = browser.runtime.connect({ name: UI_PORT })
     connected.value = true
@@ -22,6 +29,7 @@ export function useUnison() {
       const m = message as BackgroundUiMessage
       if (m.type === 'state')
         state.value = m.state
+      else options.onMessage?.(m)
     })
     port.onDisconnect.addListener(() => {
       port = null
@@ -30,7 +38,12 @@ export function useUnison() {
       if (!disposed)
         retry = setTimeout(connect, 300)
     })
-    port.postMessage({ type: 'subscribe', windowId: windowId.value } satisfies UiMessage)
+    // Without a window (the page player), the hub takes the window of the tab.
+    port.postMessage({
+      type: 'subscribe',
+      windowId: windowId.value ?? undefined,
+      player: options.player,
+    } satisfies UiMessage)
   }
 
   function send(message: UiMessage) {
@@ -38,8 +51,11 @@ export function useUnison() {
   }
 
   onMounted(async () => {
-    const win = await browser.windows.getCurrent()
-    windowId.value = win.id ?? null
+    // Content scripts (the page player) have no `windows` API.
+    if (browser.windows) {
+      const win = await browser.windows.getCurrent()
+      windowId.value = win.id ?? null
+    }
     connect()
   })
 

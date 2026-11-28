@@ -3,8 +3,10 @@ import { browser } from 'wxt/browser'
 import { acceptWhenReady } from '@/background/early-port'
 import { Hub } from '@/background/hub'
 import { loadOffsets, OffsetMemory } from '@/background/offsets'
+import { relayMirrorPort } from '@/background/relay'
 import { loadSession, restoreAfterRestart } from '@/background/storage'
-import { UI_PORT } from '@/core/protocol'
+import { serveTicks } from '@/background/ticks'
+import { MIRROR_RELAY_PORT, TICKS_PORT, UI_PORT } from '@/core/protocol'
 
 const ALIVE_KEY = 'unison:alive'
 
@@ -36,6 +38,10 @@ export default defineBackground(() => {
   })
 
   browser.runtime.onConnect.addListener((port) => {
+    if (port.name === MIRROR_RELAY_PORT)
+      return relayMirrorPort(port)
+    if (port.name === TICKS_PORT)
+      return serveTicks(port)
     if (port.name !== UI_PORT)
       return
     // A UI waking the service worker sends `subscribe` before the hub has loaded.
@@ -54,18 +60,25 @@ export default defineBackground(() => {
 
 /** Content scripts are not injected into tabs that were open before install/update. */
 async function injectIntoOpenTabs(): Promise<void> {
-  const files = ['/content-scripts/content.js' as const]
   const tabs = await browser.tabs.query({
     url: ['http://*/*', 'https://*/*', 'file:///*'],
   })
   await Promise.allSettled(
-    tabs.map(tab =>
+    tabs.flatMap(tab =>
       tab.id === undefined || tab.discarded
-        ? undefined
-        : browser.scripting.executeScript({
-            target: { tabId: tab.id, allFrames: true },
-            files,
-          }),
+        ? []
+        : [
+            browser.scripting.executeScript({
+              target: { tabId: tab.id, allFrames: true },
+              files: ['/content-scripts/content.js'],
+            }),
+            ...(['/content-scripts/animation.js', '/content-scripts/page-media.js'] as const).map(file =>
+              browser.scripting.executeScript({
+                target: { tabId: tab.id!, allFrames: true },
+                files: [file],
+                world: 'MAIN',
+              })),
+          ],
     ),
   )
 }

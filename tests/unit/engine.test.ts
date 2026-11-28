@@ -41,6 +41,9 @@ function report(over: Partial<PlaybackReport> = {}): PlaybackReport {
     blocked: false,
     ended: false,
     rateLocked: false,
+    volume: 1,
+    muted: false,
+    protected: false,
     ...over,
   }
 }
@@ -139,6 +142,84 @@ describe('offsets', () => {
     e.nudge('f', 0.1)
     expect(e.get('f')!.offset).toBeCloseTo(30.1)
     expect(last('f')!.time).toBeCloseTo(69.9)
+  })
+
+  describe('offset edits while playing', () => {
+    /** Synced pair playing for 2 s: anchor at 102 s, follower at 72 s. */
+    function playingPair(follower: Partial<PlaybackReport> = {}) {
+      const e = syncedPair()
+      e.play()
+      now += 2000
+      e.onReport('a', report({ time: 102, paused: false }))
+      e.onReport('f', report({ time: 72, paused: false, ...follower }))
+      sent.length = 0
+      return e
+    }
+
+    it('carry the follower there by a timed rate change, without a seek', () => {
+      const e = playingPair()
+      e.nudge('f', 0.1)
+      const cmd = last('f')!
+      expect(cmd.time).toBeUndefined()
+      expect(cmd.rate).toBeCloseTo(1 - SYNC.chaseStrength)
+      expect(cmd.rateFor).toBeCloseTo(0.1 / SYNC.chaseStrength * 1000)
+
+      // On its way: left alone.
+      now += 200
+      sent.length = 0
+      e.onReport('a', report({ time: 102.2, paused: false }))
+      e.onReport('f', report({ time: 72.15, paused: false, rate: 1 - SYNC.chaseStrength }))
+      expect(sent.filter(s => s.id === 'f')).toHaveLength(0)
+
+      // There: nothing left to correct.
+      now += 200 + SYNC.chaseSettleMs + 100
+      e.onReport('a', report({ time: 103, paused: false }))
+      e.onReport('f', report({ time: 72.9, paused: false }))
+      expect(sent.filter(s => s.id === 'f')).toHaveLength(0)
+    })
+
+    it('a step during a chase carries the follower from where it is', () => {
+      const e = playingPair()
+      e.nudge('f', 0.1)
+      now += 200
+      e.onReport('a', report({ time: 102.2, paused: false }))
+      e.onReport('f', report({ time: 72.15, paused: false, rate: 1 - SYNC.chaseStrength }))
+      e.nudge('f', 0.1)
+      // Target 102.2 - 30.2 = 72.0, 0.15 s behind where the follower is.
+      const cmd = last('f')!
+      expect(cmd.time).toBeUndefined()
+      expect(cmd.rate).toBeCloseTo(1 - SYNC.chaseStrength)
+      expect(cmd.rateFor).toBeCloseTo(0.15 / SYNC.chaseStrength * 1000)
+    })
+
+    it('speed the follower up when it is to be further on', () => {
+      const e = playingPair()
+      e.nudge('f', -0.5)
+      expect(last('f')!.rate).toBeCloseTo(1 + SYNC.chaseStrength)
+      expect(last('f')!.rateFor).toBeCloseTo(2000)
+    })
+
+    it('seek beyond the chase limit', () => {
+      const e = playingPair()
+      e.setOffset('f', 30 + SYNC.chaseMax + 0.5)
+      expect(last('f')!.time).toBeCloseTo(102 - 31.5)
+      expect(last('f')!.rateFor).toBeUndefined()
+    })
+
+    it('seek videos whose rate cannot be changed', () => {
+      const e = playingPair({ rateLocked: true })
+      e.nudge('f', 0.1)
+      expect(last('f')!.time).toBeCloseTo(71.9)
+      expect(last('f')!.rateFor).toBeUndefined()
+    })
+
+    it('capture aligns as usual', () => {
+      const e = playingPair({ time: 72.1 })
+      e.captureOffset('f')
+      expect(e.get('f')!.offset).toBeCloseTo(29.9)
+      expect(last('f')!.rateFor).toBeUndefined()
+      expect(last('f')!.seekThreshold).toBe(0.25)
+    })
   })
 
   it('clearing the offset detaches the follower', () => {
@@ -276,6 +357,188 @@ describe('propagation', () => {
     e.pause()
     expect(last('a')).toMatchObject({ time: 101, paused: true })
   })
+
+  it('global seek moves everyone and keeps the play state', () => {
+    const e = syncedPair()
+    e.seek(300)
+    expect(e.phase).toBe('paused')
+    expect(e.timelineAt(now)).toBe(300)
+    expect(last('a')).toMatchObject({ time: 300, paused: true })
+    expect(last('f')).toMatchObject({ time: 270, paused: true })
+
+    e.play()
+    now += 2000
+    e.seek(50)
+    expect(e.phase).toBe('playing')
+    expect(last('a')).toMatchObject({ time: 50, paused: false })
+    expect(last('f')).toMatchObject({ time: 20, paused: false })
+  })
+
+  it('global rate change drives everyone from the current position', () => {
+    const e = syncedPair()
+    e.play()
+    now += 4000
+    e.setRate(2)
+    expect(e.clock).toMatchObject({ time: 104, rate: 2 })
+    expect(last('a')).toMatchObject({ rate: 2, baseRate: 2 })
+    expect(last('f')).toMatchObject({ time: 74, rate: 2 })
+    now += 1000
+    expect(e.timelineAt(now)).toBe(106)
+  })
+
+  it('ignores global seeks and rates that make no sense', () => {
+    const e = syncedPair()
+    e.seek(Number.NaN)
+    e.setRate(0)
+    e.setRate(-1)
+    expect(sent).toHaveLength(0)
+    expect(e.clock).toMatchObject({ time: 100, rate: 1 })
+  })
+})
+
+describe('paused followers', () => {
+  /** The synced pair playing at timeline 102, with the follower paused apart from it. */
+  function pausedFollower() {
+    const e = syncedPair()
+    e.play()
+    now += 2000
+    e.onReport('a', report({ time: 102, paused: false }))
+    e.onReport('f', report({ time: 72, paused: false }))
+    sent.length = 0
+    e.setPaused('f', true)
+    return e
+  }
+
+  it('pauses only the follower and keeps its offset', () => {
+    const e = pausedFollower()
+    expect(last('f')).toMatchObject({ paused: true })
+    expect(last('f')!.time).toBeUndefined()
+    expect(last('a')).toBeUndefined()
+    expect(e.phase).toBe('playing')
+    expect(e.get('f')!.offset).toBe(30)
+    expect(e.status(e.get('f')!)).toBe('paused')
+  })
+
+  it('leaves the follower out of the timeline commands', () => {
+    const e = pausedFollower()
+    sent.length = 0
+    e.seek(200)
+    e.pause()
+    e.play()
+    e.setRate(1.5)
+    expect(sent.filter(s => s.id === 'f')).toHaveLength(0)
+    now += 5000
+    e.onReport('f', report({ time: 72, paused: true }))
+    e.tick()
+    expect(sent.filter(s => s.id === 'f')).toHaveLength(0)
+  })
+
+  it('does not move the timeline on its own pauses and seeks', () => {
+    const e = pausedFollower()
+    e.onEvent('f', {
+      kind: 'seek',
+      at: now,
+      time: 10,
+      rate: 1,
+    })
+    e.onEvent('f', {
+      kind: 'pause',
+      at: now,
+      time: 10,
+      rate: 1,
+    })
+    expect(e.phase).toBe('playing')
+    expect(e.timelineAt(now)).toBeCloseTo(102)
+    expect(sent.filter(s => s.id === 'a')).toHaveLength(0)
+  })
+
+  it('does not hold the others back while it waits for data', () => {
+    const e = pausedFollower()
+    e.onReport('f', report({
+      time: 72,
+      paused: false,
+      waiting: true,
+      readyState: 2,
+    }))
+    now += SYNC.stallGraceMs
+    e.onReport('f', report({
+      time: 72,
+      paused: false,
+      waiting: true,
+      readyState: 2,
+    }))
+    e.tick()
+    expect(e.phase).toBe('playing')
+  })
+
+  it('resumes at the current timeline position', () => {
+    const e = pausedFollower()
+    now += 10_000
+    e.setPaused('f', false)
+    expect(e.status(e.get('f')!)).toBe('synced')
+    expect(last('f')).toMatchObject({ time: 82, paused: false })
+    expect(e.timelineAt(now)).toBeCloseTo(112)
+  })
+
+  it('resumes when played in its tab, without moving the timeline', () => {
+    const e = pausedFollower()
+    now += 10_000
+    e.onEvent('f', {
+      kind: 'play',
+      at: now,
+      time: 72,
+      rate: 1,
+    })
+    expect(e.get('f')!.paused).toBeUndefined()
+    expect(e.timelineAt(now)).toBeCloseTo(112)
+    expect(last('f')).toMatchObject({ time: 82, paused: false })
+  })
+
+  it('played in its tab while the timeline is paused, starts the timeline where it is', () => {
+    const e = pausedFollower()
+    e.pause()
+    now += 10_000
+    sent.length = 0
+    e.onEvent('f', {
+      kind: 'play',
+      at: now,
+      time: 72,
+      rate: 1,
+    })
+    expect(e.phase).toBe('playing')
+    expect(e.timelineAt(now)).toBeCloseTo(102)
+    expect(last('a')).toMatchObject({ time: 102, paused: false })
+    expect(last('f')).toMatchObject({ time: 72, paused: false })
+  })
+
+  it('stays paused when its offset changes or it reconnects', () => {
+    const e = pausedFollower()
+    sent.length = 0
+    e.nudge('f', 1)
+    e.disconnect('f')
+    e.connect('f', report({ time: 72 }))
+    expect(sent).toHaveLength(0)
+    expect(e.get('f')!.offset).toBe(31)
+    expect(e.status(e.get('f')!)).toBe('paused')
+  })
+
+  it('is no longer paused once its offset is cleared', () => {
+    const e = pausedFollower()
+    e.clearOffset('f')
+    expect(e.get('f')!.paused).toBeUndefined()
+    expect(e.status(e.get('f')!)).toBe('awaiting-offset')
+  })
+
+  it('pauses neither the main video nor videos awaiting their offset', () => {
+    const e = syncedPair()
+    e.addFollower(record('g'))
+    e.connect('g', report(), { align: false })
+    e.setPaused('a', true)
+    e.setPaused('g', true)
+    expect(e.status(e.get('a')!)).not.toBe('paused')
+    expect(e.status(e.get('g')!)).toBe('awaiting-offset')
+    expect(sent).toHaveLength(0)
+  })
 })
 
 describe('drift correction', () => {
@@ -389,6 +652,61 @@ describe('buffering barrier', () => {
     expect(e.phase).toBe('playing')
     expect(last('a')).toMatchObject({ paused: false, time: 102 })
     expect(last('f')).toMatchObject({ paused: false, time: 72 })
+  })
+
+  it('takes where a video lands beside the barrier\'s position, rather than sending it there over and over', () => {
+    const e = playing()
+    e.onReport('f', report({
+      time: 72,
+      paused: false,
+      waiting: true,
+      readyState: 2,
+    }))
+    now += SYNC.stallGraceMs
+    e.onReport('f', report({
+      time: 72,
+      paused: false,
+      waiting: true,
+      readyState: 2,
+    }))
+    expect(e.phase).toBe('buffering')
+    expect(last('f')).toMatchObject({ paused: true, time: 72 })
+    // Its player seeks to keyframes: it lands 0.6 s further, every time.
+    e.onReport('a', report({ time: 102, paused: true }))
+    e.onReport('f', report({ time: 72.6, paused: true }))
+    sent.length = 0
+    now += 500
+    e.tick()
+    expect(e.phase).toBe('buffering')
+    now += SYNC.resendMs
+    e.onReport('f', report({ time: 72.6, paused: true }))
+    e.tick()
+    expect(sent.filter(s => s.id === 'f' && s.command.time === 72 && s.command.paused)).toHaveLength(0)
+    expect(e.phase).toBe('playing')
+  })
+
+  it('sends a video that lands far from the barrier\'s position there again', () => {
+    const e = playing()
+    e.onReport('f', report({
+      time: 72,
+      paused: false,
+      waiting: true,
+      readyState: 2,
+    }))
+    now += SYNC.stallGraceMs
+    e.onReport('f', report({
+      time: 72,
+      paused: false,
+      waiting: true,
+      readyState: 2,
+    }))
+    e.onReport('a', report({ time: 102, paused: true }))
+    e.onReport('f', report({ time: 80, paused: true }))
+    sent.length = 0
+    now += SYNC.resendMs + 1
+    e.tick()
+    expect(e.phase).toBe('buffering')
+    expect(last('f')).toMatchObject({ paused: true, time: 72 })
   })
 
   it('short waits do not trigger the barrier', () => {
@@ -506,8 +824,97 @@ describe('ranges', () => {
     expect(last('f')!.time).toBeCloseTo(600 - SYNC.endMargin)
   })
 
-  it('lets the main video play to its end', () => {
+  it('holds a video that ends before the timeline does short of its end', () => {
     const e = syncedPair()
+    e.onEvent('a', {
+      kind: 'play',
+      at: now,
+      time: 598,
+      rate: 1,
+    })
+    // The main video ends at 600, the synced one at 630 on the timeline.
+    expect(last('f')).toMatchObject({ paused: false, holdAt: null })
+    expect(e.holdPoint(e.get('a')!)).toBe(600 - SYNC.holdMargin)
+    e.onReport('a', report({ time: 598, paused: false }))
+    e.onReport('f', report({ time: 568, paused: false }))
+    e.tick()
+    // Played in its tab, it learns where to hold on the next tick.
+    expect(sent.filter(s => s.id === 'a').map(s => s.command)).toEqual([
+      { at: now, holdAt: 600 - SYNC.holdMargin },
+    ])
+
+    // Paused by its tab at the hold point: finished, not played again.
+    now += 1600
+    e.onReport('a', report({ time: 600 - SYNC.holdMargin, paused: true }))
+    e.onReport('f', report({ time: 569.6, paused: false }))
+    expect(e.status(e.get('a')!)).toBe('finished')
+    now += 1000
+    e.onReport('a', report({ time: 600 - SYNC.holdMargin, paused: true }))
+    e.tick()
+    now += 1000
+    e.tick()
+    expect(e.phase).toBe('playing')
+    expect(sent.filter(s => s.id === 'a' && s.command.paused === false)).toHaveLength(0)
+
+    // Jumped past: held at the same point.
+    e.onEvent('f', {
+      kind: 'seek',
+      at: now,
+      time: 590,
+      rate: 1,
+    })
+    expect(last('a')).toMatchObject({ time: 600 - SYNC.holdMargin, paused: true, holdAt: 600 - SYNC.holdMargin })
+  })
+
+  it('sends a new hold point when the end of the timeline moves', () => {
+    const e = syncedPair()
+    e.onEvent('a', {
+      kind: 'play',
+      at: now,
+      time: 300,
+      rate: 1,
+    })
+    e.onReport('a', report({ time: 300, paused: false }))
+    e.onReport('f', report({ time: 270, paused: false }))
+    e.tick()
+    expect(last('a')).toMatchObject({ holdAt: 600 - SYNC.holdMargin })
+    sent.length = 0
+    e.tick()
+    expect(sent).toHaveLength(0)
+
+    // The synced video now ends first.
+    e.setOffset('f', -30)
+    expect(last('f')).toMatchObject({ holdAt: 600 - SYNC.holdMargin })
+    e.tick()
+    expect(last('a')).toEqual({ at: now, holdAt: null })
+
+    // Detached from the timeline: it may play to its end.
+    e.clearOffset('f')
+    expect(last('f')).toMatchObject({ holdAt: null })
+  })
+
+  it('does not hold a video whose end is unknown or the only one', () => {
+    const e = makeEngine()
+    e.setAnchor(record('a'), { time: 100, paused: false })
+    e.connect('a', report({ time: 100, paused: false }))
+    expect(last('a')).toMatchObject({ holdAt: null })
+    e.addFollower(record('f', 0))
+    e.connect('f', report({ time: 70, duration: -1 }), { align: false })
+    e.setOffset('f', 30)
+    expect(last('f')).toMatchObject({ holdAt: null })
+    e.tick()
+    // A video of unknown end counts as longer.
+    expect(last('a')).toMatchObject({ holdAt: 600 - SYNC.holdMargin })
+  })
+
+  it('lets the video the timeline ends with play to its end', () => {
+    const e = makeEngine()
+    e.setAnchor(record('a'), { time: 100, paused: true })
+    e.connect('a', report({ time: 100 }), { align: false })
+    e.addFollower(record('f', 500))
+    e.connect('f', report({ time: 70, duration: 500 }), { align: false })
+    e.setOffset('f', 30)
+    sent.length = 0
     e.onEvent('a', {
       kind: 'seek',
       at: now,
@@ -522,12 +929,16 @@ describe('ranges', () => {
     })
     now += 900
     e.onReport('a', report({ time: 599.9, paused: false }))
-    e.onReport('f', report({ time: 569.9, paused: false }))
+    e.onReport('f', report({ time: 500 - SYNC.holdMargin, paused: true, duration: 500 }))
+    expect(e.holdPoint(e.get('a')!)).toBeNull()
     sent.length = 0
     now += 50
     e.tick()
     expect(e.status(e.get('a')!)).toBe('synced')
-    expect(sent.filter(s => s.id === 'a')).toHaveLength(0)
+    expect(sent.filter(s => s.id === 'a').map(s => s.command)).toEqual([
+      { at: now, holdAt: null },
+    ])
+    sent.length = 0
 
     // ended naturally: not rewound when the timeline is paused
     now += 100

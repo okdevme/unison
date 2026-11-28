@@ -1,4 +1,5 @@
 import type { Candidate } from '@/core/types'
+import { Media } from './media'
 
 let nextId = 1
 const ids = new WeakMap<HTMLVideoElement, string>()
@@ -56,17 +57,20 @@ function isVisible(video: HTMLVideoElement, rect: DOMRect): boolean {
 
 export function describe(video: HTMLVideoElement): Candidate {
   const rect = video.getBoundingClientRect()
+  // The content, as the page's player tells it where the element doesn't (see `Media`).
+  const media = Media.of(video)
+  const duration = media.duration
   return {
     id: videoId(video),
     width: Math.round(rect.width),
     height: Math.round(rect.height),
     visible: isVisible(video, rect),
-    duration: Number.isFinite(video.duration)
-      ? video.duration
-      : video.duration === Infinity
+    duration: Number.isFinite(duration)
+      ? duration
+      : duration === Infinity
         ? -1
         : 0,
-    currentTime: video.currentTime,
+    currentTime: media.time,
     paused: video.paused,
     readyState: video.readyState,
   }

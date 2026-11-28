@@ -1,106 +1,82 @@
-# Unison
+<p align="center">
+  <img src="docs/images/icon.svg" width="96" height="96" alt="Unison icon">
+</p>
 
-Browser extension that keeps videos in different tabs playing in sync — e.g. a reaction video and the original it
-reacts to. Works with any site that uses a regular `<video>` element; no per-site setup required.
+<h1 align="center">Unison</h1>
 
-## Usage
+<p align="center">
+  <b>Watch videos in sync across browser tabs.</b><br>
+  Line up a reaction with the movie, a commentary with the match, or any videos on any website.
+</p>
 
-1. Open a tab with a video, open Unison (toolbar icon) and press **Use as main video**.
-2. Open the other video in another tab, open Unison and press **Add to sync**.
-3. Set the offset — the main video position at which the second video starts:
-   - type it (`83.5`, `1:23.5`, `1:02:03`, negative values allowed),
-   - press **Match current** to line up the current positions, or
-   - just start the second video at the right moment while the main video plays.
-4. Fine-tune with the chevron buttons around the offset: left ones add 100 ms / 1 s (this video falls behind), right
-   ones subtract them (this video moves ahead). The **×** next to the offset clears it to set it again.
+<p align="center">
+  <a href="https://chromewebstore.google.com/detail/unison/gldhkhpdcagcgfjglipipfighjgjpdgk"><img src="https://img.shields.io/badge/Chrome_Web_Store-Install-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Get Unison on the Chrome Web Store"></a>
+  <!-- TODO: Firefox Add-ons link -->
+  <img src="https://img.shields.io/badge/Firefox_Add--ons-Coming_soon-FF7139?style=for-the-badge&logo=firefoxbrowser&logoColor=white" alt="Firefox Add-ons: coming soon">
+  <!-- TODO: Microsoft Edge Add-ons link -->
+  <img src="https://img.shields.io/badge/Edge_Add--ons-Coming_soon-0078D7?style=for-the-badge&logo=microsoftedge&logoColor=white" alt="Microsoft Edge Add-ons: coming soon">
+</p>
 
-Offsets are remembered per main video / synced video pair: adding the same pair again restores the last offset.
-Clearing an offset with **×** also forgets it.
+## Getting started
 
-After that, play / pause / seek / speed changes on **any** synced video are mirrored to all others. If a video
-buffers or shows an ad, the others pause and everything resumes together with the offsets intact.
+<p align="center">
+  <img src="docs/images/screenshot-2-main-video.png" alt="Pick the main video. Open the reaction video and add it to Unison" width="640">
+</p>
 
-The **side panel** button in the popup opens Unison in a panel that stays open while you interact with the page.
+<p align="center">
+  <img src="docs/images/screenshot-3-add-movie.png" alt="Add another video. Open the movie or episode in another tab. Click Unison and add it to sync." width="640">
+</p>
 
-## How it works
+<p align="center">
+  <img src="docs/images/screenshot-4-line-up.png" alt="Press play to sync. Keep the main video playing. Start others at the matching moment. Unison remembers the timing automatically." width="640">
+</p>
 
-```
-content script (every frame) ── runtime messages ──► background (SyncEngine) ◄── port ── popup / side panel
-```
+<p align="center">
+  <img src="docs/images/screenshot-5-player.png" alt="Watch in Unison Player. All videos in one tab, in a layout of your own. Play, pause or seek and they all follow." width="640">
+</p>
 
-- **Content script** (`src/content`) finds `<video>` elements (including open shadow roots and iframes), reports
-  them, and drives the bound element: reports playback state, applies commands, and tells user actions apart from
-  its own (expected-event suppression, ignoring small player-internal seeks).
-- **Background** (`src/background`) owns the session, persists it to `storage.local`, polls bound videos, and
-  re-binds videos after reloads or navigation. A video is recognised as "the same" by its tab URL (YouTube: video
-  id; elsewhere origin + path + identifying query params) plus its duration.
-- **SyncEngine** (`src/core/engine.ts`, pure and unit-tested) keeps a single timeline in main-video time. Each
-  synced video maps to it as `local = timeline − offset`.
-  - User actions on any video move the timeline; everyone else is aligned to it.
-  - The main video drives the timeline clock; others are drift-corrected by nudging `playbackRate` (±5 %), or by
-    seeking when off by more than 1 s (0.25 s for players that reset the rate).
-  - A video waiting for data for more than 400 ms, or playing an ad, triggers a barrier: all pause at the
-    same timeline position and resume together once every video is ready.
-  - Videos outside their range (before their start, after their end) are held paused and start automatically.
-    A video that plays to its end finishes normally. Once every video has finished, the timeline stops, and
-    "Play all again" starts over from the start of the earliest video.
-  - Disconnected videos are retried until their tab is closed or they are removed; the others keep playing.
+## Features
 
-### Persistence and reconnection
+- **Sync any videos.** Play, pause, seek and speed changes on any synced video apply to all of them.
+- **Line them up once.** Set when each video starts relative to the main video. Unison remembers it for that pair
+  of videos.
+- **Wait for each other.** If a video buffers or shows an ad, the others pause, then everything resumes together.
+- **Control every tab's volume** from one place, without switching tabs.
+- **Unison Player.** See all videos side by side in one tab, with layouts you can arrange, save and reuse.
+- **Works where you watch.** Use the toolbar popup, or the side panel that stays open while you use the page.
 
-- Tab reload / SPA navigation away and back: the video is re-bound automatically and aligned.
-- Service worker restart: content scripts keep their binding and re-attach transparently.
-- Browser restart: the session is restored paused; videos re-bind when their pages are opened again (the reopen
-  button in a card opens the page in a new tab).
-- Closing the main video's tab (or removing it) ends the session. Closing a whole window keeps the videos, in case
-  the browser is shutting down.
+## Supported services
+
+- **YouTube**
+- **Netflix**
+- **Prime Video**
+- **HBO Max**
+- **Disney+**
+- **Paramount+**
+- **Apple TV**
+
+Unison supports any website with a standard HTML5 player.
+Streaming services not listed here may also work with Unison right away.
+You can request first-party support for other services on [GitHub](https://github.com/okdevme/unison/issues).
 
 ## Development
 
+Unison is built with [WXT](https://wxt.dev), Vue 3 and [shadcn-vue](https://www.shadcn-vue.com/).
+
 ```sh
 pnpm install
-pnpm dev              # Chrome with HMR
+pnpm dev              # Chrome with hot reload
 pnpm dev:firefox      # Firefox
 pnpm test             # unit tests (Vitest)
-pnpm test:e2e         # builds Chrome and runs Playwright tests against fixture pages
-pnpm typecheck          # type check
+pnpm test:e2e         # builds Chrome and runs the Playwright tests
+pnpm typecheck        # type check (vue-tsc)
+pnpm lint             # ESLint (pnpm lint:fix to autofix)
+pnpm build:all        # Chrome, Firefox and Edge builds in .output/
+pnpm zip:all          # store archives
 ```
 
-Builds and store archives:
+Architecture, conventions and testing notes are in [AGENTS.md](AGENTS.md).
 
-```sh
-pnpm build:all        # .output/chrome-mv3, .output/firefox-mv2, .output/edge-mv3
-pnpm zip:all
-```
+## License
 
-`tests/fixtures/clock.webm` is generated by `node scripts/make-fixture-video.mjs`.
-
-Debugging: the background exposes its state as `globalThis.unison` in the service worker console.
-
-### Store images
-
-Chrome Web Store promo tiles (440×280, 1400×560) and screenshots (1280×800) are Vue scenes in `promo/` that render
-the real UI (`src/ui/UnisonPanel.vue`) with mock state.
-
-```sh
-pnpm promo                        # live preview of all scenes at http://localhost:4518
-pnpm promo:render                 # promo/out/dark/*.png
-pnpm promo:render --theme light   # promo/out/light/*.png; pass scene ids to render only those
-```
-
-- Texts, titles, times and offsets: `promo/content.ts`. UI states per step: `promo/states.ts`.
-- Scene list and sizes: `promo/scenes.ts`. `promo/scenes/Banner.vue` adapts to any size with container queries.
-- Video stills come from `promo/assets/reaction.jpg` and `promo/assets/movie.jpg`. Replace them to change every scene.
-- `ElementHighlight` tracks a real control, keeping its outline and optional cursor attached as the UI changes.
-- Popup scenes anchor enlarged `ExtensionPanel` components below the browser toolbar. The sync guide shows starting
-  the movie while the main video plays, with `SyncLink` connecting the timestamp and play button. Adjust layouts in
-  each scene's styles.
-
-## Known limitations
-
-- One video per tab.
-- Players that break when `currentTime` is set directly (e.g. Netflix) need a site adapter, which is not
-  implemented yet.
-- Firefox has no Chrome-style side panel; the sidebar is used instead.
-- After a browser restart, the browser may block programmatic playback until you click a video once; such videos
-  are marked “Needs a click”.
+[MIT](LICENSE)
