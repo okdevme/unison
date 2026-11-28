@@ -62,10 +62,10 @@ jobs:
       contents: read
       id-token: write # Workload Identity Federation
     steps:
-      - name: Check out tag
+      # Tooling comes from the workflow's own ref (older tags may predate it); the zips come from the release.
+      - name: Check out repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag }}
           persist-credentials: false
 
       - name: Set up pnpm
@@ -111,10 +111,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Check out tag
+      # Tooling comes from the workflow's own ref (older tags may predate it); the zips come from the release.
+      - name: Check out repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag }}
           persist-credentials: false
 
       - name: Set up pnpm
@@ -149,10 +149,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Check out tag
+      # Tooling comes from the workflow's own ref (older tags may predate it); the zips come from the release.
+      - name: Check out repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag }}
           persist-credentials: false
 
       - name: Set up pnpm
