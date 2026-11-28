@@ -115,10 +115,6 @@ function label(index: number) {
       <component :is="reason.icon" class="size-4 shrink-0 mt-0.5" />
       <span>
         {{ reason.text }}
-        <template v-if="reason.note">
-          <br>
-          <span class="text-xs">{{ reason.note }}</span>
-        </template>
       </span>
     </p>
   </div>
