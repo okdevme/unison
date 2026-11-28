@@ -92,7 +92,7 @@ function doubleTap() {
           :highlighted="player.highlighted === view.participant!.id"
           :square="square"
           :hidden="view.hidden"
-          :inactive="hovered && controls ? 'show' : controls ? 'fade' : 'hide'"
+          :inactive="(hovered && controls) || interacting ? 'show' : controls ? 'fade' : 'hide'"
           @wake="player.wake(view.participant!.id)"
           @reopen="player.send({ type: 'reopen', participantId: view.participant!.id })"
           @open-page="player.send({ type: 'open-player', participantId: view.participant!.id })"
