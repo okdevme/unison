@@ -166,14 +166,17 @@ function highlight(c: CandidateView | null) {
             />
           </template>
         </VideoList>
-        <OpenPlayerButton
-          v-if="anchor && followers.length && !inPlayer"
+        <div
           class="p-4 pt-0 sticky bottom-0 bg-background z-10
             before:absolute before:bottom-full before:left-0 before:w-full before:h-4 before:pointer-events-none
             before:bg-linear-to-t before:from-background before:to-transparent"
-          :state="state"
-          @open="emit('openPlayer', $event)"
-        />
+        >
+          <OpenPlayerButton
+            v-if="anchor && followers.length && !inPlayer"
+            :state="state"
+            @open="emit('openPlayer', $event)"
+          />
+        </div>
       </main>
       <div v-else class="text-muted-foreground flex items-center justify-center gap-2 p-8 text-sm">
         <Loader2 class="size-4 animate-spin" /> Connecting…
