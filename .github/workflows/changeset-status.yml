@@ -1,9 +1,10 @@
 name: Changeset status
 
+# pull_request, not pull_request_target: GitHub blocks pull_request_target in public repos by default. PRs from
+# forks get a read-only token, which can't comment, so they are skipped.
 on:
-  pull_request_target:
+  pull_request:
 
-# Never check out or run code from the PR here: pull_request_target runs with the base repo's secrets.
 permissions: {}
 
 concurrency:
@@ -11,8 +12,8 @@ concurrency:
 
 jobs:
   pr-status:
-    # The Version Packages PR never has changesets.
-    if: ${{ !startsWith(github.head_ref, 'changeset-release/') }}
+    # Same-repo PRs only; the Version Packages PR never has changesets.
+    if: github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'changeset-release/')
     runs-on: ubuntu-slim
     permissions:
       contents: read
