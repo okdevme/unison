@@ -114,7 +114,8 @@ content script (every frame) ── runtime messages ──► background (SyncE
   `?modal=1` (player in a modal dialog), `?hulu=1` (Hulu-like site player: element 5 s ahead, slow seeks through
   another position), `?subs=dom` (with title decoys named like subtitles, a transparent clone and a
   rendered style sheet in the box), `?controls=1` (the page's own buttons and keys, through `window.player`, whose
-  `time()` is the content's); see `tests/e2e/players.spec.ts`. User control through a page's own player is a required
+  `time()` is the content's), `?xorigin=1` (video from the other host, localhost ↔ 127.0.0.1, no CORS; `=cors` with
+  CORS allowed), `?preload=none` (set once loaded); see `tests/e2e/players.spec.ts`. User control through a page's own player is a required
   feature: the "own controls" tests cover it for each player kind.
 - The hub is exposed as `globalThis.unison` in the service worker, which is handy for driving state in tests.
 - Unison Player (`src/player/`): `player.ts` is the store shared by player and edit mode (provided once, returned as
@@ -129,7 +130,12 @@ content script (every frame) ── runtime messages ──► background (SyncE
   its media time on the wall clock, and repeats it every 250 ms while paused. Don't go back to `captureStream()` (now
   only the fallback: Firefox, failed reads): it samples the element on a timer of its own (30 fps, or the rate it saw
   at start), which repeated every 4th frame of a 24 fps film and repeated or skipped others near the film's rate. The
-  background is not involved in mirroring. Hidden tabs get no `requestAnimationFrame`, which froze page-drawn
+  background is not involved in mirroring. Videos loaded from another origin without CORS (Streamable's CDN, in the
+  iframe Blind Wave embeds) can't be read (`SecurityError`, the `cross-origin` notice): `src/content/cors.ts` probes
+  the server with a CORS `fetch` (`credentials: 'omit'`) and, if it allows it, loads the element again as
+  `crossorigin="anonymous"` through `VideoController.reload`, which treats the reload as Unison's own (no user event,
+  no next episode, commands meanwhile applied once loaded) and puts back time, play state, rate and `preload`; once
+  per element and URL, back as it was if the load fails. Hidden tabs get no `requestAnimationFrame`, which froze page-drawn
   subtitles (YouTube when muted, Vidstack players): while a mirror is open, the MAIN-world content script
   `src/content/animation.ts` runs a hidden page's frame callbacks from a timer and on `timeupdate`. Each `VideoTile`
   reports its device-pixel size (`Mirror.show`), the sink sends the largest as a `view`, and the source sizes, prices
@@ -190,6 +196,10 @@ content script (every frame) ── runtime messages ──► background (SyncE
 - Firefox has no Chrome-style side panel (the sidebar is used), and its support is best effort: `mozCaptureStream`
   silences the element, so the content script plays the captured sound back in the tab. The page player isn't
   handled in Firefox yet.
+- Cross-origin videos whose server allows CORS are loaded again when the player first shows them: a short buffering,
+  which holds the others for a moment. Should the page load a video from a server without CORS into that element
+  later, its first load fails and the element is loaded again as the page asked. Servers that need cookies for CORS
+  aren't handled (the element stays cross-origin, "Watch in tab").
 - The page player covers only the frame of its video (for a video inside an iframe it fills that iframe). Pages that
   replace their `<video>` element for ads aren't handled.
 - Chrome stops decoding videos whose tab stayed in the background for a while before the player showed them. The

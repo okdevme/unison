@@ -104,6 +104,62 @@ test('shows the subtitles of the videos, from tracks and from the page', async (
   await expect(player.getByText('Page subtitle 0', { exact: true })).toBeHidden()
 })
 
+/** How the page's video element loads its video. */
+function loading(page: Page) {
+  return page.evaluate(() => {
+    const v = document.querySelector('video')!
+    return {
+      crossOrigin: v.crossOrigin,
+      preload: v.getAttribute('preload'),
+      error: v.error?.code ?? null,
+    }
+  })
+}
+
+test('shows a cross-origin video whose server allows CORS, loaded again where it was', async ({ context, driver, extensionId }) => {
+  const { a, b } = await pair(context, driver, 0, ['&xorigin=cors&preload=none', ''])
+  await driver.send({ type: 'seek', time: 30 })
+  await expect.poll(() => video.time(a)).toBeCloseTo(30, 0)
+  const player = await openPlayer(context, extensionId)
+  await expect.poll(() => pictures(player), { timeout: 15_000 }).toBe(2)
+  // Loaded with CORS, paused where it was, and the page's own preload kept.
+  expect(await loading(a)).toEqual({ crossOrigin: 'anonymous', preload: 'none', error: null })
+  expect(await video.paused(a)).toBe(true)
+  expect(await video.time(a)).toBeCloseTo(30, 0)
+  await expect(player.getByText('This site doesn\'t let other tabs show its video')).toBeHidden()
+
+  await player.getByRole('button', { name: 'Play', exact: true }).click()
+  await expect.poll(() => video.paused(a)).toBe(false)
+  const before = await framesShown(player)
+  await expect.poll(() => framesShown(player)).toBeGreaterThan(before + 2)
+  await expectInSync(a, b, 0)
+})
+
+test('a playing cross-origin video plays on once loaded again with CORS', async ({ context, driver, extensionId }) => {
+  const { a, b } = await pair(context, driver, 0, ['&xorigin=cors', ''])
+  await driver.send({ type: 'seek', time: 20 })
+  await driver.send({ type: 'play' })
+  await expect.poll(() => video.time(a)).toBeGreaterThan(21)
+  const player = await openPlayer(context, extensionId)
+  await expect.poll(() => pictures(player), { timeout: 15_000 }).toBe(2)
+  expect((await loading(a)).crossOrigin).toBe('anonymous')
+  // Not taken for a pause or seek of the user's: the session plays on, and the video with it.
+  await expect.poll(() => video.paused(a)).toBe(false)
+  expect(await video.time(a)).toBeGreaterThan(21)
+  await expect.poll(async () => (await driver.state())?.phase).toBe('playing')
+  await expectInSync(a, b, 0)
+})
+
+test('a cross-origin video whose server doesn\'t allow CORS can only be watched in its tab', async ({ context, driver, extensionId }) => {
+  const { a } = await pair(context, driver, 0, ['&xorigin=1', ''])
+  await driver.send({ type: 'seek', time: 30 })
+  const player = await openPlayer(context, extensionId)
+  await expect(player.getByText('This site doesn\'t let other tabs show its video')).toBeVisible({ timeout: 15_000 })
+  // Left as the page loaded it.
+  expect(await loading(a)).toEqual({ crossOrigin: null, preload: 'auto', error: null })
+  expect(await video.time(a)).toBeCloseTo(30, 0)
+})
+
 test('dragging a video starts a layout that warns before closing and comes back once saved', async ({ context, driver, extensionId }) => {
   const { follower } = await pair(context, driver)
   const player = await openPlayer(context, extensionId)
