@@ -13,7 +13,8 @@ releases; the extension itself ships through `wxt submit`.
 ## Workflows
 
 - `ci.yml`: lint, typecheck, unit tests, e2e tests and zips for Chrome, Firefox and Edge, on PRs and `main`.
-- `changeset-status.yml`: comments on PRs whether they include a changeset.
+- `changeset-status.yml`: comments on PRs whether they include a changeset (PRs from branches of this repo; not
+  forks, whose read-only token cannot comment).
 - `release.yml`, on each push to `main`:
   1. With pending changesets, it opens or updates the **Version Packages** PR (version bump + changelog).
   2. Once that PR is merged, it pushes the `vX.Y.Z` tag, creates the GitHub Release from the changelog, attaches
