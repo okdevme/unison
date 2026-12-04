@@ -127,7 +127,9 @@ content script (every frame) ── runtime messages ──► background (SyncE
   content scripts (YouTube), the page's timer plus ticks from the background over `TICKS_PORT`. Not from the player:
   drawing pictures delayed its timer by 16 ms or more several times a second, which skipped frames at 60 fps) and
   writes each frame once to a `MediaStreamTrackGenerator`, stamped by `FrameStamps` (`src/core/stamps.ts`) from
-  its media time on the wall clock, and repeats it every 250 ms while paused. Don't go back to `captureStream()` (now
+  its media time on the wall clock, and repeats it every 250 ms while paused, as copies drawn into a canvas (on some
+  machines Chrome passes a frame of the same decoded picture to the sender only once: a paused picture lost while the
+  connection came up, or its encoding was off, never came). Don't go back to `captureStream()` (now
   only the fallback: Firefox, failed reads): it samples the element on a timer of its own (30 fps, or the rate it saw
   at start), which repeated every 4th frame of a 24 fps film and repeated or skipped others near the film's rate. The
   background is not involved in mirroring. Videos loaded from another origin without CORS (Streamable's CDN, in the
