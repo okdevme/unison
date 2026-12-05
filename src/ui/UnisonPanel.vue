@@ -167,12 +167,12 @@ function highlight(c: CandidateView | null) {
           </template>
         </VideoList>
         <div
+          v-if="anchor && followers.length && !inPlayer"
           class="p-4 pt-0 sticky bottom-0 bg-background z-10
             before:absolute before:bottom-full before:left-0 before:w-full before:h-4 before:pointer-events-none
             before:bg-linear-to-t before:from-background before:to-transparent"
         >
           <OpenPlayerButton
-            v-if="anchor && followers.length && !inPlayer"
             :state="state"
             @open="emit('openPlayer', $event)"
           />
