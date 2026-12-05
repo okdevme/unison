@@ -24,6 +24,16 @@ createServer((req, res) => {
     return res.writeHead(404).end()
   }
   const type = types[path.extname(file)] ?? 'application/octet-stream'
+  // ?cors=1: other origins may read the file.
+  if (url.searchParams.has('cors')) {
+    res.setHeader('Access-Control-Allow-Origin', '*')
+    if (req.method === 'OPTIONS') {
+      return res.writeHead(204, {
+        'Access-Control-Allow-Headers': 'Range',
+        'Access-Control-Allow-Methods': 'GET',
+      }).end()
+    }
+  }
   const range = req.headers.range?.match(/bytes=(\d*)-(\d*)/)
   // ?slow=1 simulates a bad connection: delayed seeks and a throttled stream.
   const slow = url.searchParams.has('slow')

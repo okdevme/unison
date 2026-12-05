@@ -1,9 +1,11 @@
 import type { Browser } from 'wxt/browser'
+import type { VideoController } from './controller'
 import type { Encoding, Size } from '@/core/encoding'
 import type { MirrorEvent, MirrorIssue, MirrorRequest } from '@/core/protocol'
 import { encodingFor, rankCodecs } from '@/core/encoding'
 import { highBitrate } from '@/core/sdp'
 import { keepAnimating } from './animation'
+import { readCrossOrigin } from './cors'
 import { pollFrames } from './frames'
 import { SubtitleReader } from './subtitles'
 
@@ -130,11 +132,15 @@ export class MirrorSource {
   private stalls = 0
   private frozen = false
   private closed = false
+  /** Loading a cross-origin video with CORS was tried (`readCrossOrigin`): once is enough. */
+  private triedCors = false
+  private readonly video: HTMLVideoElement
 
   constructor(
     private readonly port: Browser.runtime.Port,
-    private readonly video: HTMLVideoElement,
+    private readonly controller: VideoController,
   ) {
+    this.video = controller.video
     const transceiver = this.pc.addTransceiver('video', { direction: 'sendonly' })
     this.sender = transceiver.sender
     this.pc.addEventListener('icecandidate', (e) => {
@@ -183,19 +189,7 @@ export class MirrorSource {
   }
 
   private attach(): void {
-    // Each frame once, where the browser can; the element's own capture otherwise, or once reading frames fails.
-    this.polled = pollFrames(this.video, () => {
-      this.polled = null
-      if (!this.closed)
-        this.capture()
-    })
-    if (this.polled) {
-      this.post({ type: 'issue', issue: null })
-      this.sender.replaceTrack(this.polled.track).catch(() => {})
-    }
-    else if (!this.capture()) {
-      return
-    }
+    this.read()
     const signal = this.abort.signal
     const size = () => {
       if (this.video.videoWidth > 0) {
@@ -212,9 +206,30 @@ export class MirrorSource {
     this.subtitles = new SubtitleReader(this.video, text => this.post({ type: 'subtitles', text }))
   }
 
-  /** Send the element's own capture; false (with the issue told) if it can't be captured. */
-  private capture(): boolean {
+  /** Each frame once, where the browser can; the element's own capture otherwise, or once reading frames fails. */
+  private read(): void {
+    this.polled = pollFrames(this.video, () => {
+      this.polled = null
+      if (!this.closed)
+        this.capture()
+    })
+    if (this.polled) {
+      this.post({ type: 'issue', issue: null })
+      this.sender.replaceTrack(this.polled.track).catch(() => {})
+    }
+    else {
+      this.capture()
+    }
+  }
+
+  /** Send the element's own capture, or tell why it can't be captured. */
+  private capture(): void {
     const captured = capture(this.video)
+    if (captured === 'cross-origin' && !this.triedCors) {
+      this.triedCors = true
+      this.readCrossOrigin()
+      return
+    }
     this.post({
       type: 'issue',
       issue: typeof captured === 'string'
@@ -222,7 +237,7 @@ export class MirrorSource {
         : null,
     })
     if (typeof captured === 'string')
-      return false
+      return
     const { stream, firefox } = captured
     this.stream = stream
     this.firefox = firefox
@@ -240,7 +255,17 @@ export class MirrorSource {
     stream.addEventListener('addtrack', sync, { signal })
     stream.addEventListener('removetrack', sync, { signal })
     sync()
-    return true
+  }
+
+  /** A cross-origin video, which its server may let the page read once loaded with CORS: read again then. */
+  private readCrossOrigin(): void {
+    readCrossOrigin(this.controller).then((readable) => {
+      if (this.closed)
+        return
+      if (readable)
+        this.read()
+      else this.post({ type: 'issue', issue: 'cross-origin' })
+    }, () => this.post({ type: 'issue', issue: 'cross-origin' }))
   }
 
   private size(): Size {

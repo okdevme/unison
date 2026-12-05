@@ -43,6 +43,8 @@ const PAGE_MOVE_MS = 1500
 const RESEEK_MARGIN = 1
 /** How often a rate held for a time (`ApplyCommand.rateFor`) checks whether that time is over, ms. */
 const RATE_FOR_TICK_MS = 10
+/** How long the element may take to load its video again (`reload`), ms. */
+const RELOAD_MS = 10_000
 
 export interface ControllerHost {
   report: (report: PlaybackReport) => void
@@ -116,6 +118,11 @@ export class VideoController {
   private holdTimer: ReturnType<typeof setTimeout> | null = null
   /** A rate held for a time (`ApplyCommand.rateFor`). */
   private rateFor: { stop: () => void } | null = null
+  /**
+   * The element loads its video again for Unison (`reload`): where it is meant to be once it has, as of `at`, which
+   * commands meanwhile move.
+   */
+  private reloading: { time: number, at: number, paused: boolean, rate: number } | null = null
   private sample = {
     time: 0,
     at: 0,
@@ -163,6 +170,9 @@ export class VideoController {
       this.sendReport()
     })
     on('timeupdate', () => {
+      // Loading again starts the element over at 0: not where the video is.
+      if (this.reloading)
+        return
       if (this.pageSeeked())
         return
       if (!this.inSeek)
@@ -172,7 +182,9 @@ export class VideoController {
         this.sendReport()
     })
     on('emptied', () => {
-      this.reloaded = true
+      // Loading the same video again is no other video.
+      if (!this.reloading)
+        this.reloaded = true
       this.sendReport()
     })
     for (const type of [
@@ -214,13 +226,17 @@ export class VideoController {
   snapshot(): PlaybackReport {
     const v = this.video
     const media = this.media
-    const duration = media.duration
+    // Loading again, the element knows nothing of its video yet: it is still where it was, waiting for data.
+    const reloading = this.reloading
+    const duration = reloading
+      ? this.expectedDuration
+      : media.duration
     const seeking = media.seeking
     // While the player settles, its own pauses don't count: the video is where it is meant to be, waiting for data.
     const paused = this.settling?.paused ?? v.paused
     return {
       at: Date.now(),
-      time: media.time,
+      time: reloading?.time ?? media.time,
       paused,
       rate: v.playbackRate,
       readyState: v.readyState,
@@ -261,6 +277,8 @@ export class VideoController {
     const v = this.video
     if (cmd.holdAt !== undefined)
       this.holdAt = cmd.holdAt
+    if (this.reloading)
+      return this.applyOnceLoaded(cmd)
     if (this.interrupted())
       return
     const now = Date.now()
@@ -333,6 +351,85 @@ export class VideoController {
     else if (this.settling?.ours && cmd.paused !== undefined)
       this.settling.paused = cmd.paused
     this.checkHold()
+  }
+
+  /** A command while the element loads its video again: applied once it has. */
+  private applyOnceLoaded(cmd: ApplyCommand): void {
+    const r = this.reloading!
+    const now = Date.now()
+    if (cmd.baseRate !== undefined)
+      this.baseRate = cmd.baseRate
+    if (cmd.rate !== undefined)
+      r.rate = cmd.rate
+    if (cmd.time !== undefined) {
+      r.time = cmd.time
+      r.at = cmd.at
+    }
+    else if (!r.paused) {
+      r.time += ((now - r.at) / 1000) * r.rate
+      r.at = now
+    }
+    if (cmd.paused !== undefined) {
+      r.paused = cmd.paused
+      if (this.settling)
+        this.settling.paused = cmd.paused
+    }
+  }
+
+  /**
+   * Loads the element's video again after `change` (its CORS mode, say), and brings it back to where it was, in the
+   * state it was in: all of it Unison's own doing, not the user's, nor the next video. Resolves to whether the element
+   * loaded it.
+   */
+  async reload(change: (video: HTMLVideoElement) => void): Promise<boolean> {
+    const v = this.video
+    if (this.abort.signal.aborted)
+      return false
+    const now = Date.now()
+    this.reloading = {
+      time: this.media.time,
+      at: now,
+      paused: this.intendedPaused(),
+      rate: v.playbackRate,
+    }
+    this.expect.pause = now + EXPECT_MS
+    this.startSettling(this.reloading.paused, true)
+    const preload = v.getAttribute('preload')
+    change(v)
+    // Loaded whether it plays or not: a paused video would show no picture of `preload="none"`.
+    v.preload = 'auto'
+    v.load()
+    const loaded = await new Promise<boolean>((resolve) => {
+      const done = new AbortController()
+      const signal = AbortSignal.any([
+        done.signal,
+        this.abort.signal,
+        AbortSignal.timeout(RELOAD_MS),
+      ])
+      const finish = (ok: boolean) => {
+        resolve(ok)
+        done.abort()
+      }
+      v.addEventListener('loadedmetadata', () => finish(true), { signal })
+      v.addEventListener('error', () => finish(false), { signal })
+      signal.addEventListener('abort', () => finish(false))
+    })
+    if (preload === null)
+      v.removeAttribute('preload')
+    else v.setAttribute('preload', preload)
+    const r = this.reloading
+    this.reloading = null
+    if (this.abort.signal.aborted)
+      return loaded
+    this.setRate(r.rate)
+    this.apply({
+      at: r.at,
+      time: r.time,
+      paused: r.paused,
+      seekThreshold: 0,
+    })
+    this.sendReport()
+    return loaded
   }
 
   private setRate(rate: number): void {
@@ -643,6 +740,9 @@ export class VideoController {
     const s = this.settling
     if (!s)
       return
+    // Settled in once the element has its video again (`reload`).
+    if (this.reloading)
+      return this.scheduleSettling()
     const v = this.video
     const now = Date.now()
     if (now - s.since > MAX_SETTLE_MS || this.interrupted()) {
@@ -854,6 +954,9 @@ export class VideoController {
   }
 
   private onRateChange(): void {
+    // Loading again puts the default rate back: the rate is set again once loaded.
+    if (this.reloading)
+      return
     const rate = this.video.playbackRate
     const now = Date.now()
     this.checkHold()

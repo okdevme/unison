@@ -18,6 +18,35 @@ const REPEAT_MS = 250
 const MAX_PENDING = 2
 
 /**
+ * Copies of frames, for sending a frame again. Chrome may pass a frame of the same decoded picture as the last one on
+ * to a WebRTC sender only once, whatever its timestamp (seen on some machines, at any frame rate): a paused video's
+ * first frame lost while the connection came up (or its encoding was off) was then never sent again. Copies get
+ * through.
+ */
+class FrameCopies {
+  private canvas: OffscreenCanvas | null = null
+  private context: OffscreenCanvasRenderingContext2D | null = null
+
+  copy(frame: VideoFrame, timestamp: number): VideoFrame {
+    if (typeof OffscreenCanvas === 'undefined')
+      return new VideoFrame(frame, { timestamp })
+    const { displayWidth: width, displayHeight: height } = frame
+    if (!this.canvas || !this.context) {
+      this.canvas = new OffscreenCanvas(width, height)
+      this.context = this.canvas.getContext('2d', { alpha: false })
+    }
+    if (!this.context)
+      return new VideoFrame(frame, { timestamp })
+    if (this.canvas.width !== width || this.canvas.height !== height) {
+      this.canvas.width = width
+      this.canvas.height = height
+    }
+    this.context.drawImage(frame, 0, 0, width, height)
+    return new VideoFrame(this.canvas, { timestamp })
+  }
+}
+
+/**
  * A track showing each frame of `video` exactly once, stamped with when the video showed it.
  *
  * `captureStream()` doesn't: it takes the current frame on a timer of its own, at the frame rate it learned when it
@@ -46,6 +75,7 @@ export function pollFrames(
   }
   const writer = track.writable.getWriter()
   const stamps = new FrameStamps()
+  const copies = new FrameCopies()
   let pending = 0
   /** The time of the video when its last frame was picked up: a paused video needs no looking at until it seeks. */
   let pickedAt = Number.NaN
@@ -84,6 +114,7 @@ export function pollFrames(
       return
     }
     let stamp = stamps.stamp(frame.timestamp, video.playbackRate, now * 1000)
+    const repeat = stamp === null
     if (stamp === null) {
       if (now - sentAt < REPEAT_MS) {
         frame.close()
@@ -94,9 +125,10 @@ export function pollFrames(
     }
     pickedAt = video.currentTime
     sentAt = now
-    const stamped = new VideoFrame(frame, {
-      timestamp: Math.round(stamp),
-    })
+    const timestamp = Math.round(stamp)
+    const stamped = repeat
+      ? copies.copy(frame, timestamp)
+      : new VideoFrame(frame, { timestamp })
     frame.close()
     pending++
     // The track closes the frames written to it.

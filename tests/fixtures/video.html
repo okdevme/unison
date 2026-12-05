@@ -19,6 +19,16 @@
       const video = document.querySelector('video')
       document.title = `Fixture ${params.get('name') ?? 'video'}`
       if (params.has('slow')) video.src = '/clock.webm?slow=1'
+      // ?xorigin=1: the video comes from another origin (localhost ↔ 127.0.0.1), loaded without CORS, like a CDN's;
+      // ?xorigin=cors: its server allows CORS all the same.
+      if (params.has('xorigin')) {
+        const host = location.hostname === 'localhost' ? '127.0.0.1' : 'localhost'
+        video.src = `${location.protocol}//${host}:${location.port}/clock.webm${params.get('xorigin') === 'cors' ? '?cors=1' : ''}`
+      }
+      // ?preload=none: the page's preload once the video is loaded, as if the user had played it (Streamable's): loading
+      // it again would load nothing until played.
+      if (params.has('preload'))
+        video.addEventListener('loadedmetadata', () => (video.preload = params.get('preload')), { once: true })
       // ?drm=1: media keys set on the video, as protected (DRM) players do. Clear Key, so the picture still plays.
       if (params.has('drm')) {
         navigator.requestMediaKeySystemAccess('org.w3.clearkey', [{
