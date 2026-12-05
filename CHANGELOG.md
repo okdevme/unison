@@ -1,5 +1,17 @@
 # unison
 
+## 0.3.0
+
+### Minor Changes
+
+- [#6](https://github.com/okdevme/unison/pull/6) [`3c62d37`](https://github.com/okdevme/unison/commit/3c62d37b00e1e6a67702f4c315a77dc0209cac47) Thanks [@okdevme](https://github.com/okdevme)! - Player: Show cross-origin videos whose server allows CORS
+
+### Patch Changes
+
+- [#5](https://github.com/okdevme/unison/pull/5) [`faed494`](https://github.com/okdevme/unison/commit/faed494f3e1c83cfd8342b297006c36f976974f3) Thanks [@okdevme](https://github.com/okdevme)! - Panel: Fix uneven padding.
+
+- [#8](https://github.com/okdevme/unison/pull/8) [`772666d`](https://github.com/okdevme/unison/commit/772666d8f506c474d81448c31d83430e79825e8b) Thanks [@okdevme](https://github.com/okdevme)! - Player: Fix pictures stuttering every few seconds, most noticeably in Edge.
+
 ## 0.2.0
 
 ### Minor Changes
