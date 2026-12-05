@@ -4,7 +4,7 @@ import type { PlayerPrefs } from './storage'
 import type { Aspect, Layout, LayoutData, Order, Rect, Size, Slot } from '@/core/layout'
 import type { MirrorIssue, ParticipantView, PlayerHandoff, UiMessage, ViewState } from '@/core/protocol'
 import type { ParticipantStatus } from '@/core/types'
-import { useDebounceFn, useRafFn, useWindowSize } from '@vueuse/core'
+import { useDebounceFn, useWindowSize } from '@vueuse/core'
 import { computed, inject, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue'
 import {
   aspectOf,
@@ -94,8 +94,16 @@ function clamp(v: number, min: number, max: number) {
   return Math.min(max, Math.max(min, v))
 }
 
-/** Timeline position, moving smoothly between state updates. */
-function usePlayhead(state: () => ViewState | null) {
+/** The playhead moves no more often than this, s. */
+const MIN_PLAYHEAD_STEP = 1 / 60
+
+/**
+ * Timeline position between state updates: `now()` exactly, `time` for showing it. `time` moves only when the
+ * playhead moves by a device pixel on a timeline as wide as the window, or a second, whichever is sooner: moved in
+ * every animation frame, it made Firefox paint the whole player 165 times a second (a few % of the CPU, and as much
+ * on the GPU), for a line that moves a pixel every few seconds.
+ */
+function usePlayhead(state: () => ViewState | null, span: () => number) {
   const time = ref(0)
   let base = {
     time: 0,
@@ -103,10 +111,21 @@ function usePlayhead(state: () => ViewState | null) {
     rate: 1,
     playing: false,
   }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const now = () => base.playing
+    ? base.time + ((performance.now() - base.at) / 1000) * base.rate
+    : base.time
   const update = () => {
-    time.value = base.playing
-      ? base.time + ((performance.now() - base.at) / 1000) * base.rate
-      : base.time
+    clearTimeout(timer)
+    const t = now()
+    if (!base.playing || base.rate <= 0) {
+      time.value = t
+      return
+    }
+    const step = Math.min(1, Math.max(MIN_PLAYHEAD_STEP, span() / Math.max(1, window.innerWidth * devicePixelRatio)))
+    const shown = Math.floor(t / step) * step
+    time.value = shown
+    timer = setTimeout(update, Math.max(MIN_PLAYHEAD_STEP * 1000, (shown + step - t) / base.rate * 1000))
   }
   watch(state, (s) => {
     if (!s)
@@ -119,8 +138,8 @@ function usePlayhead(state: () => ViewState | null) {
     }
     update()
   })
-  useRafFn(update)
-  return time
+  onBeforeUnmount(() => clearTimeout(timer))
+  return { time, now }
 }
 
 function createPlayer() {
@@ -789,8 +808,6 @@ function createPlayer() {
   const phase = computed(() => state.value?.phase ?? 'paused')
   const rate = computed(() => state.value?.rate ?? 1)
   const finished = computed(() => state.value?.finished ?? false)
-  const playhead = usePlayhead(() => state.value)
-
   /** Timeline span covered by the synced videos. */
   const range = computed(() => {
     let start = 0
@@ -807,6 +824,7 @@ function createPlayer() {
       end: Math.max(start, end),
     }
   })
+  const { time: playhead, now } = usePlayhead(() => state.value, () => range.value.end - range.value.start)
 
   function togglePlay() {
     if (anchor.value) {
@@ -829,7 +847,7 @@ function createPlayer() {
 
   function stepFrame(direction: 1 | -1) {
     if (phase.value === 'paused')
-      seek(playhead.value + direction * FRAME)
+      seek(now() + direction * FRAME)
   }
 
   function setRate(value: number) {
@@ -916,6 +934,8 @@ function createPlayer() {
     rate,
     finished,
     playhead,
+    /** The exact timeline position (`playhead` moves in steps), for seeking from. */
+    now,
     range,
     highlighted,
     pictureRatio,

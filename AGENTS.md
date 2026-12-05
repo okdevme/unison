@@ -149,7 +149,11 @@ content script (every frame) ── runtime messages ──► background (SyncE
   and pauses its encoding with `encodingFor` (`src/core/encoding.ts`). Codecs are ranked hardware-first via
   `mediaCapabilities.encodingInfo({ type: 'webrtc' })`. The player draws pictures into canvases
   (`src/player/picture.ts`: `MediaStreamTrackProcessor` → `FrameSchedule` in `src/core/pacing.ts` → `drawImage` in the
-  first `requestAnimationFrame` from when a frame is due), with `<video>` only as a fallback (Firefox).
+  first `requestAnimationFrame` from when a frame is due), with `<video>` only as a fallback (Firefox's
+  `mozCaptureStream`). The processor's frames and the canvas (`transferControlToOffscreen`) go to a worker of their
+  own (`src/player/track-worker.ts`), whose animation frames come on time whatever the player's page does: painted by
+  the page, 20 ms of other work every 100 ms put 31 % of the frames of a 24 fps film off its 6/7-refresh cadence, in
+  the worker none, at the same CPU.
   `FrameSchedule` paces by the frames' RTP timestamps (`VideoFrame.metadata()`), not their arrivals, and holds them
   back by a lag covering the arrivals' spread (about 25 ms). Don't show pictures with `<video>` or a
   `MediaStreamTrackGenerator` in the player: with two or more WebRTC video sinks on screen, Chrome's viz
@@ -157,6 +161,72 @@ content script (every frame) ── runtime messages ──► background (SyncE
   encoder reconfigurations rare (settled views, shrink only by half, even sizes): on Windows, odd H.264 sizes fall
   back to software, and recreating hardware encoders often can kill the page's own decoder (`PIPELINE_ERROR_DECODE`,
   keyed mutex).
+- Firefox (no `MediaStreamTrackGenerator`/`MediaStreamTrackProcessor`) sends no WebRTC and runs no video encoder:
+  `RawSender` (`src/content/raw.ts`) sends each frame once, at the size shown, in a `RawFormat` (`src/core/encoding.ts`,
+  BT.709 limited, laid out by `rawLayout`) the player named in `start` (`rawFormats()` in `src/player/picture.ts`):
+  `rgtc` (luma in BC4 blocks, chroma in BC5, 0.75 bytes a pixel) where the player's WebGL 2 has
+  `EXT_texture_compression_rgtc`, else `i420` (1.5 bytes). Each tick it checks `totalVideoFrames` (a hidden tab's own
+  timers are throttled: same `ticks()` as Chrome) and takes a frame when it moved. `FrameGrabber`
+  (`src/content/grabber.ts`) uploads the video to WebGL 2 (a GPU copy, also of 4K frames), scales it with a box filter
+  (each pixel the mean of the source pixels it covers, as libyuv scales for WebRTC; mipmaps were visibly softer),
+  packs it into the format in a fragment shader (a pixel of a 1024-wide RGBA texture per 4 bytes of the frame; for
+  `rgtc` each block takes its lowest and highest sample as its ends and each sample the nearest of the 8 levels) and
+  reads it back through a PBO without waiting for the GPU. The player uploads the blocks as they are
+  (`compressedTexSubImage2D`) and the GPU decodes them as it samples, so every cost that goes with the bytes (readback,
+  copies through the parent process, upload) halves. Blocks measured 52 to 68 dB PSNR against I420 on real frames,
+  worst on burnt-in text edges, indistinguishable at 4× zoom. Don't read the element's own frame (`copyTo`,
+  `new VideoFrame(video)`) or `createImageBitmap(video)`: Firefox reads them back (bitmap: 14 ms for 1440p, 27 ms for
+  4K, then 38/75 ms to upload, against 1 to 2 ms for `texImage2D(video)`). Reading the picture also keeps Firefox from
+  suspending a hidden video's decoding.
+  Frames are stamped with when they were taken (Firefox's `VideoFrame(video).timestamp` is whole seconds), and the
+  player's `FrameSchedule` evens out hidden tabs' 33 to 53 ms pick-ups. A byte budget (`rawMaxPixels`, 200 MB/s per
+  video, from `FrameRate` and the format) caps the size for very large or fast pictures; flow control: at most 3
+  frames unacknowledged, 2 grabs.
+  Why not encode: release Firefox gives extensions no hardware encoder (WebCodecs encodes in the tab's process, where
+  only software encoders are allowed; the GPU-process WMF encoder is Nightly only, `media.use-remote-encoder.video.
+  platform`). VP8 ran at libvpx's slowest speed, one thread per encoder, 4 encoder threads per process
+  (`MediaPEncoder`): striped encoding still took 55 % of a 12-thread CPU for two videos in full screen and shrank them.
+  Windows' software H.264 holds 12 frames (500 ms) unless flushed per frame (Firefox sets no `MF_LOW_LATENCY`), and
+  still took nearly as much. Measured Dec 2026 (GTX 980, YouTube 1440p and kino 4K at 24 fps, player full screen:
+  2560 × 1440 plus 1494 × 784): playback alone 3 %, with the player `rgtc` 8.3 % (I420 13.3 %); latency from grab to
+  arrival 19/12 ms (I420 32/17), shown 41 to 48 ms after the tab showed it, 6 and 7 refreshes a frame at 165 Hz.
+  Where the CPU goes (profile, % of a core, `rgtc`): GPU process `CanvasRenderer` (all WebGL of tabs and player:
+  readback, uploads) 19, parent `IPDL Background` (every `MessagePort` message goes through the parent, also between
+  frames of one process) 12, the player's workers 17 (deserializing, uploading), our part of the tabs' main threads 3
+  to 5. Hardware encoders: none in WebCodecs or WebRTC (`encodingInfo` `powerEfficient` false for all codecs).
+  Considered and left: streaming the page's compressed media (`SourceBuffer.appendBuffer`) to a second decoder in the
+  player would cost no copies at all, but needs the init segments and buffered media from before the session, per-site
+  MSE quirks (YouTube's quality and codec switches, ads), decoding twice (software VP9/AV1 on older GPUs) and frame
+  sync between two decoders.
+- Frames don't go over the extension port: Firefox keeps every port message in a `StructuredCloneHolder` in the
+  sending process until a garbage collection, which a quiet tab rarely has (the tab grew by 130 MB/s, up to 7 GB).
+  The content script posts them (`window.postMessage`, freed once sent, 1 ms a frame instead of 10) to a hidden
+  extension frame in the page (`FrameRelay`, `src/content/relay.ts`, in a closed shadow root; `relay.html`,
+  web-accessible in Firefox), which passes them to the player through a `MessagePort`. Firefox runs that frame in the
+  page's process, on its main thread, and posting a frame to another process copies it there (3 to 4 ms a 1440p I420
+  frame): a worker of the relay (`src/entrypoints/relay/worker.ts`) owns the port, the frames are moved to it for
+  nothing. The player (`relayPort` in
+  `src/player/frames.ts`) offers that port to a shared worker (`public/frames-hub.js`, plain JS at a fixed URL) under
+  a token it sends in `start`; the relay claims it with the token in its address. Extension frames in web pages get
+  no `getBackgroundPage`/`getViews`, hence the hub. The tab announces the relay (`relay` event) with its first frame;
+  frames go over the port until the relay loaded, and for good if 3 frames sent through it in 2 s got no
+  acknowledgement (a page could keep it from loading; only acknowledgements of relayed frames count). Pages that
+  aren't secure contexts use the port: their relay frame isn't one either, and Firefox refuses it the player's
+  (secure) shared worker. A new relay removes relay elements an earlier content script left in the page (the
+  extension was updated). Acknowledgements still come over the port.
+- The Firefox player shows the frames with `RawPicture` (`src/player/picture.ts`) and its worker (`raw-worker.ts`),
+  which gets the relay's port itself: each frame is uploaded to WebGL textures when it comes (one set of planes per
+  frame waiting, so showing one is only a draw), converted on the GPU and paced by the shared `Painter`
+  (`src/player/painter.ts`) in the worker's own animation frames. Nothing is read back.
+- A hidden player (`document.hidden`) reports empty views (`useMirrors` in `src/player/mirror.ts`): tabs stop sending
+  (Chrome: encoding) once the shrink delay passed, and start again at once when it shows.
+- The player's playhead (`usePlayhead` in `src/player/player.ts`) moves in steps on a timer: by a device pixel of a
+  timeline as wide as the window, or a second. Moved in every animation frame, it repainted the whole player at the
+  screen's rate (165 Hz), which cost Firefox about 2 % of a 12-thread CPU. Seek from `player.now()`, the exact
+  position, not from the playhead.
+- Tiles are placed on whole device pixels with even sides (`box` in `LayoutCanvas.vue` and `VideoTile.vue`), and the
+  view a tile reports is that size: a picture sent at that size shows pixel for pixel. Placed between pixels or a
+  pixel off, the browser scales it once more, which blurs it in wide bands.
 - Page player (`src/page-player/`, entry `src/entrypoints/page-player.content.ts`): for videos whose picture can't be
   mirrored (DRM, other origins), "Watch in its tab" and the popup's default open (`open-player` with a `participantId`)
   make the hub inject the player bundle into the video's frame on demand; the agent then mounts `PlayerApp` there, in a
@@ -200,9 +270,11 @@ content script (every frame) ── runtime messages ──► background (SyncE
   wait with it (for 3 minutes at most).
 - Volume sliders set the `<video>` element directly: players that keep their own volume (YouTube) show the old level
   in their own slider. Unmuting a video that started muted may pause it under the autoplay policy ("Needs a click").
-- Firefox has no Chrome-style side panel (the sidebar is used), and its support is best effort: `mozCaptureStream`
-  silences the element, so the content script plays the captured sound back in the tab. The page player isn't
-  handled in Firefox yet.
+- Firefox has no Chrome-style side panel (the sidebar is used). Its pictures go to the player uncompressed, about
+  1.5 bytes per pixel shown per frame: larger or faster pictures than the byte budget allows (1440p at 24 fps fits,
+  4K at 24 fps doesn't) are sent smaller. Without WebGL 2 it falls back to `mozCaptureStream`, which silences the
+  element, so the content script plays the captured sound back in the tab. The page player isn't handled in Firefox
+  yet.
 - Cross-origin videos whose server allows CORS are loaded again when the player first shows them: a short buffering,
   which holds the others for a moment. Should the page load a video from a server without CORS into that element
   later, its first load fails and the element is loaded again as the page asked. Servers that need cookies for CORS
@@ -211,9 +283,16 @@ content script (every frame) ── runtime messages ──► background (SyncE
   replace their `<video>` element for ads aren't handled.
 - Chrome stops decoding videos whose tab stayed in the background for a while before the player showed them. The
   player detects the still picture and offers "Show picture", which flashes the tab once.
-- Pictures show slightly later than the tabs' sound: about 10 ms to encode, 10 ms in WebRTC's jitter buffer and
-  15–25 ms of pacing (up to 50 ms), plus the screen's own delay. Without a hardware encoder, large pictures (4K full
-  screen) can fall below the original frame rate.
+- Pictures show slightly later than the tabs' sound: about 10 ms to encode, 17 to 30 ms in WebRTC's jitter buffer
+  (`jitterBufferTarget = 0` is set; Chrome's `playoutDelayHint = 0` changed nothing) and 15–25 ms of pacing (up to
+  50 ms), plus the screen's own delay. Without a hardware encoder, large pictures (4K full screen) can fall below the
+  original frame rate, and cost far more: software VP9 for 2560 × 1440 plus 1616 × 848 at 24 fps took each source
+  tab 16 to 17 % of a 12-thread CPU (35 to 42 % all told, against 8 to 10 % with hardware H.265). Firefox's frames in
+  blocks (`rgtc`) cost 5 % on top of playback: a fallback for Chrome without a hardware encoder, not built yet.
+- Chrome sends pictures in quarter-octave steps (`encodingFor`), so the player scales them once more (2560 × 1440 into
+  a 2460 × 1384 tile): softer than Firefox's pixel-for-pixel frames. Sending the exact size would reconfigure the
+  encoder at every settled resize, and new hardware encoders kill pages' decoders (three player reloads in a minute
+  left kino's video with `PIPELINE_ERROR_DECODE: Failed to acquire key mutex`).
 
 ## UI
 - `src/components/ui/` contains generated shadcn-vue components. If the `shadcn-vue` CLI fails (e.g. behind
@@ -244,8 +323,8 @@ content script (every frame) ── runtime messages ──► background (SyncE
   load; reach `unison` through the service worker target whose manifest name is Unison). Outbound `getStats()` in
   the source frame shows codec, size, fps, QP and `qualityLimitationReason`. Chromium without a GPU has no hardware
   encoders, so real encoder behaviour needs a desktop Chrome.
-- Player pictures are `<canvas>` elements with a `framesShown` count (`PictureCanvas`); their `width` is the
-  received frame's.
+- Player pictures are `<canvas>` elements with a `framesShown` count and the received frame's `frameWidth` and
+  `frameHeight` (`PictureCanvas`): workers paint them, so their own `width` isn't the place to look.
 - `tests/fixtures/clock.webm` (120 s, shows its own timestamp) is regenerated by
   `node scripts/make-fixture-video.mjs`. It needs only Playwright's Chromium (WebCodecs VP9 plus an inline WebM
   muxer, no ffmpeg).
@@ -287,6 +366,20 @@ content script (every frame) ── runtime messages ──► background (SyncE
   player shows none, as on YouTube with captions off) once took 60 ms in Chrome and 120 to 220 ms in Edge, from
   `chrome.dom.openOrClosedShadowRoot` (2 to 5 µs a call, more when it throws) asked again for each element on each
   level: `Shadows` asks each element once per search.
+- Firefox pacing: the player's canvases are placeholders of worker canvases, and `framesShown` reaches the page a
+  message later (a page main thread busy with frames delays it further), so measure in `raw-worker.ts` (temporarily
+  log `performance.now()` and the due time per picture shown, fetched with a message). Sender stats: temporarily set
+  `globalThis.__raw = this` in `RawSender` and read
+  it with `browser.tabs.executeScript` from an extension page (it runs in the content scripts' scope, so wrap code in a
+  function: a second `const` of the same name fails), which leaves a hidden tab hidden. A 24 fps film at 165 Hz should
+  show 6 and 7 refreshes per frame, as in Chrome. Firefox's `performance.now()` has 1 ms steps in content scripts and
+  extension pages. Latency across processes: stamp frames with `performance.timeOrigin + performance.now()` (one clock
+  for all processes, within a millisecond).
+- Firefox CPU by thread: the Firefox profiler with the `cpu` feature and all threads (`threads: ['*']`) saves a raw
+  Gecko profile (JSON) whose samples carry `threadCPUDelta` (ns); summing them per thread, and per nearest label frame
+  (`WebGLParent::RecvGetBufferSubData`, `PMessagePort::Msg_PostMessages`, JS functions), shows where mirroring costs.
+  Process names there tell the extension process (`WebExtensions`) from the tabs'. A screenshot of the player shows its
+  worker canvases only through `browser.tabs.captureTab` (DevTools screenshots come out black).
 - Encoder rate control budgets frames from `maxBitrate`: with too little headroom, hardware encoders follow each cut
   with about a second of starved frames (QP up to 40, near-zero bitrate). Outbound `qpSum`/`bytesSent` sampled every
   200 ms shows it.

@@ -143,12 +143,18 @@ const overlay = computed(() => {
   return views.value.find(v => v.view.slot.id === hovered.value) ?? null
 })
 
+/**
+ * The place of `r`, on whole device pixels: the pictures in it are placed on whole pixels of it (`VideoTile`), and a
+ * picture between pixels is scaled once more by the browser, which blurs it.
+ */
 function box(r: Rect) {
+  const ratio = devicePixelRatio
+  const snap = (v: number) => `${Math.round(v * ratio) / ratio}px`
   return {
-    left: `${r.x}px`,
-    top: `${r.y}px`,
-    width: `${r.w}px`,
-    height: `${r.h}px`,
+    left: snap(r.x),
+    top: snap(r.y),
+    width: snap(r.w),
+    height: snap(r.h),
   }
 }
 

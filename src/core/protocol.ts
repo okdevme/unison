@@ -1,3 +1,4 @@
+import type { RawFormat } from './encoding'
 import type { LayoutEntry, Order } from './layout'
 import type { ApplyCommand, Candidate, ParticipantStatus, Phase, PlaybackReport, Role, UserEvent } from './types'
 
@@ -183,17 +184,37 @@ export const TICKS_PORT = 'unison-ticks'
 export interface MirrorRelayTarget { tabId: number, frameId: number }
 
 export type MirrorRequest
-  = | { type: 'start', participantId: string }
+  /**
+   * `frames`: a token the tab's frames can be relayed to the player under (`RawSender`, Firefox): only the two of them
+   * know it. `formats`: the ones the player can show such frames in, the one preferred first (`i420` where missing).
+   */
+  = | { type: 'start', participantId: string, frames?: string, formats?: RawFormat[] }
     | { type: 'answer', sdp: string }
     | { type: 'ice', candidate: RTCIceCandidateInit }
     /** Device pixels the picture is shown at, 0 × 0 when it isn't. The tab sends no more than that. */
     | { type: 'view', width: number, height: number }
+    /** The frames (`frame`) up to `timestamp` were taken in: the tab sends more. */
+    | { type: 'ack', timestamp: number }
 
 /** Why a video cannot be shown in the player. */
 export type MirrorIssue = 'protected' | 'cross-origin' | 'unsupported'
 
+/**
+ * A tab sends its picture over WebRTC (`offer`) where the browser lets it feed frames to a track (Chrome), as frames
+ * over the port (`frame`) elsewhere (Firefox).
+ */
 export type MirrorEvent
   = | { type: 'offer', sdp: string }
+    /**
+     * A frame as it is, `width` × `height` (even) in `format`, its planes one after the other (`rawLayout`; `data` may
+     * go on after them). `timestamp`: when the tab showed it, µs of its own clock.
+     */
+    | { type: 'frame', timestamp: number, width: number, height: number, format: RawFormat, data: ArrayBuffer }
+    /**
+     * The frames come through a relay frame in the tab's page from now on (`FrameRelay`), to the port the player
+     * offers to the hub (`public/frames-hub.js`) under the token it sent in `start`.
+     */
+    | { type: 'relay' }
     | { type: 'ice', candidate: RTCIceCandidateInit }
     | { type: 'size', width: number, height: number }
     | { type: 'subtitles', text: string | null }

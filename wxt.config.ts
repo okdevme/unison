@@ -28,6 +28,7 @@ export default defineConfig({
     action: { default_title: 'Unison' },
     ...(browser === 'firefox'
       ? {
+          web_accessible_resources: ['relay.html'],
           browser_specific_settings: {
             gecko: {
               id: 'unison@extension',

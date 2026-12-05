@@ -1,4 +1,9 @@
-import { FrameSchedule } from '@/core/pacing'
+import type { RawInput, RawOutput } from './raw-worker'
+import type { TrackInput, TrackOutput } from './track-worker'
+import type { RawFrame } from '@/content/relay'
+import type { RawFormat } from '@/core/encoding'
+import type { MirrorRequest } from '@/core/protocol'
+import { frameDrawer, Painter } from './painter'
 
 /** Chrome's breakout box, exposed to windows there only. */
 interface BreakoutBox {
@@ -8,11 +13,21 @@ interface BreakoutBox {
 /** A received frame: Chrome tells its RTP timestamp. */
 type TimedFrame = VideoFrame & { metadata: () => { rtpTimestamp?: number } }
 
-/** A canvas showing a received picture, with the number of frames it showed so far. */
-export type PictureCanvas = HTMLCanvasElement & { framesShown: number }
+/**
+ * A canvas showing a received picture, with the number of frames it showed so far and the size of the last (a canvas
+ * painted by a worker keeps its own `width` and `height`).
+ */
+export type PictureCanvas = HTMLCanvasElement & { framesShown: number, frameWidth: number, frameHeight: number }
 
-/** Frames waiting to be shown beyond this many are dropped: the page stopped drawing. */
-const MAX_QUEUED = 8
+function pictureCanvas(): PictureCanvas {
+  return Object.assign(document.createElement('canvas'), {
+    framesShown: 0,
+    frameWidth: 0,
+    frameHeight: 0,
+    width: 0,
+    height: 0,
+  })
+}
 
 const pictures = new WeakMap<MediaStream, HTMLElement>()
 
@@ -20,17 +35,20 @@ const pictures = new WeakMap<MediaStream, HTMLElement>()
  * The one element showing a received picture. Tiles move it around instead of making their own, which would be black
  * until its first frame whenever tiles are recreated (switching layouts or modes).
  *
- * Where the browser can, it is a canvas painted by `paint`: Chrome shows two or more received videos at half the
+ * Where the browser can, it is a canvas painted by `Painter`: Chrome shows two or more received videos at half the
  * screen's refresh rate (its frame rate decider lowers it once several WebRTC videos are drawn), and a video element
- * shows each frame as it arrives, unevenly. Elsewhere it is a video element.
+ * shows each frame as it arrives, unevenly. Elsewhere it is a video element. Pictures a tab sends as frames
+ * (`RawPicture`) have their own canvas.
  */
-export function pictureFor(stream: MediaStream): HTMLElement {
+export function pictureFor(stream: MediaStream | RawPicture): HTMLElement {
+  if (stream instanceof RawPicture)
+    return stream.canvas
   let el = pictures.get(stream)
   if (!el) {
     const { MediaStreamTrackProcessor: Processor } = globalThis as BreakoutBox
     const track = stream.getVideoTracks()[0]
     el = Processor && track
-      ? paint(track, Processor)
+      ? paintTrack(track, Processor)
       : video(stream)
     el.className = 'size-full object-contain'
     el.draggable = false
@@ -50,78 +68,151 @@ function video(stream: MediaStream): HTMLVideoElement {
 }
 
 /**
- * A canvas showing the frames of `track` as evenly as its tab plays them. They come unevenly (see `FrameSchedule`),
- * so each is drawn in the first animation frame from when it is due. Drawing it in the closest one instead, up to half
- * a refresh early, missed frames due just after a refresh that arrived just after it. Hidden pages get no animation
- * frames: there only the latest frame is kept, to be drawn once the page shows again. Stops with the track.
+ * Paints the frames of a received `track` until it ends (the connection closed or was replaced), in a worker of its own
+ * (`track-worker.ts`) where the browser can move the canvas and the frames there, in the page otherwise.
  */
-function paint(track: MediaStreamTrack, Processor: NonNullable<BreakoutBox['MediaStreamTrackProcessor']>): PictureCanvas {
-  const canvas = Object.assign(document.createElement('canvas'), { framesShown: 0, width: 0, height: 0 })
-  // Drawn over a black tile: an opaque canvas skips blending.
-  const context = canvas.getContext('2d', { alpha: false })
-  const reader = new Processor({ track }).readable.getReader()
-  const schedule = new FrameSchedule()
-  const queue: { frame: VideoFrame, due: number }[] = []
-  let raf = 0
-  let stopped = false
+function paintTrack(track: MediaStreamTrack, Processor: NonNullable<BreakoutBox['MediaStreamTrackProcessor']>): PictureCanvas {
+  const frames = new Processor({ track }).readable
+  return paintInWorker(frames) ?? paintHere(frames)
+}
 
-  const draw = (frame: VideoFrame) => {
-    if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
-      canvas.width = frame.displayWidth
-      canvas.height = frame.displayHeight
-    }
-    context?.drawImage(frame, 0, 0, canvas.width, canvas.height)
-    frame.close()
-    canvas.framesShown++
+function paintInWorker(frames: ReadableStream<VideoFrame>): PictureCanvas | null {
+  const canvas = pictureCanvas()
+  let worker: Worker | null = null
+  try {
+    const offscreen = canvas.transferControlToOffscreen()
+    worker = new Worker(new URL('./track-worker.ts', import.meta.url), { type: 'module' })
+    worker.postMessage({ type: 'init', canvas: offscreen, frames } satisfies TrackInput, [offscreen, frames])
   }
-
-  const tick = (now: number) => {
-    raf = 0
-    // Only the latest frame due by this refresh can be seen.
-    let next: VideoFrame | undefined
-    while (queue.length && queue[0]!.due <= now) {
-      next?.close()
-      next = queue.shift()!.frame
-    }
-    if (next)
-      draw(next)
-    if (queue.length)
-      raf = requestAnimationFrame(tick)
+  catch {
+    worker?.terminate()
+    return null
   }
-
-  const stop = () => {
-    if (stopped)
+  const w = worker
+  const onVisibility = () => w.postMessage({ type: 'hidden', hidden: document.hidden } satisfies TrackInput)
+  document.addEventListener('visibilitychange', onVisibility)
+  onVisibility()
+  w.addEventListener('message', ({ data }: MessageEvent<TrackOutput>) => {
+    if (data.type === 'shown') {
+      canvas.framesShown = data.shown
+      canvas.frameWidth = data.width
+      canvas.frameHeight = data.height
       return
-    stopped = true
-    cancelAnimationFrame(raf)
-    for (const { frame } of queue.splice(0))
-      frame.close()
-    reader.cancel().catch(() => {})
-  }
+    }
+    document.removeEventListener('visibilitychange', onVisibility)
+    w.terminate()
+  })
+  return canvas
+}
 
+function paintHere(frames: ReadableStream<VideoFrame>): PictureCanvas {
+  const canvas = pictureCanvas()
+  const draw = frameDrawer(canvas)
+  const painter: Painter<VideoFrame> = new Painter((frame) => {
+    canvas.frameWidth = frame.displayWidth
+    canvas.frameHeight = frame.displayHeight
+    draw(frame)
+    canvas.framesShown = painter.shown
+  }, () => document.hidden)
+  const reader = frames.getReader()
   void (async () => {
-    // Ends with the track: the connection closed or was replaced.
     for (;;) {
       const { value: frame, done } = await reader.read().catch(() => ({ value: undefined, done: true as const }))
-      if (done || !frame || stopped) {
-        frame?.close()
+      if (done || !frame)
         break
-      }
       // The sender's capture time, which keeps to the frame rate far better than the arrival.
-      const { rtpTimestamp } = (frame as TimedFrame).metadata()
-      const due = schedule.due(performance.now(), rtpTimestamp)
-      if (document.hidden) {
-        for (const { frame } of queue.splice(0))
-          frame.close()
-      }
-      queue.push({ frame, due })
-      while (queue.length > MAX_QUEUED)
-        queue.shift()!.frame.close()
-      if (!raf)
-        raf = requestAnimationFrame(tick)
+      painter.push(frame, (frame as TimedFrame).metadata().rtpTimestamp)
     }
-    stop()
+    painter.stop()
+    reader.cancel().catch(() => {})
   })()
-
   return canvas
+}
+
+let formats: RawFormat[] | undefined
+
+/**
+ * The formats a `RawPicture` shows frames in, the one preferred first: `rgtc` where WebGL 2 decodes its blocks (the
+ * picture's worker checks again).
+ */
+export function rawFormats(): RawFormat[] {
+  if (!formats) {
+    formats = ['i420']
+    try {
+      const gl = new OffscreenCanvas(1, 1).getContext('webgl2')
+      if (gl?.getExtension('EXT_texture_compression_rgtc'))
+        formats = ['rgtc', 'i420']
+      gl?.getExtension('WEBGL_lose_context')?.loseContext()
+    }
+    catch {
+      // No WebGL 2.
+    }
+  }
+  return formats
+}
+
+/**
+ * The picture of a tab that sends its frames as they are (`RawSender`, Firefox), shown by a worker of its own
+ * (`raw-worker.ts`): the GPU converts each frame, paced like a received track's. Frames come over the tab's port, or
+ * straight to the worker through a relay (`receive`). Tells the tab what was taken in, so
+ * that it sends no more than the player keeps up with.
+ */
+export class RawPicture {
+  readonly canvas = pictureCanvas()
+  private readonly worker: Worker
+  private readonly onVisibility = () => this.send({ type: 'hidden', hidden: document.hidden })
+  private closed = false
+
+  constructor(request: (message: MirrorRequest) => void) {
+    this.canvas.className = 'size-full object-contain'
+    this.canvas.draggable = false
+    this.worker = new Worker(new URL('./raw-worker.ts', import.meta.url), { type: 'module' })
+    this.worker.addEventListener('message', (e: MessageEvent<RawOutput>) => {
+      if (this.closed)
+        return
+      const message = e.data
+      if (message.type === 'shown') {
+        this.canvas.framesShown = message.shown
+        this.canvas.frameWidth = message.width
+        this.canvas.frameHeight = message.height
+      }
+      else {
+        request({ type: 'ack', timestamp: message.timestamp })
+      }
+    })
+    const offscreen = this.canvas.transferControlToOffscreen()
+    this.send({ type: 'init', canvas: offscreen }, [offscreen])
+    document.addEventListener('visibilitychange', this.onVisibility)
+    this.onVisibility()
+  }
+
+  /** Frames of the tab come through `port` too (`relayPort`), straight to the worker that shows them. */
+  receive(port: MessagePort): void {
+    this.send({ type: 'port', port }, [port])
+  }
+
+  /** A frame of the tab (`MirrorEvent` `frame`). */
+  frame({ timestamp, width, height, format, data }: RawFrame): void {
+    this.send({
+      type: 'frame',
+      timestamp,
+      width,
+      height,
+      format,
+      data,
+    }, [data])
+  }
+
+  close(): void {
+    if (this.closed)
+      return
+    this.closed = true
+    document.removeEventListener('visibilitychange', this.onVisibility)
+    this.worker.terminate()
+  }
+
+  private send(message: RawInput, transfer: Transferable[] = []): void {
+    if (!this.closed)
+      this.worker.postMessage(message, transfer)
+  }
 }

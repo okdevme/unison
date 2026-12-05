@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { encodingFor, rankCodecs } from '@/core/encoding'
+import { encodingFor, FrameRate, rankCodecs, rawLayout, rawMaxPixels, rawSizeFor } from '@/core/encoding'
 
 const uhd = { width: 3840, height: 2160 }
 
@@ -80,6 +80,155 @@ describe('encodingFor', () => {
 
   it('pauses a picture no tile shows', () => {
     expect(encodingFor(uhd, { width: 0, height: 0 }).active).toBe(false)
+  })
+})
+
+describe('rawSizeFor', () => {
+  const kino = { width: 3840, height: 2016 }
+
+  it('sends the size shown, in even pixels, at the source\'s aspect ratio', () => {
+    for (const [source, view] of [
+      [
+        uhd,
+        { width: 1524, height: 857 },
+      ],
+      [
+        kino,
+        { width: 890, height: 467 },
+      ],
+      [
+        { width: 2560, height: 1440 },
+        { width: 1001, height: 563 },
+      ],
+      [
+        { width: 1917, height: 1080 },
+        { width: 700, height: 400 },
+      ],
+    ] as const) {
+      const size = rawSizeFor(source, view)!
+      expect([size.width % 2, size.height % 2], `${source.width}×${source.height}`).toEqual([0, 0])
+      const shown = Math.min(view.width / source.width, view.height / source.height)
+      expect(size.width).toBeGreaterThanOrEqual(source.width * shown - 1e-6)
+      expect(size.width).toBeLessThanOrEqual(source.width * shown + 2)
+      expect(size.width / size.height).toBeCloseTo(source.width / source.height, 1)
+    }
+    expect(rawSizeFor(uhd, { width: 1920, height: 1080 })).toEqual({ width: 1920, height: 1080 })
+    // The main tile of the player: each pixel sent is a pixel shown.
+    expect(rawSizeFor({ width: 2560, height: 1440 }, { width: 1532, height: 862 })).toEqual({ width: 1532, height: 862 })
+  })
+
+  it('never sends more than the source, nor a side under 64 pixels', () => {
+    expect(rawSizeFor({ width: 1280, height: 720 }, { width: 3840, height: 2160 })).toEqual({ width: 1280, height: 720 })
+    expect(rawSizeFor(uhd, null)).toEqual(uhd)
+    expect(rawSizeFor({ width: 1279, height: 719 }, null)).toEqual({ width: 1278, height: 718 })
+    expect(rawSizeFor(uhd, { width: 1, height: 1 })).toEqual({ width: 64, height: 64 })
+  })
+
+  it('follows the view exactly, and keeps the current size while it doesn\'t change', () => {
+    const current = rawSizeFor(uhd, { width: 1920, height: 1080 })!
+    expect(rawSizeFor(uhd, { width: 1920, height: 1080 }, current)).toBe(current)
+    expect(rawSizeFor(uhd, { width: 1912, height: 1076 }, current)).toEqual({ width: 1912, height: 1076 })
+    expect(rawSizeFor(uhd, { width: 1500, height: 844 }, current)).toEqual({ width: 1500, height: 844 })
+    expect(rawSizeFor(uhd, { width: 1940, height: 1091 }, current)).toEqual({ width: 1940, height: 1092 })
+  })
+
+  it('pauses a picture no tile shows', () => {
+    expect(rawSizeFor(uhd, { width: 0, height: 0 })).toBeNull()
+  })
+
+  it('sends no more pixels than allowed', () => {
+    const size = rawSizeFor(uhd, { width: 3840, height: 2160 }, null, 1920 * 1080)!
+    expect(size).toEqual({ width: 1920, height: 1080 })
+    const capped = rawSizeFor(kino, null, null, 1_000_000)!
+    expect(capped.width * capped.height).toBeLessThan(1_000_000 * 1.05)
+    expect(capped.width * capped.height).toBeGreaterThan(1_000_000 * 0.95)
+  })
+})
+
+describe('rawMaxPixels', () => {
+  it('keeps the bytes a second within the budget, whatever the frame rate', () => {
+    // 2560 × 1440 at 24 fps and 1920 × 1080 at 60 fps go as they are.
+    expect(rawMaxPixels(24)).toBeGreaterThanOrEqual(2560 * 1440)
+    expect(rawMaxPixels(60)).toBeGreaterThanOrEqual(1920 * 1080)
+    expect(rawMaxPixels(60)).toBeLessThan(2560 * 1440)
+    expect(rawMaxPixels(null)).toBe(rawMaxPixels(30))
+  })
+
+  it('lets twice the pixels through in blocks', () => {
+    expect(rawMaxPixels(24, 'rgtc')).toBe(rawMaxPixels(24, 'i420') * 2)
+    // 4K at 30 fps and 1440p at 60 fps go as they are.
+    expect(rawMaxPixels(30, 'rgtc')).toBeGreaterThanOrEqual(3840 * 2160)
+    expect(rawMaxPixels(60, 'rgtc')).toBeGreaterThanOrEqual(2560 * 1440)
+  })
+})
+
+describe('rawLayout', () => {
+  it('puts the planes of I420 one after the other', () => {
+    expect(rawLayout('i420', { width: 6, height: 4 })).toEqual({
+      planes: [
+        {
+          offset: 0,
+          bytes: 24,
+          width: 6,
+          height: 4,
+        },
+        {
+          offset: 24,
+          bytes: 6,
+          width: 3,
+          height: 2,
+        },
+        {
+          offset: 30,
+          bytes: 6,
+          width: 3,
+          height: 2,
+        },
+      ],
+      bytes: 36,
+    })
+  })
+
+  it('takes whole 4 × 4 blocks, 8 bytes each for luma and 16 for both chroma planes', () => {
+    // 1494 × 784: luma 374 × 196 blocks, chroma (747 × 392) 187 × 98 blocks.
+    const { planes, bytes } = rawLayout('rgtc', { width: 1494, height: 784 })
+    expect(planes).toEqual([
+      {
+        offset: 0,
+        bytes: 374 * 196 * 8,
+        width: 1496,
+        height: 784,
+      },
+      {
+        offset: 374 * 196 * 8,
+        bytes: 187 * 98 * 16,
+        width: 748,
+        height: 392,
+      },
+    ])
+    expect(bytes).toBe(374 * 196 * 8 + 187 * 98 * 16)
+  })
+
+  it('takes half the bytes of I420 for sides a multiple of 8', () => {
+    const size = { width: 2560, height: 1440 }
+    expect(rawLayout('rgtc', size).bytes * 2).toBe(rawLayout('i420', size).bytes)
+  })
+})
+
+describe('frameRate', () => {
+  it('tells the frame rate in steps, unmoved by jitter and pauses', () => {
+    const rate = new FrameRate()
+    expect(rate.fps).toBeNull()
+    for (let i = 0; i < 200; i++) {
+      rate.frames(1, i % 2
+        ? 36
+        : 47.4)
+    }
+    rate.frames(1, 1000)
+    expect(rate.fps).toBe(24)
+    for (let i = 0; i < 200; i++)
+      rate.frames(2, 33.4)
+    expect(rate.fps).toBe(60)
   })
 })
 

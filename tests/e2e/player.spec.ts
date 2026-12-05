@@ -485,7 +485,7 @@ test('the tabs send the pictures at the size they are shown at', async ({ contex
   const player = await openPlayer(context, extensionId)
   const widths = () => player.evaluate(() => [
     ...document.querySelectorAll('canvas'),
-  ].map(c => c.width))
+  ].map(c => (c as PictureCanvas).frameWidth))
   await expect.poll(widths, { timeout: 15_000 }).toEqual([320, 320])
 
   await player.setViewportSize({ width: 300, height: 170 })
@@ -493,7 +493,7 @@ test('the tabs send the pictures at the size they are shown at', async ({ contex
   // Never fewer pixels than shown.
   await expect.poll(() => player.evaluate(() => [
     ...document.querySelectorAll('canvas'),
-  ].every(c => c.width >= Math.floor(c.clientWidth * devicePixelRatio)))).toBe(true)
+  ].every(c => (c as PictureCanvas).frameWidth >= Math.floor(c.clientWidth * devicePixelRatio)))).toBe(true)
 })
 
 test('the popup opens one player tab', async ({ context, driver, extensionId }) => {

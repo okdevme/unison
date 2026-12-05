@@ -71,19 +71,35 @@ watchPostEffect(() => {
     el.play().catch(() => {})
 })
 
+/**
+ * Where the picture sits, on whole device pixels and with even sides: the tab sends a picture that many pixels large
+ * where it can (Firefox; I420 halves both sides for colour), which then shows pixel for pixel. Placed between pixels or
+ * a pixel off in size, the browser scales the whole picture once more, which blurs it.
+ */
+const box = computed(() => {
+  const ratio = devicePixelRatio
+  const even = (side: number) => Math.max(2, Math.round(side * ratio / 2) * 2)
+  const { x, y, w, h } = props.picture
+  return {
+    x: Math.round(x * ratio) / ratio,
+    y: Math.round(y * ratio) / ratio,
+    w: even(w) / ratio,
+    h: even(h) / ratio,
+    width: even(w),
+    height: even(h),
+  }
+})
+
 // The tab sends the picture at the size it is shown at.
 const tile = {}
 watch([
   () => props.mirror,
-  () => props.picture.w,
-  () => props.picture.h,
-], ([mirror, w, h], old) => {
+  () => box.value.width,
+  () => box.value.height,
+], ([mirror, width, height], old) => {
   if (old?.[0] && old[0] !== mirror)
     old[0].show(tile, null)
-  mirror?.show(tile, {
-    width: Math.round(w * devicePixelRatio),
-    height: Math.round(h * devicePixelRatio),
-  })
+  mirror?.show(tile, { width, height })
 }, { immediate: true })
 onBeforeUnmount(() => props.mirror?.show(tile, null))
 
@@ -134,7 +150,7 @@ const captionSize = computed(() => `${Math.min(40, Math.max(11, props.picture.h 
       inactiveNow && inactive === 'hide' && 'opacity-0',
       inactiveNow && inactive === 'fade' && 'opacity-40',
     )"
-    :style="{ left: `${picture.x}px`, top: `${picture.y}px`, width: `${picture.w}px`, height: `${picture.h}px` }"
+    :style="{ left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` }"
   >
     <!-- The video element of the page (page player) keeps its own styles: these win over the ones it's given. -->
     <div
