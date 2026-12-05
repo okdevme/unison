@@ -11,6 +11,11 @@ too: it holds notes for the local machine and user.
 - Prefer generic sync logic over per-site adapters. Supported targets: YouTube, Netflix, Prime Video, HBO Max,
   Disney+, Paramount+ and Apple TV (Hulu has an adapter but isn't advertised), plus any site with a plain `<video>`.
 - `README.md` describes the product in UI terms only. Update it when user-visible behaviour changes.
+- Every user-visible change gets a changeset (`.changeset/<name>.md`, `"unison": patch|minor`): one short sentence
+  for users, no internals. When the change is limited to one part of the extension, write it as
+  "{Part}: {change}" (e.g. "Player: Show cross-origin videos whose server allows CORS"); parts are Player, Popup,
+  Side panel, Panel (both).
+- Commits: Conventional Commits subject (`fix(player): ...`) without a body.
 
 ## Commands
 - Verify: `pnpm lint` (`@antfu/eslint-config`, `pnpm lint:fix` to autofix), `pnpm typecheck` (vue-tsc, needs
@@ -276,9 +281,12 @@ content script (every frame) ── runtime messages ──► background (SyncE
   starts with a burst: `FramePacer` must cope with both (see `tests/fixtures/arrivals-30fps.json`). With stamped
   frames the RTP timestamps are exact (41.7 ms apart). Page timers of hidden tabs (setInterval, setTimeout,
   `scheduler.postTask`, `AbortSignal.timeout`) fire once a second unless the tab is audible; focus emulation hides
-  that, so measure it under xvfb (see Testing quirks). YouTube runs a 60 to 130 ms task on its main thread every 2 s,
-  which holds up any polling there: a 60 fps mirror loses 4 to 8 frames each time (a `longtask`
-  `PerformanceObserver` in the MAIN world shows it).
+  that, so measure it under xvfb (see Testing quirks). Frames are picked up on the source page's main thread, so any
+  long task there skips frames in the mirror (a `longtask` `PerformanceObserver` in the MAIN world shows them; a
+  DevTools trace of the tab names the script). Ours count too: the caption search (`findCaptions`, every 2 s while a
+  player shows none, as on YouTube with captions off) once took 60 ms in Chrome and 120 to 220 ms in Edge, from
+  `chrome.dom.openOrClosedShadowRoot` (2 to 5 µs a call, more when it throws) asked again for each element on each
+  level: `Shadows` asks each element once per search.
 - Encoder rate control budgets frames from `maxBitrate`: with too little headroom, hardware encoders follow each cut
   with about a second of starved frames (QP up to 40, near-zero bitrate). Outbound `qpSum`/`bytesSent` sampled every
   200 ms shows it.

@@ -1,5 +1,5 @@
 import { isEpisodeLabel, namesCaptions } from '@/core/caption-names'
-import { deepQuery, deepQueryAll } from './shadow'
+import { Shadows } from './shadow'
 
 /** Caption containers of popular players. */
 const KNOWN_CAPTIONS = [
@@ -135,6 +135,8 @@ function findCaptions(video: HTMLVideoElement, place: Element | null): Captions 
     rect = sized?.getBoundingClientRect() ?? rect
   }
   const area = Math.max(1, rect.width * rect.height)
+  // Each level looks through the elements of the one below again: their shadow roots are looked up once.
+  const shadows = new Shadows()
   let container = place ?? video.parentElement
   for (let depth = 0; container && depth < MAX_DEPTH; depth++, container = container.parentElement) {
     const r = container.getBoundingClientRect()
@@ -142,14 +144,14 @@ function findCaptions(video: HTMLVideoElement, place: Element | null): Captions 
     if (r.width * r.height > area * 2.5)
       break
     for (const { player, text } of TRANSIENT_CAPTIONS) {
-      const element = deepQuery(container, player)
+      const element = shadows.query(container, player)
       if (element)
         return { element, text }
     }
-    const known = deepQuery(container, KNOWN_CAPTIONS)
+    const known = shadows.query(container, KNOWN_CAPTIONS)
     if (known)
       return { element: known }
-    for (const el of deepQueryAll(container, GENERIC_CAPTIONS)) {
+    for (const el of shadows.queryAll(container, GENERIC_CAPTIONS)) {
       if (looksLikeCaptions(el) && namedAsCaptions(el))
         return { element: el }
     }
