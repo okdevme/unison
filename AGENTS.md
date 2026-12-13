@@ -125,12 +125,14 @@ content script (every frame) ── runtime messages ──► background (SyncE
 - The hub is exposed as `globalThis.unison` in the service worker, which is handy for driving state in tests.
 - Unison Player (`src/player/`): `player.ts` is the store shared by player and edit mode (provided once, returned as
   `reactive`, so no `.value` through `usePlayer()`). Pictures: `src/player/mirror.ts` opens `MIRROR_PORT` straight to
-  the bound frame, `src/content/mirror.ts` answers with a WebRTC offer plus size and subtitles
-  (`src/content/subtitles.ts`). Its track comes from `src/content/frames.ts`: it polls `new VideoFrame(video)` every 4
-  ms (`src/content/ticks.ts`: a blob worker's timer, as Chrome throttles a hidden silent page's own timers to one
-  wake-up a second, which mirrored at 1 fps until the tab was heard; where the page's CSP blocks the worker, even for
-  content scripts (YouTube), the page's timer plus ticks from the background over `TICKS_PORT`. Not from the player:
-  drawing pictures delayed its timer by 16 ms or more several times a second, which skipped frames at 60 fps) and
+  the bound frame, `src/content/mirror.ts` answers with size and subtitles (`src/content/subtitles.ts`) and the
+  picture: as frames packed on the GPU (`RawSender`, Firefox and Chrome, see below) where it can, otherwise as a
+  WebRTC offer, which the rest of this paragraph is about. Its track comes from `src/content/frames.ts`: it polls
+  `new VideoFrame(video)` every 4 ms (`src/content/ticks.ts`: a blob worker's timer, as Chrome throttles a hidden
+  silent page's own timers to one wake-up a second, which mirrored at 1 fps until the tab was heard; where the page's
+  CSP blocks the worker, even for content scripts (YouTube), the page's timer plus ticks from the background over
+  `TICKS_PORT`. Not from the player: drawing pictures delayed its timer by 16 ms or more several times a second, which
+  skipped frames at 60 fps) and
   writes each frame once to a `MediaStreamTrackGenerator`, stamped by `FrameStamps` (`src/core/stamps.ts`) from
   its media time on the wall clock, and repeats it every 250 ms while paused, as copies drawn into a canvas (on some
   machines Chrome passes a frame of the same decoded picture to the sender only once: a paused picture lost while the
@@ -214,7 +216,24 @@ content script (every frame) ── runtime messages ──► background (SyncE
   aren't secure contexts use the port: their relay frame isn't one either, and Firefox refuses it the player's
   (secure) shared worker. A new relay removes relay elements an earlier content script left in the page (the
   extension was updated). Acknowledgements still come over the port.
-- The Firefox player shows the frames with `RawPicture` (`src/player/picture.ts`) and its worker (`raw-worker.ts`),
+- Chrome sends frames the same way wherever the player shows `rgtc`, the page is a secure context and the player is an
+  extension page (`MirrorSource.sendsFrames`; the page player can't reach the hub, its tabs use WebRTC). Measured Dec
+  2026 (GTX 980, YouTube 1440p and kino 1080p, player full screen): frames 7.7 to 8.8 % of a 12-thread CPU all told,
+  hardware H.265 9.2 to 12.2 % (WebRTC's loopback network alone 1.5 to 2 %), software VP9 34 to 41 % (each source tab
+  16 to 17 %), playback alone 3.4 %. Frames also show at the tile's exact size (WebRTC sends quarter-octave steps the
+  player scales again), skip WebRTC's 20 to 25 ms jitter buffer and create no hardware encoders, which have killed
+  pages' decoders. Chrome's extension ports carry JSON only: frames wait for the relay, and if it doesn't get them
+  through (taken out of the page, no acknowledgement) the tab offers WebRTC after all (everything above about encoders,
+  `encodingFor` and the received track holds for that fallback); the player drops the frames' picture
+  for the track then, and the WebRTC connection for frames the other way round. Chrome passes `window.postMessage`
+  between processes through the browser's (2 % of the CPU for two pictures, plus a copy in the relay): there the
+  content script sends the relay a port of its own once (`FrameRelay` `direct`), which the relay's worker hands on to
+  the player's picture (`{ source }`, `RelayOutput`), and the frames go straight from the tab to the player's worker.
+  Firefox's ports go through its parent process and copy in the sending thread, so it keeps the relay's worker
+  posting. `relay.html` is web-accessible in Chrome with `use_dynamic_url` (an id per session, so that pages can't
+  find the extension): `getURL` gives that URL, but the document has the extension's own origin, which `postMessage`
+  must name.
+- The player shows the frames with `RawPicture` (`src/player/picture.ts`) and its worker (`raw-worker.ts`),
   which gets the relay's port itself: each frame is uploaded to WebGL textures when it comes (one set of planes per
   frame waiting, so showing one is only a draw), converted on the GPU and paced by the shared `Painter`
   (`src/player/painter.ts`) in the worker's own animation frames. Nothing is read back.
@@ -240,6 +259,17 @@ content script (every frame) ── runtime messages ──► background (SyncE
   refocus their own elements on play/pause) and mounts the host inside a page's open modal dialog (Apple TV: the rest
   of the page, top layer included, is inert). Playwright can't see into the closed root; drive it through the CDP
   accessibility snapshot.
+- The page player's pictures: Chrome's come over WebRTC (no frames token: a content script can't reach the hub). In
+  Firefox each picture a tab sends as frames is a frame of the extension's (`frames.html`, web-accessible; `FramesHost`
+  in `src/player/frames-host.ts`), which runs `raw-worker.ts` on a canvas of its own and takes the frames from the hub
+  under the picture's token itself: content scripts can't start the extension's workers (a worker URL resolves against
+  the page) nor reach its shared worker. Don't hand the page player's canvas to such a frame's worker instead
+  (`transferControlToOffscreen` and `postMessage`): Firefox drew it, but showed the new pictures only while the page
+  around it repainted (2 to 3 s of controls fading, then a still). Tiles move pictures with `moveBefore` (`place` and
+  `clear` in `frames-host.ts`), and a frame picture no tile shows waits in the player's root (`park`): a frame taken out
+  of the page reloads, and its relay is gone then. Messages to the frames carry a key from their address (the page
+  posts to them too); they answer with what the worker tells (acknowledgements, frames shown), which the page may
+  read.
 - While a page player is subscribed, the hub decorates its tab through the top frame's agent (`decorate-tab`,
   `src/content/tab-look.ts`): title "Unison Player in {page title}", favicon composed as an SVG (`src/core/tab-icon.ts`)
   from Unison's icon and the page's favicon, fetched by the background into a `data:` URL. Undone on the player port's
@@ -273,8 +303,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
 - Firefox has no Chrome-style side panel (the sidebar is used). Its pictures go to the player uncompressed, about
   1.5 bytes per pixel shown per frame: larger or faster pictures than the byte budget allows (1440p at 24 fps fits,
   4K at 24 fps doesn't) are sent smaller. Without WebGL 2 it falls back to `mozCaptureStream`, which silences the
-  element, so the content script plays the captured sound back in the tab. The page player isn't handled in Firefox
-  yet.
+  element, so the content script plays the captured sound back in the tab.
 - Cross-origin videos whose server allows CORS are loaded again when the player first shows them: a short buffering,
   which holds the others for a moment. Should the page load a video from a server without CORS into that element
   later, its first load fails and the element is loaded again as the page asked. Servers that need cookies for CORS
@@ -288,11 +317,11 @@ content script (every frame) ── runtime messages ──► background (SyncE
   50 ms), plus the screen's own delay. Without a hardware encoder, large pictures (4K full screen) can fall below the
   original frame rate, and cost far more: software VP9 for 2560 × 1440 plus 1616 × 848 at 24 fps took each source
   tab 16 to 17 % of a 12-thread CPU (35 to 42 % all told, against 8 to 10 % with hardware H.265). Firefox's frames in
-  blocks (`rgtc`) cost 5 % on top of playback: a fallback for Chrome without a hardware encoder, not built yet.
-- Chrome sends pictures in quarter-octave steps (`encodingFor`), so the player scales them once more (2560 × 1440 into
-  a 2460 × 1384 tile): softer than Firefox's pixel-for-pixel frames. Sending the exact size would reconfigure the
-  encoder at every settled resize, and new hardware encoders kill pages' decoders (three player reloads in a minute
-  left kino's video with `PIPELINE_ERROR_DECODE: Failed to acquire key mutex`).
+  blocks (`rgtc`) cost 5 % on top of playback; Chrome sends those too (see above), WebRTC only as the fallback.
+- Over the WebRTC fallback, Chrome sends pictures in quarter-octave steps (`encodingFor`), so the player scales them
+  once more (2560 × 1440 into a 2460 × 1384 tile). Sending the exact size would reconfigure the encoder at every
+  settled resize, and new hardware encoders kill pages' decoders (three player reloads in a minute left kino's video
+  with `PIPELINE_ERROR_DECODE: Failed to acquire key mutex`).
 
 ## UI
 - `src/components/ui/` contains generated shadcn-vue components. If the `shadcn-vue` CLI fails (e.g. behind
@@ -316,6 +345,9 @@ content script (every frame) ── runtime messages ──► background (SyncE
   delays seeks by 2.5 s. `?name=x` sets the page title to `Fixture x`. `?subs=track` adds a showing WebVTT track,
   `?subs=dom` subtitles drawn in animation frames next to a disabled `<track id="player-subtitles-0">`. Chrome
   fills `activeCues` of a paused video only once its time changes.
+- Playwright's Chromium (WSL, no GPU) has WebGL 2 with RGTC (no hardware encoder): its tabs send frames like any
+  Chrome's, and WebRTC only where a test takes the relay away (`frames the page keeps from the player go over WebRTC
+  instead`) and for the page player (`embed.spec.ts`).
 - Playwright pages are all visible (its focus emulation keeps every attached page visible), so the background-tab
   picture freeze ("Show picture") is not covered. To measure mirroring with a really hidden source tab, launch
   Chromium yourself with `--remote-debugging-port` under `xvfb-run` and drive it over raw CDP, which doesn't change
@@ -375,6 +407,10 @@ content script (every frame) ── runtime messages ──► background (SyncE
   show 6 and 7 refreshes per frame, as in Chrome. Firefox's `performance.now()` has 1 ms steps in content scripts and
   extension pages. Latency across processes: stamp frames with `performance.timeOrigin + performance.now()` (one clock
   for all processes, within a millisecond).
+- What Firefox shows on screen: its capture tools (`tabs.captureTab`, DevTools screenshots) miss worker-drawn canvases
+  in web pages (black even where a picture shows), so check the real screen (see `AGENTS.local.md` for the Windows
+  scripts): two grabs a second apart differ where a picture plays, and hashing rapid grabs of a small area counts the
+  pictures shown per second.
 - Firefox CPU by thread: the Firefox profiler with the `cpu` feature and all threads (`threads: ['*']`) saves a raw
   Gecko profile (JSON) whose samples carry `threadCPUDelta` (ns); summing them per thread, and per nearest label frame
   (`WebGLParent::RecvGetBufferSubData`, `PMessagePort::Msg_PostMessages`, JS functions), shows where mirroring costs.

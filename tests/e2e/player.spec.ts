@@ -496,6 +496,56 @@ test('the tabs send the pictures at the size they are shown at', async ({ contex
   ].every(c => (c as PictureCanvas).frameWidth >= Math.floor(c.clientWidth * devicePixelRatio)))).toBe(true)
 })
 
+/** A player that counts the WebRTC connections it makes. */
+async function openPlayerCountingConnections(context: BrowserContext, extensionId: string) {
+  const page = await context.newPage()
+  await page.addInitScript(() => {
+    const counted = window as unknown as { connections: number }
+    counted.connections = 0
+    const Base = RTCPeerConnection
+    window.RTCPeerConnection = class extends Base {
+      constructor(...args: ConstructorParameters<typeof RTCPeerConnection>) {
+        super(...args)
+        counted.connections++
+      }
+    }
+  })
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto(`chrome-extension://${extensionId}/player.html`)
+  return page
+}
+
+const connections = (player: Page) => player.evaluate(() => (window as unknown as { connections: number }).connections)
+const relays = (page: Page) => page.evaluate(() => document.querySelectorAll('unison-relay').length)
+
+test('the tabs send their pictures as frames through a relay, not over WebRTC', async ({ context, driver, extensionId }) => {
+  const { a, b } = await pair(context, driver, 0)
+  await video.play(a)
+  const player = await openPlayerCountingConnections(context, extensionId)
+  await expect.poll(() => pictures(player), { timeout: 15_000 }).toBe(2)
+  const before = await framesShown(player)
+  await expect.poll(() => framesShown(player)).toBeGreaterThan(before + 2)
+  expect(await connections(player)).toBe(0)
+  expect([await relays(a), await relays(b)]).toEqual([1, 1])
+})
+
+test('frames the page keeps from the player go over WebRTC instead', async ({ context, driver, extensionId }) => {
+  const { a } = await pair(context, driver, 0)
+  await video.play(a)
+  const player = await openPlayerCountingConnections(context, extensionId)
+  await expect.poll(() => pictures(player), { timeout: 15_000 }).toBe(2)
+  // The page takes the relay out: the tab gives up on it and offers WebRTC.
+  await a.evaluate(() => document.querySelector('unison-relay')?.remove())
+  await expect.poll(() => connections(player), { timeout: 15_000 }).toBe(1)
+  await expect.poll(() => pictures(player), { timeout: 15_000 }).toBe(2)
+  const before = await player.evaluate(() => [
+    ...document.querySelectorAll('canvas'),
+  ].map(c => (c as PictureCanvas).framesShown))
+  await expect.poll(() => player.evaluate(() => [
+    ...document.querySelectorAll('canvas'),
+  ].map(c => (c as PictureCanvas).framesShown)).then(now => now.every((n, i) => n > before[i]! + 2))).toBe(true)
+})
+
 test('the popup opens one player tab', async ({ context, driver, extensionId }) => {
   await pair(context, driver)
   const popup = await context.newPage()

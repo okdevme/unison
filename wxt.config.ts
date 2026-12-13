@@ -28,7 +28,7 @@ export default defineConfig({
     action: { default_title: 'Unison' },
     ...(browser === 'firefox'
       ? {
-          web_accessible_resources: ['relay.html'],
+          web_accessible_resources: ['relay.html', 'frames.html'],
           browser_specific_settings: {
             gecko: {
               id: 'unison@extension',
@@ -39,6 +39,15 @@ export default defineConfig({
             },
           },
         }
-      : {}),
+      : {
+          // Under an id that changes each session, so that pages can't tell the extension is installed.
+          web_accessible_resources: [
+            {
+              resources: ['relay.html'],
+              matches: ['<all_urls>'],
+              use_dynamic_url: true,
+            },
+          ],
+        }),
   }),
 })

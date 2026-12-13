@@ -1,4 +1,5 @@
 import type { RawFormat } from '@/core/encoding'
+import type { RelayOutput } from '@/entrypoints/relay/worker'
 import { rawLayout } from '@/core/encoding'
 import { Painter, rtpOf } from './painter'
 
@@ -235,6 +236,16 @@ function take({ timestamp, width, height, format, data }: Omit<Extract<RawInput,
   scope.postMessage({ type: 'ack', timestamp })
 }
 
+/** Takes the frames coming through `port`, and through the ports handed on through it (`RelayOutput`). */
+function listen(port: MessagePort): void {
+  port.onmessage = ({ data }: MessageEvent<RelayOutput>) => {
+    if ('source' in data)
+      listen(data.source)
+    else
+      take(data)
+  }
+}
+
 /**
  * Shows the frames of a `RawPicture` in its canvas, paced like a received track's (`Painter`), in its own worker: its
  * animation frames come on time whatever the page is busy with.
@@ -260,7 +271,7 @@ scope.addEventListener('message', (e) => {
       take(message)
       break
     case 'port':
-      message.port.onmessage = (e: MessageEvent<Omit<Extract<RawInput, { type: 'frame' }>, 'type'>>) => take(e.data)
+      listen(message.port)
       break
     case 'hidden':
       hidden = message.hidden

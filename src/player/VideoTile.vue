@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { formatTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { useEmbed } from './embed'
+import { clear, place } from './frames-host'
 import { pictureFor } from './picture'
 import { usePlayer } from './player'
 
@@ -56,6 +57,9 @@ onBeforeUnmount(() => {
   if (placedIn)
     embed!.release(placedIn)
   placedIn = null
+  // Before the tile goes: a frame picture taken out of the page with it would reload.
+  if (host.value && !embedded.value)
+    clear(host.value)
 })
 
 watchPostEffect(() => {
@@ -63,10 +67,11 @@ watchPostEffect(() => {
     return
   const stream = props.mirror?.stream
   const el = stream && pictureFor(stream)
+  // Moved, not reinserted: a frame picture (the page player in Firefox) would reload.
   if (host.value && el && el.parentElement !== host.value)
-    host.value.replaceChildren(el)
+    place(host.value, el)
   else if (host.value && !el)
-    host.value.replaceChildren()
+    clear(host.value)
   if (el instanceof HTMLVideoElement && el.paused)
     el.play().catch(() => {})
 })

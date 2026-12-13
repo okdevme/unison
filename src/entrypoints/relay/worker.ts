@@ -1,9 +1,16 @@
 import type { RawFrame } from '@/content/relay'
 
-/** Messages to the relay's worker: the port to the player once the hub handed it over, and the frames. */
+/**
+ * Messages to the relay's worker: the port to the player once the hub handed it over, and the frames, or the port the
+ * content script sends them through, to hand on to the player.
+ */
 export type RelayInput
   = | { port: MessagePort }
     | { frame: RawFrame }
+    | { source: MessagePort }
+
+/** What the player's picture gets through its port: frames, or a port more frames come through. */
+export type RelayOutput = RawFrame | { source: MessagePort }
 
 const scope = globalThis as unknown as {
   addEventListener: (type: 'message', listener: (e: MessageEvent<RelayInput>) => void) => void
@@ -11,12 +18,20 @@ const scope = globalThis as unknown as {
 
 let port: MessagePort | null = null
 let waiting: RawFrame | null = null
+let source: MessagePort | null = null
 
 function pass(frame: RawFrame): void {
   if (port)
-    port.postMessage(frame, [frame.data])
+    port.postMessage(frame satisfies RelayOutput, [frame.data])
   else
     waiting = frame
+}
+
+function handOn(): void {
+  if (port && source) {
+    port.postMessage({ source } satisfies RelayOutput, [source])
+    source = null
+  }
 }
 
 /**
@@ -31,6 +46,11 @@ scope.addEventListener('message', ({ data }) => {
     waiting = null
     if (frame)
       pass(frame)
+    handOn()
+  }
+  else if ('source' in data) {
+    source = data.source
+    handOn()
   }
   else {
     pass(data.frame)

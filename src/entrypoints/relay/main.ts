@@ -3,9 +3,10 @@ import type { RawFrame } from '@/content/relay'
 
 /**
  * Passes the frames the content script of this page posts (`FrameRelay`) on to the Unison Player's picture, through
- * the port the hub (`public/frames-hub.js`) hands over for the token in this page's address. Only messages of the page
- * this frame is in, with that token, are passed on. Firefox runs this frame in the page's process, on its main thread:
- * a worker (`worker.ts`) posts the frames to the player.
+ * the port the hub (`public/frames-hub.js`) hands over for the token in this page's address, or hands on the port the
+ * content script sends them through (`direct`, Chrome). Only messages of the page this frame is in, with that token,
+ * are taken. Firefox runs this frame in the page's process, on its main thread: a worker (`worker.ts`) posts the frames
+ * to the player.
  */
 const token = location.hash.slice(1)
 const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
@@ -22,8 +23,11 @@ hub.port.onmessage = ({ ports }) => {
 }
 hub.port.postMessage({ claim: token })
 
-addEventListener('message', (e: MessageEvent<{ token?: string, frame?: RawFrame }>) => {
-  if (e.source !== parent || !token || e.data?.token !== token || !e.data.frame)
+addEventListener('message', (e: MessageEvent<{ token?: string, frame?: RawFrame, port?: MessagePort }>) => {
+  if (e.source !== parent || !token || e.data?.token !== token)
     return
-  send({ frame: e.data.frame }, [e.data.frame.data])
+  if (e.data.frame)
+    send({ frame: e.data.frame }, [e.data.frame.data])
+  else if (e.data.port)
+    send({ source: e.data.port }, [e.data.port])
 })

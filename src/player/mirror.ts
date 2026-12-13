@@ -7,11 +7,12 @@ import { onScopeDispose, shallowReactive, watch, watchEffect } from 'vue'
 import { browser } from 'wxt/browser'
 import { MIRROR_PORT, MIRROR_RELAY_PORT } from '@/core/protocol'
 import { relayPort } from './frames'
+import { FramesHost } from './frames-host'
 import { rawFormats, RawPicture } from './picture'
 
 /** The picture of a video in Unison, received from its tab. */
 export interface Mirror {
-  /** The received track, or the frames the tab sends over the port (Firefox). */
+  /** The received track (WebRTC), or the frames the tab sends (`RawPicture`). */
   stream: MediaStream | RawPicture | null
   /** Why the picture cannot be shown. */
   issue: MirrorIssue | null
@@ -68,6 +69,8 @@ class MirrorSink {
     readonly frameId: number,
     private readonly state: Mirror,
     private readonly view: () => Size,
+    /** Where frames are shown in a page (the page player in Firefox), null where the player shows them itself. */
+    private readonly host: FramesHost | null = null,
   ) {
     this.connect()
   }
@@ -125,7 +128,11 @@ class MirrorSink {
         return
       }
       if (event.type === 'relay') {
-        if (this.port === port && !this.stopRelay) {
+        // The host takes the relayed frames itself.
+        if (this.port === port && this.host) {
+          this.picture()
+        }
+        else if (this.port === port && !this.stopRelay) {
           const relay = relayPort(this.token)
           this.stopRelay = relay.stop
           this.picture().receive(relay.port)
@@ -140,12 +147,19 @@ class MirrorSink {
       if (this.port === port)
         this.reconnect()
     })
-    this.token = crypto.randomUUID()
+    // The page player (a content script) can't reach the hub that hands it relayed frames, but its host can (Firefox);
+    // without one, its tabs use WebRTC.
+    const relayed = !!browser.tabs?.connect || !!this.host
+    this.token = relayed
+      ? crypto.randomUUID()
+      : ''
     this.post({
       type: 'start',
       participantId: this.participantId,
-      frames: this.token,
-      formats: rawFormats(),
+      frames: this.token || undefined,
+      formats: relayed
+        ? rawFormats()
+        : undefined,
     })
     this.postView()
   }
@@ -169,6 +183,8 @@ class MirrorSink {
       const receiver = e.receiver as RTCRtpReceiver & { jitterBufferTarget?: number | null }
       if ('jitterBufferTarget' in receiver)
         receiver.jitterBufferTarget = 0
+      // Frames that didn't get through the relay come this way instead (Chrome).
+      this.stopFrames()
       this.state.stream = new MediaStream([e.track])
     })
     pc.addEventListener('connectionstatechange', () => {
@@ -215,9 +231,19 @@ class MirrorSink {
     this.picture().frame(frame)
   }
 
+  private stopFrames(): void {
+    this.stopRelay?.()
+    this.stopRelay = null
+    this.frames?.close()
+    this.frames = null
+  }
+
+  /** The picture of a tab that sends frames: it doesn't send them over WebRTC as well. */
   private picture(): RawPicture {
     if (!this.frames) {
-      this.frames = new RawPicture(request => this.post(request))
+      this.pc?.close()
+      this.pc = null
+      this.frames = new RawPicture(request => this.post(request), this.host, this.token)
       this.state.stream = this.frames
       this.delay = RETRY_MS
     }
@@ -244,10 +270,7 @@ class MirrorSink {
     }
     this.pc?.close()
     this.pc = null
-    this.stopRelay?.()
-    this.stopRelay = null
-    this.frames?.close()
-    this.frames = null
+    this.stopFrames()
     this.state.stream = null
     this.state.frozen = false
     this.state.subtitles = null
@@ -295,6 +318,14 @@ export function useMirrors(
     sinks.delete(id)
   }
 
+  let host: FramesHost | null = null
+  /** The frame showing pictures sent as frames in a page, made once the first is needed. */
+  const framesHost = () => {
+    if (embed && !host && FramesHost.needed())
+      host = new FramesHost(embed.root)
+    return host
+  }
+
   watch(participants, (list) => {
     const present = new Set(list.map(p => p.id))
     for (const id of [
@@ -335,7 +366,7 @@ export function useMirrors(
       if (sink && (!live || sink.tabId !== p.tabId || sink.frameId !== p.frameId))
         stop(p.id)
       if (live && !sinks.has(p.id))
-        sinks.set(p.id, new MirrorSink(p.id, p.tabId!, p.frameId, state, () => viewOf(p.id)))
+        sinks.set(p.id, new MirrorSink(p.id, p.tabId!, p.frameId, state, () => viewOf(p.id), framesHost()))
     }
   }, { immediate: true })
 
@@ -363,6 +394,7 @@ export function useMirrors(
       ...sinks.keys(),
     ])
       stop(id)
+    host?.dispose()
   })
   return mirrors
 }

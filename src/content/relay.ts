@@ -25,15 +25,31 @@ const own = new WeakSet<Element>()
 export class FrameRelay {
   private readonly host = document.createElement('unison-relay')
   private readonly frame = document.createElement('iframe')
+  /**
+   * Chrome serves the relay under an id of the session's (`use_dynamic_url`), so that pages can't find the extension by
+   * its URL; the document it loads has the extension's origin all the same.
+   */
+  private readonly url = browser.runtime.getURL('/relay.html' as '/')
   private readonly origin = new URL(browser.runtime.getURL('/')).origin
   /** Until the relay page loads, the frame holds an empty document of the page's own. */
   private loaded = false
+  /** The port the frames go through, once handed to the relay (`direct`). */
+  private channel: MessageChannel | null = null
 
-  constructor(private readonly token: string) {
+  constructor(
+    private readonly token: string,
+    /**
+     * Send the frames through a port of their own that the relay hands on to the player, rather than through the relay.
+     * Chrome passes messages between the windows of two processes through the browser's (2 % of a 12-thread CPU for
+     * two pictures), its ports go straight from one to the other. Firefox's ports go through the parent process too, and
+     * a port's message is copied in the sending thread: there the relay's worker posts them, off the page's.
+     */
+    private readonly direct = false,
+  ) {
     const root = this.host.attachShadow({ mode: 'closed' })
     this.host.style.display = 'none'
     this.frame.addEventListener('load', () => this.loaded = true)
-    this.frame.src = `${browser.runtime.getURL('/relay.html' as '/')}#${token}`
+    this.frame.src = `${this.url}#${token}`
     root.append(this.frame)
     for (const left of document.querySelectorAll('unison-relay')) {
       if (!own.has(left))
@@ -53,11 +69,20 @@ export class FrameRelay {
       return 'gone'
     if (!this.loaded)
       return 'loading'
-    target.postMessage({ token: this.token, frame }, this.origin)
+    if (!this.direct) {
+      target.postMessage({ token: this.token, frame }, this.origin)
+      return 'sent'
+    }
+    if (!this.channel) {
+      this.channel = new MessageChannel()
+      target.postMessage({ token: this.token, port: this.channel.port2 }, this.origin, [this.channel.port2])
+    }
+    this.channel.port1.postMessage(frame)
     return 'sent'
   }
 
   dispose(): void {
+    this.channel?.port1.close()
     this.host.remove()
   }
 }
