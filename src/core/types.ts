@@ -26,6 +26,8 @@ export interface Candidate {
   currentTime: number
   paused: boolean
   readyState: number
+  /** A streaming player is still loading its initial position. */
+  loadingFirstFrame?: boolean
 }
 
 /** Periodic playback snapshot sent by a bound content script. */

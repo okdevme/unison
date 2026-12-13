@@ -2,6 +2,8 @@ import type { RawFrame } from './relay'
 import type { RawFormat, Size } from '@/core/encoding'
 import type { MirrorIssue } from '@/core/protocol'
 import { FrameRate, rawMaxPixels, rawSizeFor } from '@/core/encoding'
+import { FrameStamps } from '@/core/stamps'
+import { pollsFrames } from './frames'
 import { FrameGrabber } from './grabber'
 import { ticks } from './ticks'
 
@@ -20,7 +22,7 @@ const STUCK_COUNTER_MS = 300
 const HAVE_CURRENT_DATA = 2
 
 /**
- * Sends the picture of a video to the Unison Player in the browsers without Chrome's breakout box (Firefox), each frame
+ * Sends the picture of a video to the Unison Player in Chrome and Firefox, each frame
  * once as the element shows it, without a video encoder: scaled to the size shown and packed on the GPU (`FrameGrabber`)
  * into `format` (BC4/BC5 blocks the player's GPU decodes, or I420), read back and passed on (`send`: through a
  * `FrameRelay`, or over the mirror port). Release Firefox gives extensions no hardware encoder (WebCodecs encodes in the
@@ -60,6 +62,11 @@ export class RawSender {
   private countedAt = 0
   private grabbedAt = Number.NEGATIVE_INFINITY
   private lastStamp = 0
+  private readonly stamps = pollsFrames()
+    ? new FrameStamps('raw')
+    : null
+
+  private mediaTime = Number.NaN
   /** Set while the picture can't be read: nothing is tried until `retry`. */
   private blocked = false
   private readonly abort = new AbortController()
@@ -137,11 +144,46 @@ export class RawSender {
       return
     if (video.readyState < HAVE_CURRENT_DATA || video.videoWidth <= 0 || video.videoHeight <= 0)
       return
-    if (!this.due(now))
-      return
     if ((grabber?.busy ?? 0) >= MAX_GRABS || this.inFlight.length >= MAX_IN_FLIGHT)
       return
-    this.grab(now)
+    const frame = this.stamps && !video.paused && !video.mediaKeys && !video.srcObject
+      ? this.currentFrame()
+      : null
+    if (!frame || !this.stamps) {
+      if (this.due(now))
+        this.grab(now)
+      return
+    }
+    // The element can advance between checking the timestamp and uploading the texture.
+    // Upload the exact picture we stamped, including when two ticks straddle a refresh.
+    try {
+      const media = frame.timestamp
+      const stamp = this.stamps.stamp(media, video.playbackRate, now * 1000)
+      if (stamp === null && !this.forced)
+        return
+      if (media > this.mediaTime && video.playbackRate > 0)
+        this.rate.frames(1, (media - this.mediaTime) / (1000 * video.playbackRate))
+      this.mediaTime = media
+      this.grab(now, stamp ?? now * 1000, frame)
+    }
+    finally {
+      frame.close()
+    }
+  }
+
+  /**
+   * Chrome updates a hidden, silent video's frame counter in bursts up to 250 ms apart.
+   * Reading the picture keeps it decoding and gives its actual media time. Firefox reads
+   * the pixels back for VideoFrame(video), so keep using its counter.
+   */
+  private currentFrame(): VideoFrame | null {
+    try {
+      return new VideoFrame(this.video)
+    }
+    catch {
+      // Let the grabber report unreadable frames and handle CORS as usual.
+      return null
+    }
   }
 
   /** Whether the element shows a frame that wasn't sent yet. */
@@ -163,7 +205,7 @@ export class RawSender {
     return video.paused && now - this.grabbedAt >= REPEAT_MS
   }
 
-  private grab(now: number): void {
+  private grab(now: number, stamp = now * 1000, frame?: VideoFrame): void {
     const video = this.video
     const source = { width: video.videoWidth, height: video.videoHeight }
     const sameSource = this.source?.width === source.width && this.source?.height === source.height
@@ -180,7 +222,7 @@ export class RawSender {
     let pending: ReturnType<FrameGrabber['grab']>
     try {
       grabber ??= this.grabber = new FrameGrabber()
-      pending = grabber.grab(video, size, this.format)
+      pending = grabber.grab(frame ?? video, size, this.format)
     }
     catch (error) {
       this.grabber?.dispose()
@@ -195,8 +237,8 @@ export class RawSender {
     this.grabbedAt = now
     this.frames = this.counted
     this.time = video.currentTime
-    // Stamped with when the frame was taken, µs, strictly increasing.
-    const timestamp = Math.max(Math.round(now * 1000), this.lastStamp + 1)
+    // Acknowledgements need strictly increasing timestamps, even across pauses and seeks.
+    const timestamp = Math.max(Math.round(stamp), this.lastStamp + 1)
     this.lastStamp = timestamp
     this.inFlight.push({ timestamp, at: now })
     void pending.then((grab) => {

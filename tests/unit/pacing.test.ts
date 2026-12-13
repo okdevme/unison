@@ -310,3 +310,45 @@ describe('frameSchedule with capture times', () => {
     expect(even(shown(arrivals, paced, 0.5).slice(420), FRAME / 1000)).toBeGreaterThan(0.97)
   })
 })
+
+describe('raw frame timing', () => {
+  it('keeps 60 fps draws on cadence through an isolated late upload', () => {
+    const schedule = new FrameSchedule('raw')
+    const times = Array.from({ length: 600 }, (_, i) => {
+      const capture = i * 1000 / 60
+      // Frame 300 arrives just before the next one, which is itself late.
+      const delay = i === 300
+        ? 32
+        : i === 301
+          ? 16
+          : i % 4
+      return schedule.due(capture + delay, i * 1500) - capture
+    })
+    expect(times[300]).toBeGreaterThanOrEqual(32)
+    for (const lag of times.slice(301)) {
+      expect(lag).toBeGreaterThan(21)
+      expect(lag).toBeLessThan(26)
+    }
+  })
+
+  it('keeps film frames evenly spaced when a picture arrives early and after a gap', () => {
+    const raw = new FrameSchedule('raw')
+    const due = Array.from({ length: 300 }, (_, i) => {
+      const capture = i * 1000 / 24 + (i >= 200
+        ? 1000
+        : 0)
+      const arrival = capture + (i === 100
+        ? 0
+        : 25)
+      const time = raw.due(arrival, Math.round(capture * 90))
+      expect(time).toBeGreaterThanOrEqual(arrival)
+      expect(time - arrival).toBeLessThanOrEqual(50)
+      return time
+    })
+    for (const [i, delta] of deltas(due).entries()) {
+      expect(delta).toBeCloseTo(1000 / 24 + (i === 199
+        ? 1000
+        : 0), 2)
+    }
+  })
+})

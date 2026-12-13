@@ -1,6 +1,7 @@
 import type { RawFormat } from '@/core/encoding'
 import type { RelayOutput } from '@/entrypoints/relay/worker'
 import { rawLayout } from '@/core/encoding'
+import { FrameSchedule } from '@/core/pacing'
 import { Painter, rtpOf } from './painter'
 
 /** Messages to the worker of a `RawPicture`. */
@@ -264,7 +265,7 @@ scope.addEventListener('message', (e) => {
           width: frame.set.width,
           height: frame.set.height,
         })
-      }, () => hidden)
+      }, () => hidden, new FrameSchedule('raw'))
       break
     }
     case 'frame':

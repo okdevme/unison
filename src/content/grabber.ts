@@ -248,27 +248,34 @@ export class FrameGrabber {
    * Start reading the current picture of `video` at `size` (even sides), packed in `format`. Resolves once it is read
    * back by `poll`, or null if it was dropped. Throws a SecurityError for a cross-origin video.
    */
-  grab(video: HTMLVideoElement, size: Size, format: RawFormat = 'i420'): Promise<Grab | null> {
+  grab(video: HTMLVideoElement | VideoFrame, size: Size, format: RawFormat = 'i420'): Promise<Grab | null> {
     const gl = this.gl
     const { width, height } = size
-    const source = { width: video.videoWidth, height: video.videoHeight }
+    const source = 'videoWidth' in video
+      ? { width: video.videoWidth, height: video.videoHeight }
+      : { width: video.displayWidth, height: video.displayHeight }
     gl.bindTexture(gl.TEXTURE_2D, this.video)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video)
 
-    this.scaled = this.target(this.scaled, width, height)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.scaled.framebuffer)
-    gl.viewport(0, 0, width, height)
-    gl.useProgram(this.scale)
-    gl.uniform1i(gl.getUniformLocation(this.scale, 'video'), 0)
-    gl.uniform2f(gl.getUniformLocation(this.scale, 'scale'), source.width / width, source.height / height)
-    gl.uniform2i(gl.getUniformLocation(this.scale, 'source'), source.width, source.height)
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    // At native size the packing shader can read the video texture directly.
+    let picture = this.video
+    if (width !== source.width || height !== source.height) {
+      this.scaled = this.target(this.scaled, width, height)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.scaled.framebuffer)
+      gl.viewport(0, 0, width, height)
+      gl.useProgram(this.scale)
+      gl.uniform1i(gl.getUniformLocation(this.scale, 'video'), 0)
+      gl.uniform2f(gl.getUniformLocation(this.scale, 'scale'), source.width / width, source.height / height)
+      gl.uniform2i(gl.getUniformLocation(this.scale, 'source'), source.width, source.height)
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+      picture = this.scaled.texture
+    }
 
     const rows = Math.ceil(rawLayout(format, size).bytes / ROW_BYTES)
     this.packed = this.target(this.packed, PACKED_WIDTH, rows)
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.packed.framebuffer)
     gl.viewport(0, 0, PACKED_WIDTH, rows)
-    gl.bindTexture(gl.TEXTURE_2D, this.scaled.texture)
+    gl.bindTexture(gl.TEXTURE_2D, picture)
     if (format === 'rgtc') {
       const pack = this.packRgtc
       const blocks = (side: number) => Math.ceil(side / 4)

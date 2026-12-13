@@ -39,6 +39,10 @@ const ARRIVAL_LAG_OUTLIERS = 2
 const EARLIEST_WINDOW = 120
 /** The picture is watched next to the sound of its tab: frames later than this are shown as they come. */
 const MAX_LAG = 50
+/** Local pictures are drawn this far after their typical arrival, in ms. */
+const RAW_LAG = 22
+/** Limit each timing correction to a fraction of a refresh, in ms. */
+const RAW_STEP = 1
 /** Share of the excess lag dropped per frame once frames come more evenly again. */
 const LAG_DECAY = 0.02
 /**
@@ -215,12 +219,16 @@ export class FrameSchedule {
   /** When the stall frames are coming in began, if they are. */
   private stall: number | null = null
 
+  constructor(private readonly mode: 'track' | 'raw' = 'track') {}
+
   /** When to show a frame arriving at `arrival` (ms), stamped `rtp` by its sender if known. */
   due(arrival: number, rtp?: number | null): number {
     const captured = rtp !== undefined && rtp !== null
     const grid = captured
       ? this.captureGrid(arrival, this.clock.at(rtp))
       : this.pacer.next(arrival)
+    if (this.mode === 'raw' && captured)
+      return this.rawDue(arrival, grid)
     const late = arrival - grid
     // Frames are held at most `MAX_LAG` beyond the earliest of the latest of them. Later ones came in a stall, and the
     // frames held up by it come in a burst until they are on time again: all of them are shown as they come, without
@@ -251,6 +259,25 @@ export class FrameSchedule {
       ? needed
       : this.lag - (this.lag - needed) * LAG_DECAY)
     return Math.max(arrival, grid + this.lag)
+  }
+
+  /**
+   * Local frames arrive in bursts when a tab wakes up. A single early or late
+   * upload must not shift the cadence of the next several seconds. Track the
+   * median transit time and leave room for jitter. At 60 fps, drawing about
+   * a third of a frame past the next upload keeps the two GPU jobs apart.
+   */
+  private rawDue(arrival: number, grid: number): number {
+    this.late.push(arrival - grid)
+    if (this.late.length > EARLIEST_WINDOW)
+      this.late.shift()
+    const sorted = this.late.toSorted((a, b) => a - b)
+    const typical = sorted[sorted.length >> 1]!
+    const target = typical + RAW_LAG
+    this.lag = this.late.length === 1
+      ? target
+      : this.lag + Math.max(-RAW_STEP, Math.min(RAW_STEP, target - this.lag))
+    return Math.max(arrival, Math.min(arrival + MAX_LAG, grid + this.lag))
   }
 
   /** How late the earliest of the latest frames came: frames are held at most `MAX_LAG` beyond it. */

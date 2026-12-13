@@ -72,8 +72,16 @@ export function rawSizeFor(source: Size, view: Size | null, current?: Size | nul
     Math.sqrt(source.width * source.height / maxPixels),
   )
   const even = (side: number, max: number) => Math.min(max - max % 2, Math.max(MIN_SIDE, Math.ceil(side / 2 - 1e-6) * 2))
-  const width = even(source.width / fit, source.width)
-  const height = even(source.height / fit, source.height)
+  // The tile rounds both sides independently to even device pixels. Fitting it a second
+  // time can lose two pixels on one side, forcing the browser to stretch the whole image.
+  const exact = view && view.width * view.height <= maxPixels
+    && Math.abs(view.width * source.height - view.height * source.width) <= source.width + source.height
+  const width = even(exact
+    ? view.width
+    : source.width / fit, source.width)
+  const height = even(exact
+    ? view.height
+    : source.height / fit, source.height)
   return current?.width === width && current.height === height
     ? current
     : { width, height }

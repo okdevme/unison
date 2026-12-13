@@ -17,7 +17,6 @@ interface Closable { close: () => void }
 export class Painter<T extends Closable> {
   /** Pictures shown so far. */
   shown = 0
-  private readonly schedule = new FrameSchedule()
   private readonly queue: { picture: T, due: number }[] = []
   private raf = 0
   private stopped = false
@@ -27,6 +26,7 @@ export class Painter<T extends Closable> {
     private readonly show: (picture: T, due: number) => void,
     /** Whether the page is hidden: no animation frames come then. */
     private readonly hidden: () => boolean,
+    private readonly schedule = new FrameSchedule(),
   ) {}
 
   /** Show `picture` when it is due, stamped `rtp` by its sender (90 kHz) where known. */

@@ -46,6 +46,14 @@ describe('frameStamps', () => {
       expect(stamps.stamp(p.media, 1, p.now)!).toBeLessThanOrEqual(p.now)
   })
 
+  it('keeps raw media time through an early pickup and resets on a seek', () => {
+    const stamps = new FrameStamps('raw')
+    expect(stamps.stamp(0, 1, 0)).toBe(0)
+    expect(stamps.stamp(42000, 1, 16000)).toBe(42000)
+    expect(stamps.stamp(84000, 1, 90000)).toBe(84000)
+    expect(stamps.stamp(3000000, 1, 100000)).toBe(100000)
+  })
+
   it('scales media times by the playback rate', () => {
     const stamps = new FrameStamps()
     const out = pickUps(120, 0, { rate: 1.25 }).map(p => stamps.stamp(p.media, 1.25, p.now)!)

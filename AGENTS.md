@@ -50,6 +50,9 @@ content script (every frame) ── runtime messages ──► background (SyncE
     every video has finished, the timeline stops, and "Play all again" starts over from the earliest start.
   - Disconnected videos are retried until their tab is closed or they are removed; the others keep playing.
   - Start times are remembered per main video / synced video pair; clearing one forgets it.
+- When restoring a streaming video with automatic preload, wait for the first frame before seeking
+  (`loadingFirstFrame`, `loadeddata`). On Firefox, YouTube could keep fetching only its own resume position
+  after an earlier seek and never load Unison's position. Manual adds and metadata-only preloads don't wait.
 - **Persistence:** tab reloads and SPA navigation away and back rebind the video and align it. After a service worker
   restart, content scripts keep their binding and re-attach. After a browser restart, the session is restored paused
   and videos rebind when their pages are opened again. Closing the main video's tab (or removing it) ends the
@@ -233,6 +236,23 @@ content script (every frame) ── runtime messages ──► background (SyncE
   posting. `relay.html` is web-accessible in Chrome with `use_dynamic_url` (an id per session, so that pages can't
   find the extension): `getURL` gives that URL, but the document has the extension's own origin, which `postMessage`
   must name.
+- Chrome's `RawSender` polls `VideoFrame(video).timestamp` during playback and uses `FrameStamps`. On a hidden
+  muted video, polling only `totalVideoFrames` let the counter jump in bursts about 250 ms apart. Firefox keeps
+  the counter path as reading `VideoFrame` copies the pixels there. Measured Dec 2026 on this machine with a
+  hidden 3840 × 2160 60 fps H.264 testsrc2 clip and a full-screen 2560 × 1440 player: Chrome went from 6.1 to
+  59.5 screen changes/s (8.1% CPU after), Firefox 54.3 to 59.0 across runs (13.2% CPU). Screen samples hashed
+  a 24 px wide stripe across the moving line, CPU samples ran separately for 10 s. These measure 1440p output.
+- Chrome uploads the very `VideoFrame` it stamped. Uploading the element afterwards sometimes picked up the next
+  picture, repeating one and skipping another. `FrameStamps('raw')` lets an early picture keep its media time.
+  `FrameSchedule('raw')` targets 22 ms after the median arrival relative to the capture grid, correcting at most
+  1 ms per picture. A single slow upload used to move subsequent draws onto other uploads for several seconds.
+  Keep WebRTC's separate timing. On Firefox, forcing GPU completion, flushing every upload, drawing immediately,
+  or drawing on a timer instead of animation frames didn't reliably improve the screen cadence.
+- To distinguish a skipped picture from a still scene, encode the frame number as black and white bars and read
+  their centres from the screen. On the 165 Hz display with a hidden, muted 3840 × 2160 H.264 source at 60 fps
+  and a 2560 × 1440 player, screen sampling missed 1 number in 18 s on Chrome and 3–19 in 20 s on Firefox.
+  The worker can draw pictures that screen sampling misses. Check for an overlapping window even if the browser
+  reports focus. With both real Firefox tabs hidden, moving areas of both pictures measured 24 changes/s.
 - The player shows the frames with `RawPicture` (`src/player/picture.ts`) and its worker (`raw-worker.ts`),
   which gets the relay's port itself: each frame is uploaded to WebGL textures when it comes (one set of planes per
   frame waiting, so showing one is only a draw), converted on the GPU and paced by the shared `Painter`

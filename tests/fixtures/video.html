@@ -126,6 +126,21 @@
           tick()
         }
       }
+      // A streaming player can advertise its duration long before it loads its first frame.
+      if (params.has('startup') && sessionStorage.getItem('delayFrames')) {
+        const source = new MediaSource()
+        source.addEventListener('sourceopen', async () => {
+          const bytes = new Uint8Array(await (await fetch('/clock.webm')).arrayBuffer())
+          const cluster = bytes.findIndex((b, i) => b === 0x1F && bytes[i+1] === 0x43 && bytes[i+2] === 0xB6 && bytes[i+3] === 0x75)
+          const buffer = source.addSourceBuffer('video/webm; codecs="vp9"')
+          source.duration = 120
+          buffer.addEventListener('updateend', () => {
+            window.loadFrames = () => buffer.appendBuffer(bytes.slice(cluster))
+          }, { once: true })
+          buffer.appendBuffer(bytes.slice(0, cluster))
+        }, { once: true })
+        video.src = URL.createObjectURL(source)
+      }
       // ?episodes=1: nextEpisode() loads another video into the element, with a duration of its own, as players do
       // when they play the next episode.
       if (params.has('episodes')) {

@@ -132,6 +132,11 @@ describe('rawSizeFor', () => {
     expect(rawSizeFor(uhd, { width: 1940, height: 1091 }, current)).toEqual({ width: 1940, height: 1092 })
   })
 
+  it('keeps independently rounded tile sides pixel for pixel', () => {
+    const view = { width: 1496, height: 784 }
+    expect(rawSizeFor(kino, view)).toEqual(view)
+  })
+
   it('pauses a picture no tile shows', () => {
     expect(rawSizeFor(uhd, { width: 0, height: 0 })).toBeNull()
   })
