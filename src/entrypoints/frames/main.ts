@@ -1,4 +1,3 @@
-import type { FramePictureInput } from '@/player/frames-host'
 import type { RawInput, RawOutput } from '@/player/raw-worker'
 import { relayPort } from '@/player/frames'
 
@@ -13,24 +12,27 @@ const canvas = document.querySelector('canvas')!
 const worker = new Worker(new URL('../../player/raw-worker.ts', import.meta.url), { type: 'module' })
 const offscreen = canvas.transferControlToOffscreen()
 worker.postMessage({ type: 'init', canvas: offscreen } satisfies RawInput, [offscreen])
-if (token) {
-  const relay = relayPort(token)
-  worker.postMessage({ type: 'port', port: relay.port } satisfies RawInput, [relay.port])
-  addEventListener('pagehide', relay.stop)
-}
-
-// Frames taken in and shown, nothing of the pictures: the page may read them too.
-worker.addEventListener('message', ({ data }: MessageEvent<RawOutput>) => parent.postMessage({ output: data }, '*'))
-
 const visibility = () => worker.postMessage({ type: 'hidden', hidden: document.hidden } satisfies RawInput)
 document.addEventListener('visibilitychange', visibility)
 visibility()
 
-addEventListener('message', (e: MessageEvent<FramePictureInput>) => {
-  if (e.source !== parent || !key || e.data?.key !== key)
+addEventListener('message', (e: MessageEvent<{ key?: string }>) => {
+  const port = e.ports[0]
+  if (e.source !== parent || !key || e.data?.key !== key || !port)
     return
-  const input = e.data.input
-  worker.postMessage(input, input.type === 'frame'
-    ? [input.data]
-    : [])
+  worker.onmessage = ({ data }: MessageEvent<RawOutput>) => {
+    if (data.type === 'shown')
+      Object.assign(canvas, { framesShown: data.shown })
+    port.postMessage(data)
+  }
+  port.onmessage = ({ data }: MessageEvent<RawInput>) => {
+    worker.postMessage(data, data.type === 'frame'
+      ? [data.data]
+      : [])
+  }
+  if (token) {
+    const relay = relayPort(token)
+    worker.postMessage({ type: 'port', port: relay.port } satisfies RawInput, [relay.port])
+    addEventListener('pagehide', relay.stop)
+  }
 })

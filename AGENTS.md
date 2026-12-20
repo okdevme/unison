@@ -222,8 +222,8 @@ content script (every frame) ── runtime messages ──► background (SyncE
   aren't secure contexts use the port: their relay frame isn't one either, and Firefox refuses it the player's
   (secure) shared worker. A new relay removes relay elements an earlier content script left in the page (the
   extension was updated). Acknowledgements still come over the port.
-- Chrome sends frames the same way wherever the player shows `rgtc`, the page is a secure context and the player is an
-  extension page (`MirrorSource.sendsFrames`; the page player can't reach the hub, its tabs use WebRTC). Measured Dec
+- Chrome sends frames the same way wherever the player shows `rgtc`, both pages are secure contexts and the
+  relay reaches the player (`MirrorSource.sendsFrames`). Measured Dec
   2026 (GTX 980, YouTube 1440p and kino 1080p, player full screen): frames 7.7 to 8.8 % of a 12-thread CPU all told,
   hardware H.265 9.2 to 12.2 % (WebRTC's loopback network alone 1.5 to 2 %), software VP9 34 to 41 % (each source tab
   16 to 17 %), playback alone 3.4 %. Frames also show at the tile's exact size (WebRTC sends quarter-octave steps the
@@ -282,17 +282,16 @@ content script (every frame) ── runtime messages ──► background (SyncE
   refocus their own elements on play/pause) and mounts the host inside a page's open modal dialog (Apple TV: the rest
   of the page, top layer included, is inert). Playwright can't see into the closed root; drive it through the CDP
   accessibility snapshot.
-- The page player's pictures: Chrome's come over WebRTC (no frames token: a content script can't reach the hub). In
-  Firefox each picture a tab sends as frames is a frame of the extension's (`frames.html`, web-accessible; `FramesHost`
+- The page player's pictures: in Chrome and Firefox each mirrored picture sent as frames uses an extension iframe
+  (`frames.html`, web-accessible; `FramesHost`
   in `src/player/frames-host.ts`), which runs `raw-worker.ts` on a canvas of its own and takes the frames from the hub
   under the picture's token itself: content scripts can't start the extension's workers (a worker URL resolves against
   the page) nor reach its shared worker. Don't hand the page player's canvas to such a frame's worker instead
   (`transferControlToOffscreen` and `postMessage`): Firefox drew it, but showed the new pictures only while the page
   around it repainted (2 to 3 s of controls fading, then a still). Tiles move pictures with `moveBefore` (`place` and
   `clear` in `frames-host.ts`), and a frame picture no tile shows waits in the player's root (`park`): a frame taken out
-  of the page reloads, and its relay is gone then. Messages to the frames carry a key from their address (the page
-  posts to them too); they answer with what the worker tells (acknowledgements, frames shown), which the page may
-  read.
+  of the page reloads, and its relay is gone then. A keyed handshake transfers a private port for worker messages.
+  Replying directly to the page would reveal Chrome's stable extension id in the message origin.
 - While a page player is subscribed, the hub decorates its tab through the top frame's agent (`decorate-tab`,
   `src/content/tab-look.ts`): title "Unison Player in {page title}", favicon composed as an SVG (`src/core/tab-icon.ts`)
   from Unison's icon and the page's favicon, fetched by the background into a `data:` URL. Undone on the player port's
@@ -370,7 +369,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
   fills `activeCues` of a paused video only once its time changes.
 - Playwright's Chromium (WSL, no GPU) has WebGL 2 with RGTC (no hardware encoder): its tabs send frames like any
   Chrome's, and WebRTC only where a test takes the relay away (`frames the page keeps from the player go over WebRTC
-  instead`) and for the page player (`embed.spec.ts`).
+  instead`) or removes it in the page player (`embed.spec.ts`).
 - Playwright pages are all visible (its focus emulation keeps every attached page visible), so the background-tab
   picture freeze ("Show picture") is not covered. To measure mirroring with a really hidden source tab, launch
   Chromium yourself with `--remote-debugging-port` under `xvfb-run` and drive it over raw CDP, which doesn't change

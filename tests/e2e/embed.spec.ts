@@ -330,10 +330,18 @@ test('the player opens in a page showing its video in a modal dialog, and takes 
 })
 
 test('the page player paints the mirrored video beside a protected video', async ({ context, driver }) => {
-  const { a, anchor, follower } = await pair(context, driver, ['main'])
+  const { a, b, anchor, follower } = await pair(context, driver, ['main'])
   await driver.send({ type: 'set-offset', participantId: follower, offset: 0 })
   await driver.send({ type: 'open-player', participantId: anchor })
   await expect.poll(() => embedded(a)).toBe(1)
+  await driver.send({ type: 'play' })
+  await expect.poll(async () => {
+    const picture = a.frames().find(frame => frame.url().includes('/frames.html#'))
+    return picture?.evaluate(() => (document.querySelector('canvas') as HTMLCanvasElement & { framesShown?: number }).framesShown ?? 0)
+  }).toBeGreaterThan(5)
+
+  // Losing the relay should switch to the page player's WebRTC canvas.
+  await b.evaluate(() => document.querySelector('unison-relay')?.remove())
   // The clock fixture has a dark blue background (#1e1b4b). Check a pixel away from the timestamp.
   const cdp = await context.newCDPSession(a)
   try {

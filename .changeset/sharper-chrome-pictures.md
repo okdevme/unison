@@ -2,4 +2,4 @@
 "unison": patch
 ---
 
-Player: Show videos in Chrome sharper, sooner and with less CPU, also on computers that can't encode video in hardware.
+Player: Show sharper pictures with less delay in Chrome, including when watching in a protected video’s tab.

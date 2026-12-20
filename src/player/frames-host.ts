@@ -1,9 +1,6 @@
 import type { RawInput, RawOutput } from './raw-worker'
 import { browser } from 'wxt/browser'
 
-/** Messages to a frame picture (`src/entrypoints/frames/main.ts`), each with the key in its address. */
-export interface FramePictureInput { key: string, input: RawInput }
-
 /** A picture's element that can be put aside instead of taken out of the page, which would reload it. */
 export type Parkable = HTMLElement & { park?: () => void }
 
@@ -53,17 +50,16 @@ export interface FramePicture {
  * reach the shared worker relayed frames come through (`relayPort`), an extension frame can. Each frame draws into a
  * canvas of its own with the worker the player tab uses (`raw-worker.ts`): Firefox showed a canvas handed to another
  * document's worker only as the page around it repainted. Tiles move the frames around with `moveBefore` (`place`),
- * and a frame no tile shows waits in `root`: taken out of the page, a frame reloads. Messages to the frames are out of
- * the page's sight and carry a key it can't read; they tell only what their workers tell (frames taken in and shown),
- * and only their messages are taken.
+ * and a frame no tile shows waits in `root`: taken out of the page, a frame reloads. A key in the frame's address
+ * authenticates the initial message carrying the private port for worker commands and replies.
  */
 export class FramesHost {
   private readonly origin = new URL(browser.runtime.getURL('/')).origin
   private readonly park = document.createElement('div')
 
-  /** In a page (no `tabs`) of Firefox (no breakout box): Chrome's page player takes its pictures over WebRTC. */
+  /** Chrome needs a secure context for the relay. Firefox can also deliver frames over the extension port. */
   static needed(): boolean {
-    return !browser.tabs?.connect && !('MediaStreamTrackProcessor' in globalThis)
+    return !browser.tabs?.connect && (isSecureContext || !('MediaStreamTrackProcessor' in globalThis))
   }
 
   constructor(root: HTMLElement) {
@@ -88,35 +84,19 @@ export class FramesHost {
       if (frame.parentElement !== this.park)
         place(this.park, frame)
     }
-    let loaded = false
-    const waiting: [RawInput, Transferable[]][] = []
-    const send = (input: RawInput, transfer: Transferable[]) => frame.contentWindow?.postMessage(
-      { key, input } satisfies FramePictureInput,
-      this.origin,
-      transfer,
-    )
+    // A window reply would expose Chrome's stable extension id to the site through MessageEvent.origin.
+    const { port1, port2 } = new MessageChannel()
+    port1.onmessage = ({ data }: MessageEvent<RawOutput>) => onOutput(data)
     frame.addEventListener('load', () => {
-      loaded = true
-      for (const [input, transfer] of waiting.splice(0))
-        send(input, transfer)
-    })
-    const onMessage = (e: MessageEvent<{ output?: RawOutput }>) => {
-      if (e.source === frame.contentWindow && e.data?.output)
-        onOutput(e.data.output)
-    }
-    addEventListener('message', onMessage)
+      frame.contentWindow?.postMessage({ key }, this.origin, [port2])
+    }, { once: true })
     frame.src = `${browser.runtime.getURL('/frames.html' as '/')}#${token}.${key}`
     this.park.append(frame)
     return {
       element: frame,
-      post: (input, transfer = []) => {
-        if (loaded)
-          send(input, transfer)
-        else
-          waiting.push([input, transfer])
-      },
+      post: (input, transfer = []) => port1.postMessage(input, transfer),
       close: () => {
-        removeEventListener('message', onMessage)
+        port1.close()
         frame.remove()
       },
     }

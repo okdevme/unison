@@ -69,7 +69,7 @@ class MirrorSink {
     readonly frameId: number,
     private readonly state: Mirror,
     private readonly view: () => Size,
-    /** Where frames are shown in a page (the page player in Firefox), null where the player shows them itself. */
+    /** Where frames are shown in a page (the page player), null where the player shows them itself. */
     private readonly host: FramesHost | null = null,
   ) {
     this.connect()
@@ -147,7 +147,7 @@ class MirrorSink {
       if (this.port === port)
         this.reconnect()
     })
-    // The page player (a content script) can't reach the hub that hands it relayed frames, but its host can (Firefox);
+    // The page player (a content script) can't reach the hub that hands it relayed frames, but its host can;
     // without one, its tabs use WebRTC.
     const relayed = !!browser.tabs?.connect || !!this.host
     this.token = relayed

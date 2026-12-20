@@ -186,8 +186,8 @@ export class MirrorSource {
 
   /**
    * Whether to send the picture as frames rather than over WebRTC: where the page can read its video into WebGL 2, and
-   * frames reach the player. Where ports carry JSON only (Chrome), that takes a relay (`FrameRelay`: a token, which the
-   * page player doesn't give, and a secure context) and blocks (`rgtc`) the player's GPU decodes.
+   * frames reach the player. Where ports carry JSON only (Chrome), that takes a relay (`FrameRelay`: a token
+   * and a secure context) and blocks (`rgtc`) the player's GPU decodes.
    */
   private sendsFrames(): boolean {
     if (!RawSender.supported())
