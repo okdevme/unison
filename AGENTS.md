@@ -15,6 +15,9 @@ too: it holds notes for the local machine and user.
   for users, no internals. When the change is limited to one part of the extension, write it as
   "{Part}: {change}" (e.g. "Player: Show cross-origin videos whose server allows CORS"); parts are Player, Popup,
   Side panel, Panel (both).
+- Changesets describe the net user-visible change from `main`, not each step of branch development. Fixes for bugs
+  introduced on the same branch belong to the original change's changeset, not a separate fix entry. Before adding
+  or keeping a changeset, compare with `main` and remove entries already released there.
 - Commits: Conventional Commits subject (`fix(player): ...`) without a body.
 
 ## Commands
