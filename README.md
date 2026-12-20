@@ -41,11 +41,7 @@
 </p>
 
 <p align="center">
-  <a href="https://chromewebstore.google.com/detail/unison/gldhkhpdcagcgfjglipipfighjgjpdgk"><img src="https://img.shields.io/badge/Chrome_Web_Store-Install-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Get Unison on the Chrome Web Store"></a>
-  <!-- TODO: Firefox Add-ons link -->
-  <img src="https://img.shields.io/badge/Firefox_Add--ons-Coming_soon-FF7139?style=for-the-badge&logo=firefoxbrowser&logoColor=white" alt="Firefox Add-ons: coming soon">
-  <!-- TODO: Microsoft Edge Add-ons link -->
-  <img src="https://img.shields.io/badge/Edge_Add--ons-Coming_soon-0078D7?style=for-the-badge&logo=microsoftedge&logoColor=white" alt="Microsoft Edge Add-ons: coming soon">
+  <a href="https://chromewebstore.google.com/detail/unison/gldhkhpdcagcgfjglipipfighjgjpdgk"><img src="docs/images/chrome-web-store.png" alt="Get Unison on the Chrome Web Store"></a>
 </p>
 
 <p align="center">
