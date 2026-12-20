@@ -265,8 +265,10 @@ test('a video awaiting its offset is started from the player and joins the timel
   await expect.poll(() => video.paused(a)).toBe(false)
 
   const tile = (await player.locator(`[data-slot-id="auto:${follower}"]`).boundingBox())!
+  // The card shown over the hovered video, not the player controls (whose label may still read Play).
+  const card = player.locator('.pointer-events-auto', { hasText: 'Fixture second' })
   await player.mouse.move(tile.x + tile.width / 2, tile.y + tile.height / 2)
-  await player.getByRole('button', { name: 'Play', exact: true }).click()
+  await card.getByRole('button', { name: 'Play', exact: true }).click()
   await expect.poll(() => video.paused(b)).toBe(false)
   await expect.poll(async () => (await driver.state())?.participants.find(p => p.id === follower)?.offset ?? null).not.toBeNull()
 })
