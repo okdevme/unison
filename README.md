@@ -17,8 +17,6 @@
   <img src="https://img.shields.io/badge/Edge_Add--ons-Coming_soon-0078D7?style=for-the-badge&logo=microsoftedge&logoColor=white" alt="Microsoft Edge Add-ons: coming soon">
 </p>
 
-## Getting started
-
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark/screenshot-2-main-video.png">
