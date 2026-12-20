@@ -6,7 +6,7 @@ import { services } from '../content'
 
 <template>
   <ul class="services">
-    <li v-for="s in services" :key="s.name" class="bg-muted/70">
+    <li v-for="s in services" :key="s.id" :data-service="s.id" class="bg-muted/70">
       <img :src="s.icon" alt="">
       {{ s.name }}
     </li>

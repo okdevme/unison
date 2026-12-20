@@ -297,13 +297,15 @@ content script (every frame) ── runtime messages ──► background (SyncE
 Chrome Web Store promo tiles (440×280, 1400×560) and screenshots (1280×800) are Vue scenes in `promo/` that render
 the real UI (`src/ui/UnisonPanel.vue`) with mock state. The README shows transparent renders of both themes
 from `docs/images/{dark,light}/` (`<picture>` by `prefers-color-scheme`): render with `--transparent` for both themes
-and copy them again after re-rendering.
+and copy them again after re-rendering. Its service pills under the description are `--pills` renders of both themes
+in `docs/images/{dark,light}/services/`.
 
 ```sh
 pnpm promo                        # live preview of all scenes at http://localhost:4518
 pnpm promo:render                 # promo/out/dark/*.png
 pnpm promo:render --theme light   # promo/out/light/*.png; pass scene ids to render only those
 pnpm promo:render --transparent    # promo/out/dark-transparent/*.png: no page background (alpha), for the README
+pnpm promo:render --pills          # promo/out/dark-pills/<service>.png: each service pill (2x, alpha), for the README
 ```
 
 - Texts, titles, times, offsets and the player's saved layout: `promo/content.ts`. UI states per step and the

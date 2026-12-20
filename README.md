@@ -10,6 +10,37 @@
 </p>
 
 <p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark/services/youtube.png">
+    <img src="docs/images/light/services/youtube.png" alt="YouTube" height="28">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark/services/netflix.png">
+    <img src="docs/images/light/services/netflix.png" alt="Netflix" height="28">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark/services/prime-video.png">
+    <img src="docs/images/light/services/prime-video.png" alt="Prime Video" height="28">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark/services/hbo-max.png">
+    <img src="docs/images/light/services/hbo-max.png" alt="HBO Max" height="28">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark/services/disney-plus.png">
+    <img src="docs/images/light/services/disney-plus.png" alt="Disney+" height="28">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark/services/paramount-plus.png">
+    <img src="docs/images/light/services/paramount-plus.png" alt="Paramount+" height="28">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark/services/apple-tv.png">
+    <img src="docs/images/light/services/apple-tv.png" alt="Apple TV" height="28">
+  </picture>
+</p>
+
+<p align="center">
   <a href="https://chromewebstore.google.com/detail/unison/gldhkhpdcagcgfjglipipfighjgjpdgk"><img src="https://img.shields.io/badge/Chrome_Web_Store-Install-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Get Unison on the Chrome Web Store"></a>
   <!-- TODO: Firefox Add-ons link -->
   <img src="https://img.shields.io/badge/Firefox_Add--ons-Coming_soon-FF7139?style=for-the-badge&logo=firefoxbrowser&logoColor=white" alt="Firefox Add-ons: coming soon">

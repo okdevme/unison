@@ -95,13 +95,16 @@ export const playerLayout = {
   ],
 }
 
-/** Supported streaming services, as listed in the banner. Icons are files in `promo/assets/services/`, shown round. */
+/**
+ * Supported streaming services, as listed in the banner. Icons are files in `promo/assets/services/`, shown round.
+ * `id` names the pill's file in `--pills` renders.
+ */
 export const services = [
-  { name: 'YouTube', icon: youtube },
-  { name: 'Netflix', icon: netflix },
-  { name: 'Prime Video', icon: primeVideo },
-  { name: 'HBO Max', icon: hboMax },
-  { name: 'Disney+', icon: disneyPlus },
-  { name: 'Paramount+', icon: paramountPlus },
-  { name: 'Apple TV', icon: appleTv },
+  { id: 'youtube', name: 'YouTube', icon: youtube },
+  { id: 'netflix', name: 'Netflix', icon: netflix },
+  { id: 'prime-video', name: 'Prime Video', icon: primeVideo },
+  { id: 'hbo-max', name: 'HBO Max', icon: hboMax },
+  { id: 'disney-plus', name: 'Disney+', icon: disneyPlus },
+  { id: 'paramount-plus', name: 'Paramount+', icon: paramountPlus },
+  { id: 'apple-tv', name: 'Apple TV', icon: appleTv },
 ] as const
