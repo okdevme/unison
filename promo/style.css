@@ -24,11 +24,11 @@ body {
 }
 
 .store-surface {
-  background: linear-gradient(125deg, #ffffff, #f2f0f7 60%, #e9edf0);
+  background: #FFF;
 }
 
 .dark .store-surface {
-  background: linear-gradient(125deg, #1c1b24, #15151c 60%, #171e23);
+  background: #000;
 }
 
 .browser-context {
