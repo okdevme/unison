@@ -4,6 +4,7 @@ import type { TrackInput, TrackOutput } from './track-worker'
 import type { RawFrame } from '@/content/relay'
 import type { RawFormat } from '@/core/encoding'
 import type { MirrorRequest } from '@/core/protocol'
+import { browser } from 'wxt/browser'
 import { frameDrawer, Painter } from './painter'
 
 /** Chrome's breakout box, exposed to windows there only. */
@@ -78,6 +79,11 @@ function paintTrack(track: MediaStreamTrack, Processor: NonNullable<BreakoutBox[
 }
 
 function paintInWorker(frames: ReadableStream<VideoFrame>): PictureCanvas | null {
+  // In a content script the worker URL resolves against the site. Loading fails asynchronously,
+  // after the frames have already been transferred, so keep them in the page player.
+  if (!browser.tabs?.connect)
+    return null
+
   const canvas = pictureCanvas()
   let worker: Worker | null = null
   try {
