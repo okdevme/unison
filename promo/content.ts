@@ -7,11 +7,6 @@ import paramountPlus from './assets/services/paramount-plus.svg'
 import primeVideo from './assets/services/prime-video.png'
 import youtube from './assets/services/youtube.svg'
 
-function favicon(background: string, glyph: string) {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="${background}"/>${glyph}</svg>`
-  return `data:image/svg+xml,${encodeURIComponent(svg)}`
-}
-
 export const brand = {
   name: 'Unison',
   tagline: 'Watch videos in sync across tabs',
@@ -30,12 +25,12 @@ export interface SiteVideo {
 }
 
 export const reaction = {
-  site: 'ReactTube',
-  host: 'reacttube.com',
-  url: 'reacttube.com/watch?v=k7Qx2Lm9',
+  site: 'YouTube',
+  host: 'youtube.com',
+  url: 'youtube.com/watch?v=dQw4w9WgXcQ',
   title: 'First time watching INTERSTELLAR | Movie Reaction',
-  favicon: favicon('#f43f5e', '<path d="M6 4.5v7l5.5-3.5z" fill="#fff"/>'),
-  accent: '#f43f5e',
+  favicon: youtube,
+  accent: '#ff0033',
   duration: 2 * 3600 + 21 * 60 + 5,
   channel: 'The Media Knights',
   subscribers: '579K subscribers',
@@ -43,15 +38,13 @@ export const reaction = {
 } satisfies SiteVideo & Record<string, unknown>
 
 export const movie = {
-  site: 'Streamly',
-  host: 'streamly.tv',
-  url: 'streamly.tv/watch/interstellar',
+  site: 'Netflix',
+  host: 'netflix.com',
+  url: 'netflix.com/watch/70305903',
   title: 'Interstellar',
-  favicon: favicon('#0d9488', '<path d="M5 10.5c1 1 4.5 1.3 5.5-.2 1-1.6-1.8-2.3-3-2.6S5 6.6 5.8 5.4c.9-1.4 3.6-1 4.7-.2" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round"/>'),
-  accent: '#14b8a6',
+  favicon: netflix,
+  accent: '#e50914',
   duration: 3600 + 58 * 60 + 40,
-  meta: ['2024', '1h 58m', 'Sci-Fi', '4K'],
-  synopsis: 'In a dystopian future where Earth has become near-uninhabitable, a team of astronauts embark on a mission to find a new home for humanity.',
 } satisfies SiteVideo & Record<string, unknown>
 
 /** Reaction position at which the movie starts. */

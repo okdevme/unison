@@ -23,7 +23,7 @@ onMounted(() => setTimeout(() => hover(addButton()), 50))
       :url="movie.url"
       extension-active
     >
-      <StreamingPage class="context-page" :time="0" :highlight="highlight" compact />
+      <StreamingPage class="context-page" :time="0" :highlight="highlight" />
       <template #overlay>
         <ExtensionPanel data-popup class="movie-panel" :state="addMovie" :scale="1.55" @highlight="highlight = $event" />
       </template>

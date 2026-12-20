@@ -1,72 +1,57 @@
 <script setup lang="ts">
-import { Bookmark, Play, Search } from '@lucide/vue'
+import { ArrowLeft, Captions, Flag, Gauge, Maximize, Pause, Play, RotateCcw, RotateCw, Volume2 } from '@lucide/vue'
+import { computed } from 'vue'
+import { formatTime } from '@/lib/time'
 import { movie } from '../content'
 import VideoArt from './VideoArt.vue'
 import VideoHighlight from './VideoHighlight.vue'
 
-/** Fake streaming site with the movie. Always dark, like most of them. */
-defineProps<{ time: number, playing?: boolean, highlight?: boolean, compact?: boolean }>()
+/** Streaming site's full-window player with the movie, its controls shown as when paused. */
+const props = defineProps<{ time: number, playing?: boolean, highlight?: boolean }>()
 
-const similar = [
-  '#7c2d12',
-  '#1e3a8a',
-  '#4c1d95',
-  '#134e4a',
-  '#831843',
-  '#3f3f46',
-]
+const progress = computed(() => Math.min(1, props.time / movie.duration))
 </script>
 
 <template>
-  <div class="flex h-full flex-col bg-[#0b0d12] text-zinc-100">
-    <div class="flex h-12 shrink-0 items-center gap-6 px-6 text-sm">
-      <div class="flex items-center gap-1.5 text-base font-extrabold tracking-[0.2em] text-teal-400 uppercase">
-        <img :src="movie.favicon" alt="" class="size-6">
-        {{ movie.site }}
+  <div class="relative h-full overflow-hidden bg-black text-white">
+    <div class="absolute inset-0 flex items-center">
+      <div class="aspect-video w-full">
+        <VideoArt kind="movie" />
       </div>
-      <template v-if="!compact">
-        <span>Movies</span>
-        <span class="text-zinc-400">Series</span>
-        <span class="text-zinc-400">My list</span>
-        <Search class="ml-auto size-4 text-zinc-400" />
-      </template>
+    </div>
+    <VideoHighlight v-if="highlight" />
+
+    <div class="absolute inset-x-0 top-0 flex items-center justify-between bg-gradient-to-b from-black/60 to-transparent px-5 pt-4 pb-10">
+      <ArrowLeft class="size-7" :stroke-width="2.25" />
+      <Flag class="size-6" />
     </div>
 
-    <div class="min-h-0 flex-1" :class="compact ? 'px-3' : 'flex gap-6 px-6'">
-      <div class="min-w-0 flex-1">
-        <div class="relative aspect-video rounded-lg bg-black">
-          <VideoArt kind="movie" :time="time" :duration="movie.duration" :playing="playing" :accent="movie.accent" controls />
-          <VideoHighlight v-if="highlight" />
+    <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-5 pt-16 pb-7">
+      <div class="flex items-center gap-4">
+        <div class="relative h-1 flex-1 bg-white/35">
+          <div class="h-full bg-[#e50914]" :style="{ width: `${100 * progress}%` }" />
+          <div class="absolute top-1/2 size-3.5 -translate-1/2 rounded-full bg-[#e50914]" :style="{ left: `${100 * progress}%` }" />
         </div>
-        <div v-if="compact" class="mt-3 text-sm font-semibold">
-          {{ movie.title }}
-        </div>
+        <span class="text-sm font-medium tabular-nums">{{ formatTime(movie.duration - time) }}</span>
       </div>
-
-      <div v-if="!compact" class="w-80 shrink-0">
-        <div class="text-2xl font-bold">
+      <div class="mt-4 flex items-center gap-6">
+        <Pause v-if="playing" class="size-7 fill-current" />
+        <Play v-else class="size-7 fill-current" />
+        <div class="relative">
+          <RotateCcw class="size-7" :stroke-width="1.75" />
+          <span class="absolute inset-0 grid place-items-center pt-0.5 text-[9px] font-bold">10</span>
+        </div>
+        <div class="relative">
+          <RotateCw class="size-7" :stroke-width="1.75" />
+          <span class="absolute inset-0 grid place-items-center pt-0.5 text-[9px] font-bold">10</span>
+        </div>
+        <Volume2 class="size-7" />
+        <div class="min-w-0 flex-1 truncate text-center text-base font-medium">
           {{ movie.title }}
         </div>
-        <div class="mt-2 flex flex-wrap gap-1.5">
-          <span v-for="m in movie.meta" :key="m" class="rounded bg-white/10 px-2 py-0.5 text-xs text-zinc-300">{{ m }}</span>
-        </div>
-        <p class="mt-3 text-sm leading-relaxed text-zinc-400">
-          {{ movie.synopsis }}
-        </p>
-        <div class="mt-4 flex gap-2">
-          <div class="flex items-center gap-2 rounded-md bg-teal-500 px-4 py-2 text-sm font-semibold text-black">
-            <Play class="size-4 fill-current" /> Resume
-          </div>
-          <div class="flex items-center gap-2 rounded-md bg-white/10 px-4 py-2 text-sm">
-            <Bookmark class="size-4" /> My list
-          </div>
-        </div>
-        <div class="mt-5 text-xs font-semibold tracking-wide text-zinc-400 uppercase">
-          More like this
-        </div>
-        <div class="mt-2 grid grid-cols-3 gap-2">
-          <div v-for="c in similar" :key="c" class="aspect-[2/3] rounded-md" :style="{ background: `linear-gradient(160deg, ${c}, #0b0d12)` }" />
-        </div>
+        <Captions class="size-7" />
+        <Gauge class="size-7" />
+        <Maximize class="size-7" />
       </div>
     </div>
   </div>
