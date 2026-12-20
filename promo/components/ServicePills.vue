@@ -23,16 +23,15 @@ li {
   display: flex;
   align-items: center;
   gap: 0.45em;
-  padding: 0.3em 0.85em 0.3em 0.3em;
+  padding: 0.3em 0.85em 0.3em 0.7em;
   border-radius: 9999px;
   font-weight: 600;
   white-space: nowrap;
   box-shadow: inset 0 0 0 1px var(--border);
 }
 img {
-  width: 1.5em;
-  height: 1.5em;
-  border-radius: 9999px;
-  object-fit: cover;
+  width: 1.2em;
+  height: 1.2em;
+  object-fit: contain;
 }
 </style>
