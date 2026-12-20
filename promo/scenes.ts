@@ -50,3 +50,24 @@ export const scenes: Scene[] = [
     height: 800,
   },
 ]
+
+/**
+ * Where `pnpm promo:render --docs` copies each render, by kind of render and then by scene id (service id for pills,
+ * `*` for any). Folders are relative to the repository; `{theme}` is the rendered theme. Renders not listed stay in
+ * `promo/out/` only.
+ */
+export const docsFolders: Record<'opaque' | 'transparent' | 'pills', Record<string, string>> = {
+  /** Store images: not in the docs. */
+  opaque: {},
+  /** The README's Getting started screenshots. */
+  transparent: {
+    'screenshot-2-main-video': 'docs/images/{theme}',
+    'screenshot-3-add-movie': 'docs/images/{theme}',
+    'screenshot-4-line-up': 'docs/images/{theme}',
+    'screenshot-5-player': 'docs/images/{theme}',
+  },
+  /** The README's service pills under the description. */
+  pills: {
+    '*': 'docs/images/{theme}/services',
+  },
+}

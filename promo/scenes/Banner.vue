@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import icon from '@/assets/icon.svg'
 import { formatTime } from '@/lib/time'
+import ServicePills from '../components/ServicePills.vue'
 import VideoArt from '../components/VideoArt.vue'
 import { brand, movie, reaction } from '../content'
 
@@ -38,11 +39,7 @@ const screens = [
         <p class="description text-muted-foreground">
           {{ brand.description }}
         </p>
-        <!-- <ul class="features">
-          <li v-for="f in brand.features" :key="f" class="bg-muted/70">
-            {{ f }}
-          </li>
-        </ul> -->
+        <ServicePills class="services-row" />
       </div>
       <div class="art-box">
         <div class="art">
@@ -106,23 +103,16 @@ const screens = [
 
 .description {
   margin: 0.8em auto 0;
-  max-width: 34em;
+  /* max-width: 34em; */
   font-size: 2.6cqh;
   line-height: 1.4;
   text-wrap: balance;
 }
 
-.features {
-  display: flex;
-  flex-wrap: wrap;
+.services-row {
   justify-content: center;
-  gap: 0.6em;
-  margin-top: 1.2em;
+  margin-top: 1.4em;
   font-size: 2.1cqh;
-}
-.features li {
-  border-radius: 9999px;
-  padding: 0.35em 0.9em;
 }
 
 .art-box {
@@ -225,9 +215,10 @@ const screens = [
     margin-left: 0;
     font-size: 4cqh;
   }
-  .features {
+  .services-row {
     justify-content: flex-start;
-    font-size: 3.2cqh;
+    margin-top: 1.6em;
+    font-size: 2.9cqh;
   }
   .art-box {
     height: 100%;
@@ -253,7 +244,7 @@ const screens = [
     margin-top: 0.2em;
   }
   .description,
-  .features {
+  .services-row {
     display: none;
   }
 }

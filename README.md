@@ -10,29 +10,66 @@
 </p>
 
 <p align="center">
-  <a href="https://chromewebstore.google.com/detail/unison/gldhkhpdcagcgfjglipipfighjgjpdgk"><img src="https://img.shields.io/badge/Chrome_Web_Store-Install-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Get Unison on the Chrome Web Store"></a>
-  <!-- TODO: Firefox Add-ons link -->
-  <img src="https://img.shields.io/badge/Firefox_Add--ons-Coming_soon-FF7139?style=for-the-badge&logo=firefoxbrowser&logoColor=white" alt="Firefox Add-ons: coming soon">
-  <!-- TODO: Microsoft Edge Add-ons link -->
-  <img src="https://img.shields.io/badge/Edge_Add--ons-Coming_soon-0078D7?style=for-the-badge&logo=microsoftedge&logoColor=white" alt="Microsoft Edge Add-ons: coming soon">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark/services/youtube.png">
+    <img src="docs/images/light/services/youtube.png" alt="YouTube" height="28">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark/services/netflix.png">
+    <img src="docs/images/light/services/netflix.png" alt="Netflix" height="28">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark/services/prime-video.png">
+    <img src="docs/images/light/services/prime-video.png" alt="Prime Video" height="28">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark/services/hbo-max.png">
+    <img src="docs/images/light/services/hbo-max.png" alt="HBO Max" height="28">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark/services/disney-plus.png">
+    <img src="docs/images/light/services/disney-plus.png" alt="Disney+" height="28">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark/services/paramount-plus.png">
+    <img src="docs/images/light/services/paramount-plus.png" alt="Paramount+" height="28">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark/services/apple-tv.png">
+    <img src="docs/images/light/services/apple-tv.png" alt="Apple TV" height="28">
+  </picture>
 </p>
 
-## Getting started
-
 <p align="center">
-  <img src="docs/images/screenshot-2-main-video.png" alt="Pick the main video. Open the reaction video and add it to Unison" width="640">
+  <a href="https://chromewebstore.google.com/detail/unison/gldhkhpdcagcgfjglipipfighjgjpdgk"><img src="docs/images/chrome-web-store.png" alt="Get Unison on the Chrome Web Store"></a>
 </p>
 
 <p align="center">
-  <img src="docs/images/screenshot-3-add-movie.png" alt="Add another video. Open the movie or episode in another tab. Click Unison and add it to sync." width="640">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark/screenshot-2-main-video.png">
+    <img src="docs/images/light/screenshot-2-main-video.png" alt="Pick the main video. Open the reaction video and add it to Unison" width="640">
+  </picture>
 </p>
 
 <p align="center">
-  <img src="docs/images/screenshot-4-line-up.png" alt="Press play to sync. Keep the main video playing. Start others at the matching moment. Unison remembers the timing automatically." width="640">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark/screenshot-3-add-movie.png">
+    <img src="docs/images/light/screenshot-3-add-movie.png" alt="Add another video. Open the movie or episode in another tab. Click Unison and add it to sync." width="640">
+  </picture>
 </p>
 
 <p align="center">
-  <img src="docs/images/screenshot-5-player.png" alt="Watch in Unison Player. All videos in one tab, in a layout of your own. Play, pause or seek and they all follow." width="640">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark/screenshot-4-line-up.png">
+    <img src="docs/images/light/screenshot-4-line-up.png" alt="Press play to sync. Keep the main video playing. Start others at the matching moment. Unison remembers the timing automatically." width="640">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark/screenshot-5-player.png">
+    <img src="docs/images/light/screenshot-5-player.png" alt="Watch in Unison Player. All videos in one tab, in a layout of your own. Play, pause or seek and they all follow." width="640">
+  </picture>
 </p>
 
 ## Features
