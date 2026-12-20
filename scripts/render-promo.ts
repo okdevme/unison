@@ -1,5 +1,7 @@
 /** Renders scenes from `scenes.ts` to `promo/out/<theme>/<id>.png`. Usage: node scripts/render-promo.ts [--theme light] [id...] */
+import type { Scene } from '../promo/scenes.ts'
 import { mkdir } from 'node:fs/promises'
+import { availableParallelism } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { chromium } from '@playwright/test'
@@ -22,15 +24,18 @@ const server = await createServer({
   configFile: fileURLToPath(new URL('../promo/vite.config.ts', import.meta.url)),
   server: { port: 0 },
 })
-await server.listen()
+const [browser] = await Promise.all([
+  chromium.launch({ channel: 'chromium' }),
+  server.listen(),
+])
 const base = server.resolvedUrls!.local[0]
-const browser = await chromium.launch({ channel: 'chromium' })
 
-try {
-  for (const scene of selected) {
-    const page = await browser.newPage({
-      viewport: { width: scene.width, height: scene.height },
-    })
+/** Renders one scene in a page of its own. */
+async function render(scene: Scene) {
+  const page = await browser.newPage({
+    viewport: { width: scene.width, height: scene.height },
+  })
+  try {
     await page.goto(`${base}?scene=${scene.id}&theme=${values.theme}`)
     await page.locator('#stage > *').first().waitFor()
     await page.evaluate(async () => {
@@ -47,8 +52,20 @@ try {
     const file = `${out}${scene.id}.png`
     await page.locator('#stage').screenshot({ path: file })
     console.log(file)
+  }
+  finally {
     await page.close()
   }
+}
+
+try {
+  // Scenes render in parallel, a few at a time: most of each one is waiting.
+  const queue = [...selected]
+  const workers = Math.min(queue.length, Math.max(2, availableParallelism()))
+  await Promise.all(Array.from({ length: workers }, async () => {
+    for (let scene = queue.shift(); scene; scene = queue.shift())
+      await render(scene)
+  }))
 }
 finally {
   await browser.close()
