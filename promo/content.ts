@@ -1,4 +1,11 @@
 /** Every text and number shown in the store images. Edit here, then run `pnpm promo:render`. */
+import appleTv from './assets/services/apple-tv.svg'
+import disneyPlus from './assets/services/disney-plus.png'
+import hboMax from './assets/services/hbo-max.svg'
+import netflix from './assets/services/netflix.svg'
+import paramountPlus from './assets/services/paramount-plus.svg'
+import primeVideo from './assets/services/prime-video.png'
+import youtube from './assets/services/youtube.svg'
 
 function favicon(background: string, glyph: string) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="${background}"/>${glyph}</svg>`
@@ -94,3 +101,14 @@ export const playerLayout = {
     },
   ],
 }
+
+/** Supported streaming services, as listed in the banner. Icons are files in `promo/assets/services/`, shown round. */
+export const services = [
+  { name: 'YouTube', icon: youtube },
+  { name: 'Netflix', icon: netflix },
+  { name: 'Prime Video', icon: primeVideo },
+  { name: 'HBO Max', icon: hboMax },
+  { name: 'Disney+', icon: disneyPlus },
+  { name: 'Paramount+', icon: paramountPlus },
+  { name: 'Apple TV', icon: appleTv },
+] as const
