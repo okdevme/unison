@@ -215,6 +215,30 @@ test('with several protected videos, the page to open the player in is asked fir
   }).toBe(true)
 })
 
+test('only protected videos that are connected are offered as the player\'s page', async ({ context, driver, extensionId }) => {
+  const { a, b, anchor, follower } = await pair(context, driver, ['main', 'second'])
+  const status = async (id: string) => (await driver.state())?.participants.find(p => p.id === id)?.status
+  const panel = await sidePanel(context, extensionId)
+
+  // One of them gone: the player opens in the page of the other, without asking.
+  await b.goto('about:blank')
+  await expect.poll(() => status(follower)).toBe('disconnected')
+  await panel.bringToFront()
+  await openButton(panel).click()
+  await expect.poll(() => embedded(a)).toBe(1)
+  await expect.poll(async () => (await driver.state())?.player?.participantId).toBe(anchor)
+
+  // Both gone: it opens in a tab of its own.
+  await a.goto('about:blank')
+  await expect.poll(() => status(anchor)).toBe('disconnected')
+  await expect.poll(async () => (await driver.state())?.player ?? null).toBeNull()
+  await panel.bringToFront()
+  await expect(panel.getByRole('button', { name: 'More ways to open' })).toBeHidden()
+  const opened = context.waitForEvent('page')
+  await openButton(panel).click()
+  await expect(await opened).toHaveURL(/player\.html$/)
+})
+
 test('unsaved layouts move along with the player between its places', async ({ context, driver, extensionId }) => {
   const { a, anchor, follower } = await pair(context, driver, ['main'])
   let player = await playerWithDraft(context, extensionId, follower)

@@ -22,13 +22,15 @@ import ParticipantCard from './ParticipantCard.vue'
 /**
  * Opens the Unison Player, or brings the open one to the front. With protected videos in the session it opens in the
  * page of one of them by default (they can't be shown in a tab of their own); the menu opens it in a separate tab.
+ * Only connected videos count: the player can't open in a page whose video is gone (tab reloading, closed after a
+ * browser restart), so with none connected it opens in a tab of its own.
  */
 const props = defineProps<{ state: ViewState }>()
 /** `participantId`: open in the page of this video; none: in a tab of its own. */
 const emit = defineEmits<{ open: [participantId?: string] }>()
 
 const player = computed(() => props.state.player)
-const protectedVideos = computed(() => props.state.participants.filter(p => p.protected))
+const protectedVideos = computed(() => props.state.participants.filter(p => p.protected && p.status !== 'disconnected'))
 /** The player opens in the page of a video (or is open there). */
 const embedded = computed(() => player.value
   ? player.value.participantId !== null
