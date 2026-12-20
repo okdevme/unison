@@ -19,6 +19,8 @@ const MAX_IN_FLIGHT = 3
 const ACK_TIMEOUT_MS = 1000
 /** The element's frame counter standing still this long while its time moves means it doesn't count (captured). */
 const STUCK_COUNTER_MS = 300
+/** A video with data but no size is drawn this often, until it has one. */
+const WAKE_MS = 1000
 const HAVE_CURRENT_DATA = 2
 
 /**
@@ -61,6 +63,7 @@ export class RawSender {
   private counted = -1
   private countedAt = 0
   private grabbedAt = Number.NEGATIVE_INFINITY
+  private wokenAt = Number.NEGATIVE_INFINITY
   private lastStamp = 0
   private readonly stamps = pollsFrames()
     ? new FrameStamps('raw')
@@ -142,8 +145,12 @@ export class RawSender {
     const view = this.view
     if (view && (view.width <= 0 || view.height <= 0))
       return
-    if (video.readyState < HAVE_CURRENT_DATA || video.videoWidth <= 0 || video.videoHeight <= 0)
+    if (video.readyState < HAVE_CURRENT_DATA)
       return
+    if (video.videoWidth <= 0 || video.videoHeight <= 0) {
+      this.wake(now)
+      return
+    }
     if ((grabber?.busy ?? 0) >= MAX_GRABS || this.inFlight.length >= MAX_IN_FLIGHT)
       return
     const frame = this.stamps && !video.paused && !video.mediaKeys && !video.srcObject
@@ -168,6 +175,22 @@ export class RawSender {
     }
     finally {
       frame.close()
+    }
+  }
+
+  /**
+   * Firefox suspends the decoding of a video hidden for 10 s. Sought after that, it plays on with a size of 0 × 0 until
+   * something draws it: its size then comes back with a `resize`, a few ms later.
+   */
+  private wake(now: number): void {
+    if (now - this.wokenAt < WAKE_MS)
+      return
+    this.wokenAt = now
+    try {
+      new OffscreenCanvas(2, 2).getContext('2d')?.drawImage(this.video, 0, 0, 2, 2)
+    }
+    catch {
+      // Nothing to draw yet: tried again later.
     }
   }
 

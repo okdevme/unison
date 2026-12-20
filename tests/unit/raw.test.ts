@@ -57,3 +57,46 @@ it('picks up distinct Chrome pictures while a hidden video’s frame counter sta
     sender.close()
   }
 })
+
+it('draws a playing video without a size to wake its suspended decoding, then sends its picture', () => {
+  const drawImage = vi.fn()
+  vi.stubGlobal('OffscreenCanvas', class {
+    getContext = () => ({ drawImage })
+  })
+  const now = vi.spyOn(performance, 'now').mockReturnValue(0)
+  const video = Object.assign(new EventTarget(), {
+    readyState: 1,
+    videoWidth: 0,
+    videoHeight: 0,
+    paused: false,
+    currentTime: 50,
+    playbackRate: 1,
+    getVideoPlaybackQuality: () => ({ totalVideoFrames: 1 }),
+  })
+  const sender = new RawSender(video as unknown as HTMLVideoElement, 'rgtc', vi.fn(), vi.fn())
+  const tick = ticks.mock.calls[0]![1]
+  try {
+    tick()
+    expect(drawImage).not.toHaveBeenCalled()
+    video.readyState = 4
+    sender.setView({ width: 0, height: 0 })
+    tick()
+    expect(drawImage).not.toHaveBeenCalled()
+    sender.setView({ width: 320, height: 180 })
+    tick()
+    tick()
+    expect(drawImage).toHaveBeenCalledTimes(1)
+    now.mockReturnValue(1000)
+    tick()
+    expect(drawImage).toHaveBeenCalledTimes(2)
+    expect(grab).not.toHaveBeenCalled()
+    Object.assign(video, { videoWidth: 320, videoHeight: 180 })
+    tick()
+    expect(drawImage).toHaveBeenCalledTimes(2)
+    expect(grab).toHaveBeenCalledTimes(1)
+  }
+  finally {
+    sender.close()
+    now.mockRestore()
+  }
+})

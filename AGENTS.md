@@ -186,6 +186,9 @@ content script (every frame) ── runtime messages ──► background (SyncE
   `new VideoFrame(video)`) or `createImageBitmap(video)`: Firefox reads them back (bitmap: 14 ms for 1440p, 27 ms for
   4K, then 38/75 ms to upload, against 1 to 2 ms for `texImage2D(video)`). Reading the picture also keeps Firefox from
   suspending a hidden video's decoding.
+  A video suspended before the player opened (hidden for 10 s) and then sought plays on with `videoWidth` 0 and
+  `readyState` 4 until something draws it: `RawSender.wake` does, and a `resize` brings the size back within ms.
+  A video that isn't sought while suspended keeps its size.
   Frames are stamped with when they were taken (Firefox's `VideoFrame(video).timestamp` is whole seconds), and the
   player's `FrameSchedule` evens out hidden tabs' 33 to 53 ms pick-ups. A byte budget (`rawMaxPixels`, 200 MB/s per
   video, from `FrameRate` and the format) caps the size for very large or fast pictures; flow control: at most 3
