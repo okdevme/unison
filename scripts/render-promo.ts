@@ -1,4 +1,8 @@
-/** Renders scenes from `scenes.ts` to `promo/out/<theme>/<id>.png`. Usage: node scripts/render-promo.ts [--theme light] [id...] */
+/**
+ * Renders scenes from `scenes.ts` to `promo/out/<theme>/<id>.png`, or with `--transparent` without the page's
+ * background to `promo/out/<theme>-transparent/<id>.png` (for the README).
+ * Usage: node scripts/render-promo.ts [--theme light] [--transparent] [id...]
+ */
 import type { Scene } from '../promo/scenes.ts'
 import { mkdir } from 'node:fs/promises'
 import { availableParallelism } from 'node:os'
@@ -11,13 +15,17 @@ import { scenes } from '../promo/scenes.ts'
 const { values, positionals } = parseArgs({
   options: {
     theme: { type: 'string', default: 'dark' },
+    transparent: { type: 'boolean', default: false },
   },
   allowPositionals: true,
 })
 const selected = positionals.length
   ? scenes.filter(s => positionals.includes(s.id))
   : scenes
-const out = fileURLToPath(new URL(`../promo/out/${values.theme}/`, import.meta.url))
+const folder = values.transparent
+  ? `${values.theme}-transparent`
+  : values.theme
+const out = fileURLToPath(new URL(`../promo/out/${folder}/`, import.meta.url))
 await mkdir(out, { recursive: true })
 
 const server = await createServer({
@@ -36,7 +44,7 @@ async function render(scene: Scene) {
     viewport: { width: scene.width, height: scene.height },
   })
   try {
-    await page.goto(`${base}?scene=${scene.id}&theme=${values.theme}`)
+    await page.goto(`${base}?scene=${scene.id}&theme=${values.theme}${values.transparent ? '&transparent' : ''}`)
     await page.locator('#stage > *').first().waitFor()
     await page.evaluate(async () => {
       await document.fonts.ready
@@ -50,7 +58,7 @@ async function render(scene: Scene) {
     // Let simulated hover and measured overlays settle.
     await page.waitForTimeout(1200)
     const file = `${out}${scene.id}.png`
-    await page.locator('#stage').screenshot({ path: file })
+    await page.locator('#stage').screenshot({ path: file, omitBackground: values.transparent })
     console.log(file)
   }
   finally {

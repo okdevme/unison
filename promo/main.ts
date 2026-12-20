@@ -6,6 +6,8 @@ import './style.css'
 
 const params = new URLSearchParams(location.search)
 document.documentElement.classList.toggle('dark', params.get('theme') !== 'light')
+// `?transparent`: no page background, for PNGs with an alpha channel.
+document.documentElement.classList.toggle('transparent', params.has('transparent'))
 
 const components = import.meta.glob<Component>('./scenes/*.vue', { import: 'default' })
 const scene = scenes.find(s => s.id === params.get('scene'))

@@ -20,19 +20,31 @@
 ## Getting started
 
 <p align="center">
-  <img src="docs/images/screenshot-2-main-video.png" alt="Pick the main video. Open the reaction video and add it to Unison" width="640">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark/screenshot-2-main-video.png">
+    <img src="docs/images/light/screenshot-2-main-video.png" alt="Pick the main video. Open the reaction video and add it to Unison" width="640">
+  </picture>
 </p>
 
 <p align="center">
-  <img src="docs/images/screenshot-3-add-movie.png" alt="Add another video. Open the movie or episode in another tab. Click Unison and add it to sync." width="640">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark/screenshot-3-add-movie.png">
+    <img src="docs/images/light/screenshot-3-add-movie.png" alt="Add another video. Open the movie or episode in another tab. Click Unison and add it to sync." width="640">
+  </picture>
 </p>
 
 <p align="center">
-  <img src="docs/images/screenshot-4-line-up.png" alt="Press play to sync. Keep the main video playing. Start others at the matching moment. Unison remembers the timing automatically." width="640">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark/screenshot-4-line-up.png">
+    <img src="docs/images/light/screenshot-4-line-up.png" alt="Press play to sync. Keep the main video playing. Start others at the matching moment. Unison remembers the timing automatically." width="640">
+  </picture>
 </p>
 
 <p align="center">
-  <img src="docs/images/screenshot-5-player.png" alt="Watch in Unison Player. All videos in one tab, in a layout of your own. Play, pause or seek and they all follow." width="640">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark/screenshot-5-player.png">
+    <img src="docs/images/light/screenshot-5-player.png" alt="Watch in Unison Player. All videos in one tab, in a layout of your own. Play, pause or seek and they all follow." width="640">
+  </picture>
 </p>
 
 ## Features
