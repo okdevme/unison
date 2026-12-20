@@ -35,20 +35,21 @@ onMounted(() => setTimeout(() => hover(addButton()), 50))
 <style scoped>
 .pick-main :deep(.step-copy) {
   top: 50%;
-  width: 480px;
+  width: 418px;
   transform: translateY(-50%);
 }
 
 .browser-context {
-  right: 30px;
-  top: 154px;
-  width: 716px;
-  height: 700px;
+  /* Centered vertically, with room for its shadow (13px above, 63px below, 38px at the sides). */
+  right: 60px;
+  top: 80px;
+  width: 690px;
+  height: 640px;
 }
 
 .main-panel {
   position: absolute;
-  right: 52px;
+  right: 40px;
   top: 4px;
 }
 </style>

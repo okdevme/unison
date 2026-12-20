@@ -35,21 +35,22 @@ onMounted(() => setTimeout(() => hover(addButton()), 50))
 <style scoped>
 .add-movie :deep(.step-copy) {
   top: 50%;
-  left: 774px;
-  width: 450px;
+  left: 790px;
+  width: 418px;
   transform: translateY(-50%);
 }
 
 .movie-panel {
   position: absolute;
-  right: 52px;
+  right: 40px;
   top: 4px;
 }
 
 .browser-context {
-  left: 24px;
-  top: 154px;
-  width: 704px;
-  height: 656px;
+  /* Centered vertically, with room for its shadow (13px above, 63px below, 38px at the sides). */
+  left: 60px;
+  top: 80px;
+  width: 690px;
+  height: 640px;
 }
 </style>
