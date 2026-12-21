@@ -36,7 +36,7 @@ function send(message: UiMessage) {
           <img v-if="player.anchor?.favIconUrl" :src="player.anchor.favIconUrl" alt="" class="size-4 shrink-0" draggable="false">
           <Film v-else class="size-4 shrink-0" />
           <span class="min-w-0 truncate">{{ player.anchor?.title || 'Videos' }}</span>
-          <span v-if="player.followers.length" class="text-muted-foreground text-xs tabular-nums">+{{ player.followers.length }}</span>
+          <span v-if="player.followers.length" class="bg-primary/20 px-1.5 py-px rounded-full text-primary/80 text-xs tabular-nums">+{{ player.followers.length }}</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent side="top" :collision-padding="10" class="max-h-[70vh] w-100 rounded-xl overflow-y-auto scrollbar-thin p-2">

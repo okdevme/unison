@@ -36,7 +36,7 @@ const selected = computed(() => (auto.value
 <template>
   <div
     :class="cn(
-      'group bg-card/40 hover:bg-card/70 relative rounded-xl border transition-colors',
+      'group bg-card/40 hover:bg-primary/5 relative rounded-lg border transition-colors',
       selected && 'border-primary bg-primary/10 hover:bg-primary/15',
     )"
   >
@@ -47,7 +47,7 @@ const selected = computed(() => (auto.value
       :aria-pressed="selected"
       @click="player.select(id)"
     >
-      <LayoutPreview :layout="data" :width="280" :height="132" numbered class="mx-auto" />
+      <LayoutPreview :layout="data" :width="240" :height="135" numbered class="mx-auto" />
       <span class="mt-2 flex h-6 items-center gap-2 px-1">
         <PendingHover :id="id" side="left">
           <span class="flex min-w-0 flex-1 items-center gap-1.5">

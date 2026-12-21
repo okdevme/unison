@@ -23,9 +23,9 @@ export class Highlighter {
         zIndex: '2147483647',
         pointerEvents: 'none',
         boxSizing: 'border-box',
-        border: '3px solid #8b5cf6',
+        border: '3px solid #fafafa',
         borderRadius: '6px',
-        background: 'rgba(139, 92, 246, 0.18)',
+        background: 'rgba(250, 250, 250, 0.18)',
       } satisfies Partial<CSSStyleDeclaration>)
       this.overlay = el
       document.documentElement.appendChild(el)
