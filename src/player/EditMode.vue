@@ -85,7 +85,7 @@ useHotkey('Escape', () => (player.mode = 'player'), () => ({ enabled: !menuOpen.
         <EditorBar />
       </main>
 
-      <aside class="flex w-64.5 shrink-0 flex-col">
+      <aside class="flex w-70 shrink-0 flex-col">
         <LayoutList />
       </aside>
     </div>
