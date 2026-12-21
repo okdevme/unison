@@ -189,8 +189,8 @@ const screens = [
   gap: 1.4cqw;
   padding: 1.4cqw 3cqw;
   border-radius: 9999px;
-  background: var(--primary);
-  color: #fff;
+  background: #000;
+  color: #fafafa;
   font-size: 4cqw;
   font-weight: 700;
   box-shadow: 0 1.5cqw 4cqw rgb(0 0 0 / 0.45);
