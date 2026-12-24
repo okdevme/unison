@@ -94,16 +94,21 @@ function clamp(v: number, min: number, max: number) {
   return Math.min(max, Math.max(min, v))
 }
 
-/** The playhead moves no more often than this, s. */
-const MIN_PLAYHEAD_STEP = 1 / 60
+/**
+ * The playhead moves no more often than this, s: each move has the browser put the page together once more, next to the
+ * pictures' 60 times a second.
+ */
+const MIN_PLAYHEAD_STEP = 1 / 4
 
 /**
  * Timeline position between state updates: `now()` exactly, `time` for showing it. `time` moves only when the
  * playhead moves by a device pixel on a timeline as wide as the window, or a second, whichever is sooner: moved in
  * every animation frame, it made Firefox paint the whole player 165 times a second (a few % of the CPU, and as much
  * on the GPU), for a line that moves a pixel every few seconds.
+ *
+ * It rests while the controls are `hidden`: moves nobody sees change the page as well.
  */
-function usePlayhead(state: () => ViewState | null, span: () => number) {
+function usePlayhead(state: () => ViewState | null, span: () => number, hidden: () => boolean) {
   const time = ref(0)
   let base = {
     time: 0,
@@ -117,6 +122,8 @@ function usePlayhead(state: () => ViewState | null, span: () => number) {
     : base.time
   const update = () => {
     clearTimeout(timer)
+    if (hidden())
+      return
     const t = now()
     if (!base.playing || base.rate <= 0) {
       time.value = t
@@ -138,6 +145,7 @@ function usePlayhead(state: () => ViewState | null, span: () => number) {
     }
     update()
   })
+  watch(hidden, update)
   onBeforeUnmount(() => clearTimeout(timer))
   return { time, now }
 }
@@ -824,7 +832,11 @@ function createPlayer() {
       end: Math.max(start, end),
     }
   })
-  const { time: playhead, now } = usePlayhead(() => state.value, () => range.value.end - range.value.start)
+  const { time: playhead, now } = usePlayhead(
+    () => state.value,
+    () => range.value.end - range.value.start,
+    () => collapsed.value,
+  )
 
   function togglePlay() {
     if (anchor.value) {

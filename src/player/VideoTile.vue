@@ -7,12 +7,14 @@ import type { ParticipantView } from '@/core/protocol'
 import { Loader2, MonitorPause, MonitorX, RotateCcw, ShieldOff, SquareArrowOutUpRight } from '@lucide/vue'
 import { computed, onBeforeUnmount, ref, watch, watchPostEffect } from 'vue'
 import { Button } from '@/components/ui/button'
+import { pictureOnPixels } from '@/core/stage'
 import { formatTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { useEmbed } from './embed'
 import { clear, place } from './frames-host'
-import { pictureFor } from './picture'
+import { pictureFor, RawPicture } from './picture'
 import { usePlayer } from './player'
+import { useStaged } from './stage'
 
 /** The picture of one video in its slot, with its subtitles and what keeps it from showing. */
 const props = defineProps<{
@@ -76,22 +78,17 @@ watchPostEffect(() => {
     el.play().catch(() => {})
 })
 
-/**
- * Where the picture sits, on whole device pixels and with even sides: the tab sends a picture that many pixels large
- * where it can (Firefox; I420 halves both sides for colour), which then shows pixel for pixel. Placed between pixels or
- * a pixel off in size, the browser scales the whole picture once more, which blurs it.
- */
+/** Where the picture sits, px and as shown: the tab sends a picture of that many pixels where it can. */
 const box = computed(() => {
   const ratio = devicePixelRatio
-  const even = (side: number) => Math.max(2, Math.round(side * ratio / 2) * 2)
-  const { x, y, w, h } = props.picture
+  const { x, y, w, h } = pictureOnPixels(props.picture, ratio)
   return {
-    x: Math.round(x * ratio) / ratio,
-    y: Math.round(y * ratio) / ratio,
-    w: even(w) / ratio,
-    h: even(h) / ratio,
-    width: even(w),
-    height: even(h),
+    x: x / ratio,
+    y: y / ratio,
+    w: w / ratio,
+    h: h / ratio,
+    width: w,
+    height: h,
   }
 })
 
@@ -143,17 +140,45 @@ const idle = computed(() => {
 /** Before its start or after its end the video is held on its first or last frame: the editor dims it. */
 const held = computed(() => props.participant.status === 'out-of-range' || props.participant.status === 'finished')
 
+/** The opacities of the tile, and of the picture in it. */
+const alpha = computed(() => {
+  if (inactiveNow.value && props.inactive === 'hide')
+    return 0
+  return (props.hidden && !props.inactive) || (inactiveNow.value && props.inactive === 'fade')
+    ? 0.4
+    : 1
+})
+const dim = computed(() => !props.inactive && held.value
+  ? 0.5
+  : 1)
+
+const root = ref<HTMLElement>()
+/** The stage below the tiles shows the picture: the tile shows only what belongs over it. */
+const staged = useStaged(() => props.participant.id, () => {
+  const stream = props.mirror?.stream
+  return stream instanceof RawPicture
+    ? stream.id
+    : null
+}, () => ({
+  radius: props.square
+    ? 0
+    : Number.parseFloat(getComputedStyle(root.value!).borderTopLeftRadius) || 0,
+  alpha: alpha.value,
+  dim: dim.value,
+}))
+
 const captionSize = computed(() => `${Math.min(40, Math.max(11, props.picture.h * 0.045))}px`)
 </script>
 
 <template>
   <div
+    ref="root"
     :class="cn(
-      'absolute overflow-hidden bg-black',
+      'absolute overflow-hidden',
+      !staged && 'bg-black',
       !square && 'rounded-lg',
-      hidden && !inactive && 'opacity-40',
-      inactiveNow && inactive === 'hide' && 'opacity-0',
-      inactiveNow && inactive === 'fade' && 'opacity-40',
+      alpha === 0 && 'opacity-0',
+      alpha === 0.4 && 'opacity-40',
     )"
     :style="{ left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` }"
   >
@@ -161,7 +186,7 @@ const captionSize = computed(() => `${Math.min(40, Math.max(11, props.picture.h 
     <div
       ref="host"
       class="size-full [&>video]:static! [&>video]:m-0! [&>video]:size-full! [&>video]:max-w-none! [&>video]:max-h-none! [&>video]:min-w-0! [&>video]:min-h-0! [&>video]:transform-none! [&>video]:border-0! [&>video]:p-0! [&>video]:bg-black! [&>video]:object-contain! [&>video]:opacity-100! [&>video]:visible! [&>video]:block! [&>video]:pointer-events-none!"
-      :class="!inactive && held && 'opacity-50'"
+      :class="cn(dim < 1 && 'opacity-50', staged && 'invisible')"
     />
 
     <div

@@ -187,14 +187,17 @@ export type MirrorRequest
   /**
    * `frames`: a token the tab's frames can be relayed to the player under (`RawSender`, Firefox): only the two of them
    * know it. `formats`: the ones the player can show such frames in, the one preferred first (`i420` where missing).
+   * `bitmaps`: it also shows frames that stay on the GPU (`BitmapFrame`), which are preferred to all of them.
    */
-  = | { type: 'start', participantId: string, frames?: string, formats?: RawFormat[] }
+  = | { type: 'start', participantId: string, frames?: string, formats?: RawFormat[], bitmaps?: boolean }
     | { type: 'answer', sdp: string }
     | { type: 'ice', candidate: RTCIceCandidateInit }
     /** Device pixels the picture is shown at, 0 × 0 when it isn't. The tab sends no more than that. */
     | { type: 'view', width: number, height: number }
-    /** The frames (`frame`) up to `timestamp` were taken in: the tab sends more. */
-    | { type: 'ack', timestamp: number }
+    /**
+     * The frames (`frame`) up to `timestamp` were taken in: the tab sends more, bitmaps `hold` ms after their timestamps.
+     */
+    | { type: 'ack', timestamp: number, hold?: number | null }
 
 /** Why a video cannot be shown in the player. */
 export type MirrorIssue = 'protected' | 'cross-origin' | 'unsupported'

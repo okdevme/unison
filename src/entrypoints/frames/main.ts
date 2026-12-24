@@ -1,5 +1,6 @@
-import type { RawInput, RawOutput } from '@/player/raw-worker'
+import type { RawCommand } from '@/player/raw-worker'
 import { relayPort } from '@/player/frames'
+import { showInWorker } from '@/player/picture'
 
 /**
  * A picture of the page player that a tab sends as frames (`FramesHost`): the worker the player tab uses
@@ -9,30 +10,32 @@ import { relayPort } from '@/player/frames'
  */
 const [token = '', key = ''] = location.hash.slice(1).split('.')
 const canvas = document.querySelector('canvas')!
-const worker = new Worker(new URL('../../player/raw-worker.ts', import.meta.url), { type: 'module' })
-const offscreen = canvas.transferControlToOffscreen()
-worker.postMessage({ type: 'init', canvas: offscreen } satisfies RawInput, [offscreen])
-const visibility = () => worker.postMessage({ type: 'hidden', hidden: document.hidden } satisfies RawInput)
+/** The private port to the page player, once it came. */
+let port: MessagePort | null = null
+const picture = showInWorker(canvas, (output) => {
+  if (!port)
+    return
+  if (output.type === 'shown')
+    Object.assign(canvas, { framesShown: output.shown })
+  port.postMessage(output)
+})
+const visibility = () => picture.post({ type: 'hidden', hidden: document.hidden })
 document.addEventListener('visibilitychange', visibility)
 visibility()
 
 addEventListener('message', (e: MessageEvent<{ key?: string }>) => {
-  const port = e.ports[0]
-  if (e.source !== parent || !key || e.data?.key !== key || !port)
+  const [own] = e.ports
+  if (e.source !== parent || !key || e.data?.key !== key || !own)
     return
-  worker.onmessage = ({ data }: MessageEvent<RawOutput>) => {
-    if (data.type === 'shown')
-      Object.assign(canvas, { framesShown: data.shown })
-    port.postMessage(data)
-  }
-  port.onmessage = ({ data }: MessageEvent<RawInput>) => {
-    worker.postMessage(data, data.type === 'frame'
+  port = own
+  port.onmessage = ({ data }: MessageEvent<RawCommand>) => {
+    picture.post(data, data.type === 'frame'
       ? [data.data]
       : [])
   }
   if (token) {
     const relay = relayPort(token)
-    worker.postMessage({ type: 'port', port: relay.port } satisfies RawInput, [relay.port])
+    picture.post({ type: 'port', port: relay.port }, [relay.port])
     addEventListener('pagehide', relay.stop)
   }
 })

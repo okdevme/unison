@@ -1,25 +1,47 @@
+import type { TextureSet } from './packed'
+import type { StageSource } from './stage-screen'
+import type { BitmapFrame, Drawn, Hello, RawFrame } from '@/content/relay'
 import type { RawFormat } from '@/core/encoding'
+import type { Size } from '@/core/layout'
+import type { Place, StageLayout } from '@/core/stage'
 import type { RelayOutput } from '@/entrypoints/relay/worker'
-import { rawLayout } from '@/core/encoding'
+import { Beats } from '@/core/beat'
 import { FrameSchedule } from '@/core/pacing'
+import { WallClock } from '@/core/wall-clock'
+import { PackedCanvas, PackedFrame, PackedScreen, PackedStage, Uploads } from './packed'
 import { Painter, rtpOf } from './painter'
+import { BitmapStage } from './stage-screen'
+import { ownFrames, SteadyFrames } from './steady-frames'
 
-/** Messages to the worker of a `RawPicture`. */
-export type RawInput
-  = | { type: 'init', canvas: OffscreenCanvas }
+/** Messages to the worker of the `RawPicture`s, about one of them. */
+export type RawCommand
+  /** `bitmaps`: frames may come as bitmaps that stay on the GPU (`BitmapFrame`), for all pictures of a page or none. */
+  = | { type: 'init', canvas: OffscreenCanvas, bitmaps: boolean }
     /**
      * A frame in `format`, its planes one after the other (`rawLayout`); `timestamp`: when the tab showed it, µs of its
      * clock.
      */
     | { type: 'frame', timestamp: number, width: number, height: number, format: RawFormat, data: ArrayBuffer }
     | { type: 'hidden', hidden: boolean }
+    /** Which pictures the stage shows and where, instead of their canvases; `canvas`: the stage's, the first time. */
+    | { type: 'stage', layout: StageLayout, canvas?: OffscreenCanvas }
     /** A port frames come through as well (`relayPort`), as `frame` messages without their type. */
     | { type: 'port', port: MessagePort }
+    /** The picture is gone. */
+    | { type: 'close' }
 
-/** Pictures shown so far, and the size of the last; frames taken in (shown or not), for the tab to send more. */
-export type RawOutput
-  = | { type: 'shown', shown: number, width: number, height: number }
-    | { type: 'ack', timestamp: number }
+/** `id`: the picture meant. */
+export type RawInput = RawCommand & { id: number }
+
+/**
+ * Pictures shown so far, and the size of the last; frames taken in (shown or not), for the tab to send more; the
+ * pictures the stage shows from now on (`ids`), the others are up to date in their own canvases again.
+ */
+export type RawOutput = { id: number } & (
+  | { type: 'shown', shown: number, width: number, height: number }
+  | { type: 'ack', timestamp: number, hold: number | null }
+  | { type: 'staged', ids: number[] }
+)
 
 /** The worker's global scope (the DOM typings don't include workers'). */
 const scope = globalThis as unknown as {
@@ -27,255 +49,411 @@ const scope = globalThis as unknown as {
   addEventListener: (type: 'message', listener: (e: MessageEvent<RawInput>) => void) => void
 }
 
-/** Frames uploaded and waiting to be shown, at most (`Painter` keeps fewer). */
-const SETS = 4
-
-const VERTEX = `#version 300 es
-in vec2 corner;
-out vec2 at;
-void main() {
-  at = vec2(corner.x + 1.0, 1.0 - corner.y) * 0.5;
-  gl_Position = vec4(corner, 0.0, 1.0);
-}`
+const pictures = new Map<number, Picture>()
+let bitmaps = false
+/** The canvas several pictures share, once the page made one (`showOnStage`). */
+let stage: BitmapStage | PackedStage | null = null
 
 /**
- * BT.709 in limited range, as `FrameGrabber` packs it: luma from the first texture, chroma from the second (`rgtc`,
- * U and V together) or the second and third (`i420`). Planes of whole blocks reach past the picture: `lumaScale` and
- * `chromaScale` are the share of them it fills.
+ * The canvas of a picture whose frames may come as bitmaps: showing one hands its texture to the browser's compositor,
+ * with nothing drawn. Frames that come packed after all are drawn in a canvas of their own first.
  */
-function fragment(format: RawFormat): string {
-  const uv = format === 'rgtc'
-    ? 'texture(planeU, at * chromaScale).rg'
-    : 'vec2(texture(planeU, at * chromaScale).r, texture(planeV, at * chromaScale).r)'
-  return `#version 300 es
-precision highp float;
-uniform sampler2D planeY;
-uniform sampler2D planeU;
-uniform sampler2D planeV;
-uniform vec2 lumaScale;
-uniform vec2 chromaScale;
-in vec2 at;
-out vec4 color;
-void main() {
-  float y = (texture(planeY, at * lumaScale).r * 255.0 - 16.0) / 219.0;
-  vec2 c = (${uv} * 255.0 - 128.0) / 224.0;
-  color = vec4(clamp(vec3(y + 1.5748 * c.y, y - 0.18733 * c.x - 0.46812 * c.y, y + 1.8556 * c.x), 0.0, 1.0), 1.0);
-}`
-}
-
-/** EXT_texture_compression_rgtc */
-const COMPRESSED_RED_RGTC1 = 0x8DBB
-const COMPRESSED_RED_GREEN_RGTC2 = 0x8DBD
-
-/** Textures holding the planes of a frame, of the format and size they were made for. */
-interface TextureSet {
-  planes: WebGLTexture[]
-  format: RawFormat
-  width: number
-  height: number
-}
-
-/** A frame uploaded to a texture set, waiting to be shown. */
-class Frame {
-  private released = false
-  constructor(readonly set: TextureSet, private readonly free: TextureSet[]) {}
-  close(): void {
-    if (!this.released) {
-      this.released = true
-      this.free.push(this.set)
-    }
-  }
-}
-
-/**
- * Draws frames into the canvas with WebGL: each is uploaded as it comes, so that showing it is only a draw, and the
- * GPU converts it (and decodes the blocks of `rgtc`). Nothing is read back.
- */
-class Renderer {
-  private readonly gl: WebGL2RenderingContext
-  private readonly free: TextureSet[]
-  private readonly programs = new Map<RawFormat, WebGLProgram>()
-  private width = 0
-  private height = 0
-
-  /** The formats this worker can show, the one preferred first. */
-  readonly formats: RawFormat[]
+class BitmapScreen {
+  private readonly context: ImageBitmapRenderingContext
+  private packed: { canvas: OffscreenCanvas, target: PackedCanvas, uploads: Uploads } | null = null
+  /** The latest picture while the stage shows it, which may draw it again. */
+  private kept: ImageBitmap | null = null
+  private onStage = false
 
   constructor(private readonly canvas: OffscreenCanvas) {
-    const gl = canvas.getContext('webgl2', {
-      alpha: false,
-      antialias: false,
-      depth: false,
-      stencil: false,
-      premultipliedAlpha: false,
-      preserveDrawingBuffer: false,
-    })
-    if (!gl)
-      throw new Error('WebGL 2 is not available')
-    this.gl = gl
-    this.formats = gl.getExtension('EXT_texture_compression_rgtc')
-      ? ['rgtc', 'i420']
-      : ['i420']
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
-    gl.enableVertexAttribArray(0)
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
-    this.free = Array.from({ length: SETS }, () => ({
-      planes: [],
-      format: 'i420',
-      width: 0,
-      height: 0,
-    }))
+    const context = canvas.getContext('bitmaprenderer', { alpha: false })
+    if (!context)
+      throw new Error('ImageBitmapRenderingContext is not available')
+    this.context = context
   }
 
-  /** The frame uploaded, or null while every texture set waits to be shown. */
-  upload(format: RawFormat, width: number, height: number, data: ArrayBuffer): Frame | null {
-    if (!this.formats.includes(format))
-      return null
-    const set = this.free.pop()
-    if (!set)
-      return null
-    const gl = this.gl
-    const { planes } = rawLayout(format, { width, height })
-    if (set.format !== format || set.width !== width || set.height !== height) {
-      for (const texture of set.planes)
-        gl.deleteTexture(texture)
-      set.planes = planes.map(plane => this.texture(format, planes.indexOf(plane), plane.width, plane.height))
-      set.format = format
-      set.width = width
-      set.height = height
-    }
-    planes.forEach((plane, i) => {
-      gl.bindTexture(gl.TEXTURE_2D, set.planes[i]!)
-      const bytes = new Uint8Array(data, plane.offset, plane.bytes)
-      if (format === 'rgtc') {
-        gl.compressedTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, plane.width, plane.height, i === 0
-          ? COMPRESSED_RED_RGTC1
-          : COMPRESSED_RED_GREEN_RGTC2, bytes)
+  get uploads(): Uploads {
+    if (!this.packed) {
+      const canvas = new OffscreenCanvas(1, 1)
+      const target = new PackedCanvas(canvas)
+      this.packed = {
+        canvas,
+        target,
+        uploads: new Uploads(target),
       }
-      else {
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, plane.width, plane.height, gl.RED, gl.UNSIGNED_BYTE, bytes)
-      }
-    })
-    return new Frame(set, this.free)
-  }
-
-  draw({ set }: Frame): void {
-    const gl = this.gl
-    if (set.width !== this.width || set.height !== this.height) {
-      this.width = set.width
-      this.height = set.height
-      this.canvas.width = set.width
-      this.canvas.height = set.height
     }
-    const program = this.program(set.format)
-    gl.useProgram(program)
-    const [luma, chroma] = rawLayout(set.format, set)
-      .planes
-    gl.uniform2f(gl.getUniformLocation(program, 'lumaScale'), set.width / luma!.width, set.height / luma!.height)
-    gl.uniform2f(gl.getUniformLocation(program, 'chromaScale'), set.width / 2 / chroma!.width, set.height / 2 / chroma!.height)
-    set.planes.forEach((texture, i) => {
-      gl.activeTexture(gl.TEXTURE0 + i)
-      gl.bindTexture(gl.TEXTURE_2D, texture)
-    })
-    gl.activeTexture(gl.TEXTURE0)
-    gl.viewport(0, 0, set.width, set.height)
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    return this.packed.uploads
   }
 
-  private texture(format: RawFormat, plane: number, width: number, height: number): WebGLTexture {
-    const gl = this.gl
-    const texture = gl.createTexture()
-    gl.bindTexture(gl.TEXTURE_2D, texture)
-    const internal = format === 'i420'
-      ? gl.R8
-      : plane === 0
-        ? COMPRESSED_RED_RGTC1
-        : COMPRESSED_RED_GREEN_RGTC2
-    gl.texStorage2D(gl.TEXTURE_2D, 1, internal, width, height)
-    // Shown pixel for pixel (`VideoTile`); chroma is interpolated between its samples.
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-    return texture
-  }
-
-  private program(format: RawFormat): WebGLProgram {
-    let program = this.programs.get(format)
-    if (program)
-      return program
-    const gl = this.gl
-    const shader = (type: number, source: string) => {
-      const s = gl.createShader(type)!
-      gl.shaderSource(s, source)
-      gl.compileShader(s)
-      return s
+  /** The size of the picture shown, null if there was no room for it. */
+  draw(frame: PackedFrame | ImageBitmap): Size | null {
+    let bitmap: ImageBitmap
+    if (frame instanceof PackedFrame) {
+      const set = frame.upload()
+      if (!set)
+        return null
+      this.packed!.target.show(set)
+      frame.close()
+      bitmap = this.packed!.canvas.transferToImageBitmap()
     }
-    program = gl.createProgram()
-    gl.attachShader(program, shader(gl.VERTEX_SHADER, VERTEX))
-    gl.attachShader(program, shader(gl.FRAGMENT_SHADER, fragment(format)))
-    gl.bindAttribLocation(program, 0, 'corner')
-    gl.linkProgram(program)
-    gl.useProgram(program)
-    ;['planeY', 'planeU', 'planeV'].forEach((name, i) => gl.uniform1i(gl.getUniformLocation(program!, name), i))
-    this.programs.set(format, program)
-    return program
+    else {
+      bitmap = frame
+    }
+    const { width: w, height: h } = bitmap
+    if (this.onStage) {
+      this.kept?.close()
+      this.kept = bitmap
+    }
+    else {
+      this.transfer(bitmap)
+    }
+    return { w, h }
+  }
+
+  /** Has the stage show the picture, or its own canvas again, which takes the latest one over. */
+  moveToStage(on: boolean): void {
+    this.onStage = on
+    if (!on && this.kept) {
+      this.transfer(this.kept)
+      this.kept = null
+    }
+  }
+
+  /** What the stage draws. */
+  get source(): StageSource | null {
+    const image = this.kept ?? this.canvas
+    return image.width && image.height
+      ? { image, w: image.width, h: image.height }
+      : null
+  }
+
+  private transfer(bitmap: ImageBitmap): void {
+    const { width, height } = bitmap
+    if (this.canvas.width !== width || this.canvas.height !== height) {
+      this.canvas.width = width
+      this.canvas.height = height
+    }
+    this.context.transferFromImageBitmap(bitmap)
+  }
+
+  close(): void {
+    this.context.transferFromImageBitmap(null)
+    this.kept?.close()
+    this.packed?.target.close()
   }
 }
 
-let hidden = false
-let renderer: Renderer | null = null
-let painter: Painter<Frame> | null = null
+/** Pictures the page was last told to be on the stage. */
+let staged: number[] = []
+/** How often `arrange` was called: a later layout ends what an earlier one still had to do. */
+let arranged = 0
 
-/** Uploads a frame to be shown when due, and tells the tab it was taken in. */
-function take({ timestamp, width, height, format, data }: Omit<Extract<RawInput, { type: 'frame' }>, 'type'>): void {
-  const frame = renderer?.upload(format, width, height, data)
-  if (frame)
-    painter?.push(frame, rtpOf(timestamp))
-  scope.postMessage({ type: 'ack', timestamp })
+/** Resolves once what the worker drew before should be on the screen. */
+async function reachedScreen(): Promise<void> {
+  for (let i = 0; i < 2; i++)
+    await new Promise(resolve => ownFrames.request(resolve))
 }
 
-/** Takes the frames coming through `port`, and through the ports handed on through it (`RelayOutput`). */
-function listen(port: MessagePort): void {
-  port.onmessage = ({ data }: MessageEvent<RelayOutput>) => {
-    if ('source' in data)
-      listen(data.source)
-    else
-      take(data)
+/**
+ * Draws the pictures of `layout` on the stage from now on, the others in their own canvases again. The page is told
+ * once those canvases reached the screen, and shows them then instead of what it showed. Until it did, pictures that
+ * leave the stage stay there as they are.
+ */
+async function arrange(layout: StageLayout): Promise<void> {
+  const turn = ++arranged
+  const show = (places: Place[]) => {
+    stage!.arrange({ ...layout, places })
+    // Drawn after the tasks.
+    afterwards(() => {})
+  }
+  const ids = layout.places.map(place => place.id).filter(id => pictures.has(id)).sort((a, b) => a - b)
+  for (const [id, picture] of pictures)
+    picture.moveToStage(ids.includes(id))
+  const leaving = stage!.places.filter(({ id }) => staged.includes(id) && !ids.includes(id))
+  show([
+    ...leaving,
+    ...layout.places,
+  ])
+  if (ids.join() === staged.join())
+    return
+  await reachedScreen()
+  if (turn !== arranged)
+    return
+  staged = ids
+  scope.postMessage({ id: 0, type: 'staged', ids })
+  if (leaving.length) {
+    await reachedScreen()
+    if (turn === arranged)
+      show(layout.places)
+  }
+}
+
+const beats = new Beats()
+const wall = new WallClock()
+const tasks: (() => void)[] = []
+/** The stage is drawn once all pictures due had their turn. */
+const frames = new SteadyFrames(() => {
+  if (!tasks.length)
+    drawStage()
+})
+
+/**
+ * How long after a draw the tabs are asked for the next pictures (ms): once the page is on its way to the GPU, as what
+ * reading them starts there holds up all that comes after it (`RawSender.next`). Asked for at once, it got ahead of a
+ * quarter of the pages; 2 ms after the draw, it still kept the GPU busy when some of the next pages came.
+ */
+const CALL_DELAY = 1
+/** Pictures drawn since the last call. */
+const drawnPictures = new Set<Picture>()
+
+function callNext(): void {
+  for (const picture of drawnPictures)
+    picture.callNext()
+  drawnPictures.clear()
+}
+
+const { port1: taskStart, port2: taskEnd } = new MessageChannel()
+taskEnd.onmessage = () => {
+  for (const task of tasks.splice(0))
+    task()
+  drawStage()
+  setTimeout(callNext, CALL_DELAY)
+}
+
+function drawStage(): void {
+  if (!stage?.changed)
+    return
+  if (stage instanceof BitmapStage)
+    stage.draw(id => pictures.get(id)?.bitmap ?? null)
+  else
+    stage.draw(id => pictures.get(id)?.textures ?? null)
+}
+
+/**
+ * Runs `task` right after the current animation frame, rather than in it. Chrome's compositor waits for canvases drawn
+ * there: they ask for a frame of the compositor's, which it expects an answer to. Those drawn in an animation frame of
+ * a worker it doesn't expect, and draws the page once the first of them came, the next one only a frame later.
+ *
+ * All pictures due are drawn in the same task. With one each, the compositor's messages for the canvases could come in
+ * between: one canvas then had nothing new to answer with and missed its turn, and the page changed twice.
+ */
+function afterwards(task: () => void): void {
+  if (tasks.push(task) === 1)
+    taskStart.postMessage(null)
+}
+
+/** Without a picture shown for this long (ms), frames are uploaded as they come. */
+const UPLOAD_WAIT = 25
+/** How long after a draw frames are uploaded (ms): once it is on its way to the screen, and well before the next one. */
+const UPLOAD_DELAY = 4
+const uploads: PackedFrame[] = []
+let uploading: ReturnType<typeof setTimeout> | undefined
+let drawnAt = Number.NEGATIVE_INFINITY
+
+/**
+ * Uploads `frame` between two draws: at once if it is due with the next one, otherwise a little after that.
+ * Uploaded as they came, frames of 2560 × 1440 held up the draws of others by up to 5 ms, which then missed their
+ * refresh. Uploaded right after a draw, they got to the GPU before what was drawn did: Firefox hands that on once the
+ * worker's tasks are done.
+ */
+function uploadLater(frame: PackedFrame, due: number): void {
+  const since = performance.now() - drawnAt
+  if (since > UPLOAD_WAIT || (since >= UPLOAD_DELAY && due - drawnAt < UPLOAD_WAIT)) {
+    frame.upload()
+    return
+  }
+  uploads.push(frame)
+  if (since < UPLOAD_DELAY)
+    uploadSoon()
+}
+
+function uploadSoon(): void {
+  clearTimeout(uploading)
+  uploading = setTimeout(() => {
+    for (const frame of uploads.splice(0))
+      frame.upload()
+  }, drawnAt + UPLOAD_DELAY - performance.now())
+}
+
+function drawn(): void {
+  drawnAt = performance.now()
+  if (uploads.length)
+    uploadSoon()
+}
+
+/** Bitmaps, which this canvas didn't ask for, only count as shown. */
+function drawPacked(screen: PackedScreen, frame: PackedFrame | ImageBitmap): Size | null {
+  if (frame instanceof PackedFrame)
+    return screen.draw(frame)
+  const { width: w, height: h } = frame
+  frame.close()
+  return { w, h }
+}
+
+/** The picture of a tab: takes its frames in and shows them in its canvas when they are due. */
+class Picture {
+  hidden = false
+  private readonly screen: BitmapScreen | PackedScreen
+  private readonly painter: Painter<PackedFrame | ImageBitmap>
+  private readonly schedule: FrameSchedule
+  private readonly ports: MessagePort[] = []
+  /** The port that leads straight to the tab, which said hello through it. */
+  private tab: MessagePort | null = null
+  /** The timestamp of the latest frame. */
+  private latest = 0
+  /** When the latest frame came up in its tab, where known. */
+  private up: number | null = null
+  private onStage = false
+
+  constructor(private readonly id: number, canvas: OffscreenCanvas) {
+    const screen = this.screen = bitmaps
+      ? new BitmapScreen(canvas)
+      : new PackedScreen(canvas)
+    this.schedule = new FrameSchedule('raw', (due, period, late) => beats.shift(id, due, period, performance.now(), this.up, late))
+    const show = (frame: PackedFrame | ImageBitmap) => {
+      const size = screen instanceof BitmapScreen
+        ? screen.draw(frame)
+        : drawPacked(screen, frame)
+      if (!size)
+        return
+      if (this.onStage && stage)
+        stage.changed = true
+      drawnPictures.add(this)
+      drawn()
+      scope.postMessage({
+        id,
+        type: 'shown',
+        shown: this.painter.shown,
+        width: size.w,
+        height: size.h,
+      })
+    }
+    this.painter = new Painter(bitmaps
+      ? frame => afterwards(() => show(frame))
+      : show, () => this.hidden, this.schedule, frames, now => beats.spare(now))
+  }
+
+  /** Has the stage show it, or its own canvas again. */
+  moveToStage(on: boolean): void {
+    this.onStage = on
+    if (this.screen instanceof BitmapScreen) {
+      this.screen.moveToStage(on)
+    }
+    else {
+      this.screen.moveToStage(on && stage instanceof PackedStage
+        ? stage
+        : null)
+    }
+  }
+
+  /** What the stage draws, one or the other. */
+  get bitmap(): StageSource | null {
+    return this.screen instanceof BitmapScreen
+      ? this.screen.source
+      : null
+  }
+
+  get textures(): TextureSet | null {
+    return this.screen instanceof PackedScreen
+      ? this.screen.source
+      : null
+  }
+
+  /** Takes in a frame to be shown when due, and tells the tab. */
+  take(input: RawFrame | BitmapFrame): void {
+    const { timestamp } = input
+    this.latest = timestamp
+    const frame = 'bitmap' in input
+      ? input.bitmap
+      : new PackedFrame(input, this.screen)
+    wall.sample()
+    this.up = 'up' in input && input.up !== undefined
+      ? wall.local(input.up)
+      : null
+    beats.tick = frames.period
+    const due = this.painter.push(frame, rtpOf(timestamp), 'age' in input
+      ? input
+      : null)
+    if (frame instanceof PackedFrame)
+      uploadLater(frame, due)
+    scope.postMessage({
+      id: this.id,
+      type: 'ack',
+      timestamp,
+      hold: this.schedule.hold,
+    })
+  }
+
+  /** Has the tab send the next picture, unless one is waiting to be drawn. */
+  callNext(): void {
+    if (!this.painter.waiting)
+      this.tab?.postMessage({ drawn: this.latest } satisfies Drawn)
+  }
+
+  /** Takes the frames coming through `port`, and through the ports handed on through it (`RelayOutput`). */
+  listen(port: MessagePort): void {
+    this.ports.push(port)
+    port.onmessage = ({ data }: MessageEvent<RelayOutput>) => {
+      if ('source' in data)
+        this.listen(data.source)
+      // Told that the port leads here, the tab sends its frames.
+      else if ('hello' in data)
+        this.answer(port)
+      else
+        this.take(data)
+    }
+  }
+
+  private answer(port: MessagePort): void {
+    this.tab = port
+    port.postMessage({ hello: true } satisfies Hello)
+  }
+
+  close(): void {
+    for (const port of this.ports)
+      port.close()
+    drawnPictures.delete(this)
+    this.painter.stop()
+    this.screen.close()
+    beats.drop(this.id)
   }
 }
 
 /**
- * Shows the frames of a `RawPicture` in its canvas, paced like a received track's (`Painter`), in its own worker: its
- * animation frames come on time whatever the page is busy with.
+ * Shows the frames of the `RawPicture`s in their canvases, paced like a received track's (`Painter`), in a worker: its
+ * animation frames come on time whatever the page is busy with. All pictures of a page share one, so that those due
+ * together (`Beats`) reach the compositor together: from a worker each, one of them now and then came a frame later.
  */
-scope.addEventListener('message', (e) => {
-  const message = e.data
+scope.addEventListener('message', ({ data: message }) => {
+  const { id } = message
+  const picture = pictures.get(id)
   switch (message.type) {
-    case 'init': {
-      const r = renderer = new Renderer(message.canvas)
-      const p: Painter<Frame> = painter = new Painter((frame) => {
-        r.draw(frame)
-        frame.close()
-        scope.postMessage({
-          type: 'shown',
-          shown: p.shown,
-          width: frame.set.width,
-          height: frame.set.height,
-        })
-      }, () => hidden, new FrameSchedule('raw'))
+    case 'init':
+      bitmaps = message.bitmaps
+      pictures.set(id, new Picture(id, message.canvas))
       break
-    }
     case 'frame':
-      take(message)
+      picture?.take(message)
       break
     case 'port':
-      listen(message.port)
+      picture?.listen(message.port)
       break
     case 'hidden':
-      hidden = message.hidden
+      if (picture)
+        picture.hidden = message.hidden
       break
+    case 'stage':
+      if (message.canvas) {
+        stage = bitmaps
+          ? new BitmapStage(message.canvas)
+          : new PackedStage(message.canvas)
+      }
+      if (stage)
+        void arrange(message.layout)
+      break
+    case 'close':
+      picture?.close()
+      pictures.delete(id)
+      stage?.drop(id)
   }
 })

@@ -1,6 +1,7 @@
 import type { ApplyCommand, ParticipantRecord, PlaybackReport } from '@/core/types'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { emptySession, SYNC, SyncEngine } from '@/core/engine'
+import { PlaybackClock } from '@/core/playback-clock'
 
 let now = 1_000_000
 const sent: { id: string, command: ApplyCommand }[] = []
@@ -583,6 +584,34 @@ describe('drift correction', () => {
     const expected = 70 + (SYNC.settleMs + 100) / 1000
     e.onReport('f', report({ time: expected + 0.01, paused: false }))
     expect(last('f')).toBeUndefined()
+  })
+
+  it('keeps the rate of videos that play together, but tell their times in steps (Firefox)', () => {
+    /** Commands within a minute, the follower 25 ms behind, with times read like the content script does. */
+    const commands = (tell: (clock: PlaybackClock, time: number) => number) => {
+      const e = playing()
+      const from = now
+      const clocks = [
+        new PlaybackClock(),
+        new PlaybackClock(),
+      ]
+      const stepped = (time: number) => Math.floor(time / 0.04) * 0.04
+      for (; now < from + 60_000; now += 253) {
+        const time = 100 + (SYNC.settleMs + 100 + now - from) / 1000
+        const [main, synced] = [
+          tell(clocks[0]!, stepped(time)),
+          tell(clocks[1]!, stepped(time - 30 - 0.025)),
+        ]
+        // They have been read since they were told to play.
+        if (now < from + 2000)
+          continue
+        e.onReport('a', report({ time: main, paused: false }))
+        e.onReport('f', report({ time: synced, paused: false }))
+      }
+      return sent.length
+    }
+    expect(commands((_, time) => time)).toBeGreaterThan(0)
+    expect(commands((clock, time) => clock.read(time, now, 1))).toBe(0)
   })
 
   it('seeks rate-locked videos earlier', () => {

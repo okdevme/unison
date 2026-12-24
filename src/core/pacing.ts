@@ -17,6 +17,8 @@ const STALL = 2.5
 const DROPPED = 1.5
 /** Frames closer than this share of a frame come in a burst, held up by a stall. */
 const BURST = 0.25
+/** More of them in a row are no burst: the frame rate is taken anew. */
+const MAX_BURST = 12
 /** Share of the difference the average lateness moves by per frame. */
 const LATENESS_RATE = 0.05
 
@@ -41,6 +43,19 @@ const EARLIEST_WINDOW = 120
 const MAX_LAG = 50
 /** Local pictures are drawn this far after their typical arrival, in ms. */
 const RAW_LAG = 22
+/** How a tab held a picture back: sent `age` ms after its stamp; pictures typically come up `late` ms after theirs. */
+export interface Held {
+  age: number
+  late: number
+}
+
+/**
+ * Pictures the tab holds back (`RawSender.ack`) are sent this long after they came up at the latest, and drawn this long
+ * after that, in ms. Above 45 fps or so, the player calls for them sooner, as soon as it drew the one before
+ * (`RawSender.next`): by then, the next one must have come up.
+ */
+const HOLD = 17
+const HELD_LAG = 6.5
 /** Limit each timing correction to a fraction of a refresh, in ms. */
 const RAW_STEP = 1
 /** Share of the excess lag dropped per frame once frames come more evenly again. */
@@ -65,10 +80,17 @@ export class FramePacer {
   private lateness = 0
   /** The frame duration from before a stall, until there are samples enough again. */
   private known: number | null = null
+  /** Frames in a row that came in a burst. */
+  private burst = 0
   /** How much later than the grid the latest inputs came. */
   private readonly recent: number[] = []
 
   constructor(private readonly unitsPerSecond = 1000) {}
+
+  /** The estimated frame duration, null until there are frames enough. */
+  get period(): number | null {
+    return this.duration()
+  }
 
   next(timestamp: number): number {
     const lastIn = this.lastIn
@@ -85,9 +107,14 @@ export class FramePacer {
           ? duration
           : null)
       }
-      if (timestamp - lastIn < BURST * duration)
-        return this.lastOut = timestamp
+      if (timestamp - lastIn < BURST * duration) {
+        // The duration was taken from a stuttering start: every frame would count as part of a burst for good.
+        return ++this.burst > MAX_BURST
+          ? this.restart(timestamp)
+          : this.lastOut = timestamp
+      }
     }
+    this.burst = 0
     // Inputs keep to the grid plus their usual lateness: counting frames from there holds with a spread of up to
     // a frame, where counting from the grid alone takes a late frame for two. Only a gap between the inputs
     // themselves counts as dropped frames, or a miscount would feed the duration and lock onto a wrong one.
@@ -125,6 +152,7 @@ export class FramePacer {
   /** Start the grid over from `timestamp`, keeping a `duration` that still holds. */
   private restart(timestamp: number, duration: number | null = null): number {
     this.samples.length = 0
+    this.burst = 0
     this.frame = 0
     this.lateness = 0
     this.recent.length = 0
@@ -216,19 +244,36 @@ export class FrameSchedule {
   private last: { capture: number, even: number, grid: number } | null = null
   private readonly late: number[] = []
   private lag = 0
+  /** See `hold`. */
+  private holdFor: number | null = null
   /** When the stall frames are coming in began, if they are. */
   private stall: number | null = null
 
-  constructor(private readonly mode: 'track' | 'raw' = 'track') {}
+  constructor(
+    private readonly mode: 'track' | 'raw' = 'track',
+    /** How much later to show local frames coming every `period` ms, one of them due at `due` (`Beats.shift`). */
+    private readonly shift: (due: number, period: number, late: number | null) => number = () => 0,
+  ) {}
 
-  /** When to show a frame arriving at `arrival` (ms), stamped `rtp` by its sender if known. */
-  due(arrival: number, rtp?: number | null): number {
+  /**
+   * How long after the stamp of a picture its tab should send it, in ms, for it to be shown when it is due; null for
+   * tabs that don't hold them back.
+   */
+  get hold(): number | null {
+    return this.holdFor
+  }
+
+  /**
+   * When to show a frame arriving at `arrival` (ms), stamped `rtp` by its sender if known, which `held` it back where it
+   * does.
+   */
+  due(arrival: number, rtp?: number | null, held: Held | null = null): number {
     const captured = rtp !== undefined && rtp !== null
     const grid = captured
-      ? this.captureGrid(arrival, this.clock.at(rtp))
+      ? this.captureGrid(arrival - (held?.age ?? 0), this.clock.at(rtp))
       : this.pacer.next(arrival)
     if (this.mode === 'raw' && captured)
-      return this.rawDue(arrival, grid)
+      return this.rawDue(arrival, grid, held)
     const late = arrival - grid
     // Frames are held at most `MAX_LAG` beyond the earliest of the latest of them. Later ones came in a stall, and the
     // frames held up by it come in a burst until they are on time again: all of them are shown as they come, without
@@ -267,16 +312,23 @@ export class FrameSchedule {
    * median transit time and leave room for jitter. At 60 fps, drawing about
    * a third of a frame past the next upload keeps the two GPU jobs apart.
    */
-  private rawDue(arrival: number, grid: number): number {
-    this.late.push(arrival - grid)
+  private rawDue(arrival: number, grid: number, held: Held | null): number {
+    this.late.push(arrival - (held?.age ?? 0) - grid)
     if (this.late.length > EARLIEST_WINDOW)
       this.late.shift()
     const sorted = this.late.toSorted((a, b) => a - b)
     const typical = sorted[sorted.length >> 1]!
-    const target = typical + RAW_LAG
+    const period = this.pacer.period
+    const alone = typical + (held
+      ? held.late + HOLD + HELD_LAG
+      : RAW_LAG)
+    const target = alone + (period === null
+      ? 0
+      : this.shift(grid + alone, period, held && held.late))
     this.lag = this.late.length === 1
       ? target
       : this.lag + Math.max(-RAW_STEP, Math.min(RAW_STEP, target - this.lag))
+    this.holdFor = held && this.lag - typical - HELD_LAG
     return Math.max(arrival, Math.min(arrival + MAX_LAG, grid + this.lag))
   }
 

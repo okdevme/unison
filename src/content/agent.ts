@@ -80,7 +80,7 @@ export class Agent {
         port.disconnect()
         return
       }
-      const mirror = new MirrorSource(port, this.binding.controller, request.frames, request.formats)
+      const mirror = new MirrorSource(port, this.binding.controller, request.frames, request.formats, request.bitmaps)
       this.mirrors.add(mirror)
       port.onDisconnect.addListener(() => this.mirrors.delete(mirror))
     }

@@ -1,9 +1,11 @@
 import type { FramesHost, Parkable } from './frames-host'
-import type { RawInput, RawOutput } from './raw-worker'
+import type { RawCommand, RawInput, RawOutput } from './raw-worker'
 import type { TrackInput, TrackOutput } from './track-worker'
 import type { RawFrame } from '@/content/relay'
 import type { RawFormat } from '@/core/encoding'
 import type { MirrorRequest } from '@/core/protocol'
+import type { StageLayout } from '@/core/stage'
+import { shallowReadonly, shallowRef } from 'vue'
 import { browser } from 'wxt/browser'
 import { frameDrawer, Painter } from './painter'
 
@@ -158,8 +160,104 @@ export function rawFormats(): RawFormat[] {
   return formats
 }
 
+let bitmaps: boolean | undefined
+
 /**
- * The picture of a tab that sends its frames as they are (`RawSender`), shown by a worker of its own (`raw-worker.ts`):
+ * Whether tabs may send this player bitmaps that stay on the GPU (`BitmapFrame`): Chrome passes them between processes
+ * as a handle of their texture. Without a GPU, and in Firefox, their pixels would be copied, four bytes each.
+ */
+export function showsBitmaps(): boolean {
+  if (bitmaps === undefined) {
+    bitmaps = false
+    // Chrome only, as `pollsFrames` tells for the tab.
+    if ('MediaStreamTrackProcessor' in globalThis) {
+      try {
+        const gl = new OffscreenCanvas(1, 1).getContext('webgl2', { failIfMajorPerformanceCaveat: true })
+        bitmaps = !!gl
+        gl?.getExtension('WEBGL_lose_context')?.loseContext()
+      }
+      catch {
+        // No WebGL 2.
+      }
+    }
+  }
+  return bitmaps
+}
+
+/** The worker showing the pictures of this page, while there are any, and what takes its messages for each. */
+let shared: { worker: Worker, outputs: Map<number, (output: RawOutput) => void> } | null = null
+let lastId = 0
+
+const stageCanvas = shallowRef<HTMLCanvasElement | null>(null)
+const stagedPictures = shallowRef<ReadonlySet<number>>(new Set())
+/** The canvas of the stage (`showOnStage`), for the player to put under its tiles. */
+export const stage = shallowReadonly(stageCanvas)
+/** The pictures the stage shows (`RawPicture.id`). The canvases of these stand still. */
+export const staged = shallowReadonly(stagedPictures)
+
+/** Has the worker of this page's pictures (`raw-worker.ts`) show one more in `canvas`. */
+export function showInWorker(canvas: HTMLCanvasElement, onOutput: (output: RawOutput) => void) {
+  if (!shared) {
+    const outputs = new Map<number, (output: RawOutput) => void>()
+    const worker = new Worker(new URL('./raw-worker.ts', import.meta.url), { type: 'module' })
+    worker.addEventListener('message', ({ data }: MessageEvent<RawOutput>) => {
+      if (data.type === 'staged')
+        stagedPictures.value = new Set(data.ids)
+      else
+        outputs.get(data.id)?.(data)
+    })
+    shared = { worker, outputs }
+  }
+  const { worker, outputs } = shared
+  const id = ++lastId
+  const post = (message: RawCommand, transfer: Transferable[] = []) => worker.postMessage({ id, ...message }, transfer)
+  outputs.set(id, onOutput)
+  const offscreen = canvas.transferControlToOffscreen()
+  post({
+    type: 'init',
+    canvas: offscreen,
+    bitmaps: showsBitmaps(),
+  }, [offscreen])
+  return {
+    id,
+    post,
+    close: () => {
+      outputs.delete(id)
+      if (outputs.size) {
+        post({ type: 'close' })
+      }
+      else {
+        worker.terminate()
+        shared = null
+        stageCanvas.value = null
+        stagedPictures.value = new Set()
+      }
+    },
+  }
+}
+
+/**
+ * Has the worker of this page's pictures draw those of `layout` into one canvas (`stage`), once it did (`staged`), and
+ * the others into their own again. Two pictures drawn at once into canvases of their own now and then reach the screen
+ * a refresh apart (0 to 24 times in 40 s in Chrome): compositors take each canvas for a source of its own.
+ */
+export function showOnStage(layout: StageLayout): void {
+  if (!shared)
+    return
+  const message: RawInput = { id: 0, type: 'stage', layout }
+  if (stageCanvas.value) {
+    shared.worker.postMessage(message)
+  }
+  else if (layout.places.length) {
+    const canvas = stageCanvas.value = document.createElement('canvas')
+    canvas.dataset.stage = ''
+    const offscreen = canvas.transferControlToOffscreen()
+    shared.worker.postMessage({ ...message, canvas: offscreen }, [offscreen])
+  }
+}
+
+/**
+ * The picture of a tab that sends its frames as they are (`RawSender`), shown by a worker (`raw-worker.ts`):
  * the GPU converts each frame, paced like a received track's. Frames come over the tab's port, or straight to the
  * worker through a relay (`receive`). Tells the tab what was taken in, so that it sends no more than the player keeps
  * up with. In a page (the page player), the worker runs in a frame of the extension's (`FramesHost`), which takes the
@@ -167,7 +265,9 @@ export function rawFormats(): RawFormat[] {
  */
 export class RawPicture {
   readonly element: PictureCanvas | (Parkable & PictureCanvas)
-  private readonly send: (message: RawInput, transfer?: Transferable[]) => void
+  /** For the stage (`showOnStage`), null where it can't show this picture: in a frame of its own. */
+  readonly id: number | null = null
+  private readonly send: (message: RawCommand, transfer?: Transferable[]) => void
   private readonly stop: () => void
   private readonly onVisibility = () => this.post({ type: 'hidden', hidden: document.hidden })
   private closed = false
@@ -181,8 +281,8 @@ export class RawPicture {
         this.element.frameWidth = message.width
         this.element.frameHeight = message.height
       }
-      else {
-        request({ type: 'ack', timestamp: message.timestamp })
+      else if (message.type === 'ack') {
+        request({ type: 'ack', timestamp: message.timestamp, hold: message.hold })
       }
     }
     if (host) {
@@ -195,12 +295,10 @@ export class RawPicture {
       const canvas = this.element = pictureCanvas()
       canvas.className = 'size-full object-contain'
       canvas.draggable = false
-      const offscreen = canvas.transferControlToOffscreen()
-      const worker = new Worker(new URL('./raw-worker.ts', import.meta.url), { type: 'module' })
-      worker.addEventListener('message', (e: MessageEvent<RawOutput>) => onOutput(e.data))
-      worker.postMessage({ type: 'init', canvas: offscreen } satisfies RawInput, [offscreen])
-      this.send = (message, transfer = []) => worker.postMessage(message, transfer)
-      this.stop = () => worker.terminate()
+      const picture = showInWorker(canvas, onOutput)
+      this.id = picture.id
+      this.send = picture.post
+      this.stop = picture.close
     }
     document.addEventListener('visibilitychange', this.onVisibility)
     this.onVisibility()
@@ -231,7 +329,7 @@ export class RawPicture {
     this.stop()
   }
 
-  private post(message: RawInput, transfer: Transferable[] = []): void {
+  private post(message: RawCommand, transfer: Transferable[] = []): void {
     if (!this.closed)
       this.send(message, transfer)
   }

@@ -33,9 +33,14 @@ precision highp int;
 uniform sampler2D video;
 uniform vec2 scale;
 uniform ivec2 source;
+// The target's rows if they count from the bottom (a canvas), else 0.
+uniform int flip;
 out vec4 color;
 void main() {
-  vec2 a = (gl_FragCoord.xy - 0.5) * scale;
+  vec2 at = gl_FragCoord.xy;
+  if (flip > 0)
+    at.y = float(flip) - at.y;
+  vec2 a = (at - 0.5) * scale;
   vec2 b = a + scale;
   ivec2 lo = ivec2(floor(a));
   ivec2 hi = min(ivec2(ceil(b - 1e-4)), source);
@@ -189,6 +194,7 @@ interface Pending {
  * Reading the picture of a video also keeps Firefox from suspending its decoding in a background tab.
  */
 export class FrameGrabber {
+  private readonly canvas = new OffscreenCanvas(1, 1)
   private readonly gl: WebGL2RenderingContext
   private readonly scale: WebGLProgram
   private readonly pack: WebGLProgram
@@ -204,8 +210,7 @@ export class FrameGrabber {
 
   /** Throws where WebGL 2 isn't available. */
   constructor() {
-    const canvas = new OffscreenCanvas(1, 1)
-    const gl = canvas.getContext('webgl2', {
+    const gl = this.canvas.getContext('webgl2', {
       alpha: false,
       antialias: false,
       depth: false,
@@ -217,7 +222,7 @@ export class FrameGrabber {
     if (!gl)
       throw new Error('WebGL 2 is not available')
     this.gl = gl
-    canvas.addEventListener('webglcontextlost', () => this.lost = true)
+    this.canvas.addEventListener('webglcontextlost', () => this.lost = true)
     this.scale = this.program(SCALE)
     this.pack = this.program(PACK)
     this.packRgtc = this.program(PACK_RGTC)
@@ -251,23 +256,14 @@ export class FrameGrabber {
   grab(video: HTMLVideoElement | VideoFrame, size: Size, format: RawFormat = 'i420'): Promise<Grab | null> {
     const gl = this.gl
     const { width, height } = size
-    const source = 'videoWidth' in video
-      ? { width: video.videoWidth, height: video.videoHeight }
-      : { width: video.displayWidth, height: video.displayHeight }
-    gl.bindTexture(gl.TEXTURE_2D, this.video)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video)
+    const source = this.upload(video)
 
     // At native size the packing shader can read the video texture directly.
     let picture = this.video
     if (width !== source.width || height !== source.height) {
       this.scaled = this.target(this.scaled, width, height)
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.scaled.framebuffer)
-      gl.viewport(0, 0, width, height)
-      gl.useProgram(this.scale)
-      gl.uniform1i(gl.getUniformLocation(this.scale, 'video'), 0)
-      gl.uniform2f(gl.getUniformLocation(this.scale, 'scale'), source.width / width, source.height / height)
-      gl.uniform2i(gl.getUniformLocation(this.scale, 'source'), source.width, source.height)
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+      this.drawScaled(source, size, false)
       picture = this.scaled.texture
     }
 
@@ -317,6 +313,47 @@ export class FrameGrabber {
         resolve,
       })
     })
+  }
+
+  /**
+   * The current picture of `video` at `size`, as a bitmap that stays on the GPU: posted to another process, Chrome
+   * passes only a handle of its texture. Throws a SecurityError for a cross-origin video.
+   */
+  bitmap(video: HTMLVideoElement | VideoFrame, size: Size): ImageBitmap {
+    const { gl, canvas } = this
+    if (canvas.width !== size.width || canvas.height !== size.height) {
+      canvas.width = size.width
+      canvas.height = size.height
+    }
+    const source = this.upload(video)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    this.drawScaled(source, size, true)
+    return canvas.transferToImageBitmap()
+  }
+
+  /** Copies the picture of `video` into the video texture, on the GPU. Its size. */
+  private upload(video: HTMLVideoElement | VideoFrame): Size {
+    const gl = this.gl
+    gl.bindTexture(gl.TEXTURE_2D, this.video)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video)
+    return 'videoWidth' in video
+      ? { width: video.videoWidth, height: video.videoHeight }
+      : { width: video.displayWidth, height: video.displayHeight }
+  }
+
+  /** Draws the video texture into the bound framebuffer at `size`, its rows from the bottom if `flipped`. */
+  private drawScaled(source: Size, { width, height }: Size, flipped: boolean): void {
+    const gl = this.gl
+    const uniform = (name: string) => gl.getUniformLocation(this.scale, name)
+    gl.viewport(0, 0, width, height)
+    gl.useProgram(this.scale)
+    gl.uniform1i(uniform('video'), 0)
+    gl.uniform1i(uniform('flip'), flipped
+      ? height
+      : 0)
+    gl.uniform2f(uniform('scale'), source.width / width, source.height / height)
+    gl.uniform2i(uniform('source'), source.width, source.height)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
   }
 
   /** Read back the grabs the GPU has finished, in order. Call often (every few ms) while `busy`. */

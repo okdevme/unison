@@ -2,4 +2,4 @@
 "unison": patch
 ---
 
-Player: Use less CPU while videos play.
+Player: Use far less CPU, with videos playing or paused.

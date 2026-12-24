@@ -47,6 +47,9 @@ content script (every frame) ── runtime messages ──► background (SyncE
   - User actions on any video move the timeline; everyone else is aligned to it.
   - The main video drives the timeline clock; the others are drift-corrected by nudging `playbackRate` (±5 %), or by
     seeking when off by more than 1 s (0.25 s for players that reset the rate).
+    Tabs report their time through `PlaybackClock` (`src/core/playback-clock.ts`): Firefox moves `currentTime` on only
+    every 40 ms, as much as the drift that starts a correction, so videos 33 ms apart were sped up and slowed down by up
+    to 4 % now and then (heard, and pictures uneven for seconds). The furthest of the latest readings is within 3 ms.
   - A video waiting for data for more than 400 ms, or playing an ad, triggers a barrier: all pause at the same
     timeline position and resume together once every video is ready.
   - Videos outside their range (before their start, after their end) are held paused and start automatically. Once
@@ -189,10 +192,12 @@ content script (every frame) ── runtime messages ──► background (SyncE
   A video suspended before the player opened (hidden for 10 s) and then sought plays on with `videoWidth` 0 and
   `readyState` 4 until something draws it: `RawSender.wake` does, and a `resize` brings the size back within ms.
   A video that isn't sought while suspended keeps its size.
-  Frames are stamped with when they were taken (Firefox's `VideoFrame(video).timestamp` is whole seconds), and the
-  player's `FrameSchedule` evens out hidden tabs' 33 to 53 ms pick-ups. A byte budget (`rawMaxPixels`, 200 MB/s per
-  video, from `FrameRate` and the format) caps the size for very large or fast pictures; flow control: at most 3
-  frames unacknowledged, 2 grabs.
+  Firefox's `VideoFrame(video).timestamp` is whole seconds, so frames are stamped from the count of pictures
+  (`CountedStamps`, `totalVideoFrames`) on an even grid, and the player's `FrameSchedule` evens out how they arrive.
+  A byte budget (`rawMaxPixels`, 200 MB/s per video, from `FrameRate` and the format) caps the size for very large or
+  fast pictures; flow control: at most 100 ms' worth of frames unacknowledged (`IN_FLIGHT_MS`, 6 at 60 fps, never fewer
+  than 3), 2 grabs. Acknowledgements take 12 to 22 ms, but now and then up to 73 ms for all tabs at once: with 3 frames
+  at 60 fps, each tab skipped a picture then.
   Why not encode: release Firefox gives extensions no hardware encoder (WebCodecs encodes in the tab's process, where
   only software encoders are allowed; the GPU-process WMF encoder is Nightly only, `media.use-remote-encoder.video.
   platform`). VP8 ran at libvpx's slowest speed, one thread per encoder, 4 encoder threads per process
@@ -225,23 +230,43 @@ content script (every frame) ── runtime messages ──► background (SyncE
   aren't secure contexts use the port: their relay frame isn't one either, and Firefox refuses it the player's
   (secure) shared worker. A new relay removes relay elements an earlier content script left in the page (the
   extension was updated). Acknowledgements still come over the port.
-- Chrome sends frames the same way wherever the player shows `rgtc`, both pages are secure contexts and the
-  relay reaches the player (`MirrorSource.sendsFrames`). Measured Dec
-  2026 (GTX 980, YouTube 1440p and kino 1080p, player full screen): frames 7.7 to 8.8 % of a 12-thread CPU all told,
-  hardware H.265 9.2 to 12.2 % (WebRTC's loopback network alone 1.5 to 2 %), software VP9 34 to 41 % (each source tab
-  16 to 17 %), playback alone 3.4 %. Frames also show at the tile's exact size (WebRTC sends quarter-octave steps the
-  player scales again), skip WebRTC's 20 to 25 ms jitter buffer and create no hardware encoders, which have killed
-  pages' decoders. Chrome's extension ports carry JSON only: frames wait for the relay, and if it doesn't get them
-  through (taken out of the page, no acknowledgement) the tab offers WebRTC after all (everything above about encoders,
-  `encodingFor` and the received track holds for that fallback); the player drops the frames' picture
-  for the track then, and the WebRTC connection for frames the other way round. Chrome passes `window.postMessage`
-  between processes through the browser's (2 % of the CPU for two pictures, plus a copy in the relay): there the
-  content script sends the relay a port of its own once (`FrameRelay` `direct`), which the relay's worker hands on to
-  the player's picture (`{ source }`, `RelayOutput`), and the frames go straight from the tab to the player's worker.
-  Firefox's ports go through its parent process and copy in the sending thread, so it keeps the relay's worker
-  posting. `relay.html` is web-accessible in Chrome with `use_dynamic_url` (an id per session, so that pages can't
-  find the extension): `getURL` gives that URL, but the document has the extension's own origin, which `postMessage`
-  must name.
+- Chrome sends frames too (packed, or as bitmaps, see below) wherever the player shows `rgtc`, both pages are secure
+  contexts and the relay reaches the player (`MirrorSource.sendsFrames`). Measured Dec 2026 (GTX 980, YouTube 1440p and
+  kino 1080p, player full screen): frames 7.7 to 8.8 % of a 12-thread CPU all told, hardware H.265 9.2 to 12.2 %
+  (WebRTC's loopback network alone 1.5 to 2 %), software VP9 34 to 41 % (each source tab 16 to 17 %), playback alone 3.4
+  %. Frames also show at the tile's exact size (WebRTC sends quarter-octave steps the player scales again), skip
+  WebRTC's 20 to 25 ms jitter buffer and create no hardware encoders, which have killed pages' decoders. Chrome's
+  extension ports carry JSON only: frames wait for the relay, and if it doesn't get them through (taken out of the page,
+  no acknowledgement) the tab offers WebRTC after all (everything above about encoders, `encodingFor` and the received
+  track holds for that fallback); the player drops the frames' picture for the track then, and the WebRTC connection for
+  frames the other way round. Chrome passes `window.postMessage` between processes through the browser's (2 % of the CPU
+  for two pictures, plus a copy in the relay): there the content script sends the relay a port of its own once
+  (`FrameRelay` `direct`), which the relay's worker hands on to the player's picture (`{ source }`, `RelayOutput`), and
+  the frames go straight from the tab to the player's worker. Firefox's ports go through its parent process and copy in
+  the sending thread, so it keeps the relay's worker posting. `relay.html` is web-accessible in Chrome with
+  `use_dynamic_url` (an id per session, so that pages can't find the extension): `getURL` gives that URL, but the
+  document has the extension's own origin, which `postMessage` must name.
+- With a GPU, Chrome's frames aren't read back at all (`BitmapFrame`): `FrameGrabber.bitmap` scales the picture as above
+  into its canvas and takes it with `transferToImageBitmap()`, and posting that bitmap to the player's worker passes only
+  a handle of its texture between the processes. A `bitmaprenderer` canvas shows it (`BitmapScreen` in `raw-worker.ts`),
+  with nothing drawn. No packing, readback, copies, uploads or byte budget. The player asks for bitmaps in `start`
+  (`showsBitmaps`: Chrome, WebGL 2 without a major performance caveat; a software bitmap would be copied, 7 to 9 ms for
+  1280 × 720 against 0.5 to 0.8). Firefox has no such transfer and keeps `rgtc`. Frames are packed before the relay is
+  open, and again after 3 bitmaps in a row got no acknowledgement (`MAX_LOST_BITMAPS`).
+  Never post a bitmap to a port that is still on its way to another process: Chrome's posting main thread (the site's)
+  hung for good, or the bitmaps got lost. So a direct port says `hello` first, and is used once the player's worker
+  answered (`FrameRelay.openChannel`). A receiver that goes away later is harmless.
+  Measured Dec 2026 (RTX 3060, i5-12400F, two pictures of 1276 × 718, hidden sources, % of one core for all of Chrome,
+  before → after): 1440p + 4K at 24 fps 53 → 34 to 37 (playback alone about 21), 1440p + 1080p at 60 fps 97 → 58 and from
+  51 to 58 fps with skips to 60 without, both paused 15 → 4. GPU load and power stayed the same. YouTube 1440p + kino
+  1080p, player full screen, % of 12 threads: 6.0 → 4.3, paused 1.8 → 0.8.
+  Tried and left, as they gained nothing: an integer packing shader, acknowledging straight to the tab, a clock in the
+  relay's worker for pages that block workers (1 point of a core), animation frames only when a picture is nearly due
+  (1 point), resting between the frames of a playing video (skipped some). `createImageBitmap` with a resize and a 2D
+  canvas took 2 to 3 times the GPU time of the WebGL filter.
+- `RawSender`'s clock (`ticks`, at a `Pace`, `src/core/pace.ts`) looks for a new picture every 8 ms up to 30 fps and
+  every 4 ms above. While the video is paused or its picture isn't shown it rests for 200 ms at a time, and events and
+  views wake it: that is what paused videos save, also in Firefox (18 → 8 % of a core).
 - Chrome's `RawSender` polls `VideoFrame(video).timestamp` during playback and uses `FrameStamps`. On a hidden
   muted video, polling only `totalVideoFrames` let the counter jump in bursts about 250 ms apart. Firefox keeps
   the counter path as reading `VideoFrame` copies the pixels there. Measured Dec 2026 on this machine with a
@@ -250,25 +275,164 @@ content script (every frame) ── runtime messages ──► background (SyncE
   a 24 px wide stripe across the moving line, CPU samples ran separately for 10 s. These measure 1440p output.
 - Chrome uploads the very `VideoFrame` it stamped. Uploading the element afterwards sometimes picked up the next
   picture, repeating one and skipping another. `FrameStamps('raw')` lets an early picture keep its media time.
+  A burst at the start leaves the stamps up to 150 ms ahead for good, which is fine, as only the usual lateness counts.
+  Limited to 150 ms from the wall clock itself, though, they started over once the clocks had drifted apart enough (70 ms
+  an hour): nine pictures with the same stamp, and 4 s of pictures up to 12 ms off, or a video a picture later for good.
   `FrameSchedule('raw')` targets 22 ms after the median arrival relative to the capture grid, correcting at most
   1 ms per picture. A single slow upload used to move subsequent draws onto other uploads for several seconds.
-  Keep WebRTC's separate timing. On Firefox, forcing GPU completion, flushing every upload, drawing immediately,
-  or drawing on a timer instead of animation frames didn't reliably improve the screen cadence.
+  Bitmaps are drawn 23.5 ms after they came up at best; the tab holds them back for most of it (see below).
+  Keep WebRTC's separate timing. On Firefox, forcing GPU completion, flushing every upload or drawing immediately
+  didn't reliably improve the screen cadence.
+- **Scope: one monitor.** The player is built for and measured on the primary (or only) screen for now, at the common
+  rates of 60, 75, 120, 144 and 165 Hz. What a slower second screen on Windows needs (a limit on how often the page
+  changes, fades in steps, Firefox's "Smoother pictures" option) and what was found out about it is on the branch
+  `feat/secondary-monitor`, in its last commit. Don't add such logic here.
+  The jitter and losses of two 4K 60 fps videos given below were measured in full screen on a second screen of 75 Hz next
+  to a primary one of 165 Hz, and not yet on a primary one: take them for comparisons between builds only.
+- **All pictures of the player are drawn together.** Each change of the page has the browser put it together once more, on
+  the thread of the GPU process that also handles video decoding and the tabs' WebGL. So:
+  - `Beats` (`src/core/beat.ts`): all pictures of the player are drawn by one worker (`showInWorker`), those of the same
+    rate, or a whole fraction of the fastest one's, in the same animation frame.
+    Wrap-arounds are what loses pictures there: moved past the edge of the time they may be shown at, all pictures of a
+    video slip by one, for good, and one gets lost. The beat of the leading video goes on by an estimated period, and
+    wandered to that edge within a minute (11 slips in 15 minutes of Firefox, 1 in 27 of Chrome, in a plain page none).
+    So it is taken back to where it was put (`HOME_RATE`), moves only for savings that add up (`WORTH`), and pictures may
+    go 6 ms past the edge on either side before they turn (`TURN_AFTER`). When the leading video's beat moves, the others
+    go along by as much (`travelled`) instead of to the closest of their own pictures. `beat.test.ts` plays five minutes
+    to check it.
+  - After a hold-up of the player's worker (10 to 30 ms, a few times an hour), `Painter` shows the picture before the
+    latest one due, where the screen has refreshes to spare (`Beats.spare`), instead of leaving it out.
+  - The stage (`showOnStage`, `src/player/stage.ts`, `src/player/stage-screen.ts`): with two or more
+    pictures, one canvas under the tiles shows them all, drawn by the pictures' worker. In canvases of their own, two
+    pictures drawn at once still reached the screen a refresh apart now and then (0 to 24 times in 40 s, 40 in 12,134
+    pictures; none in 12,128 on the stage), as Chrome's compositor takes each canvas for a source of its own. Details
+    below.
+  - The canvases are drawn in a task right after the animation frame (`afterwards` in `raw-worker.ts`): Chrome's
+    compositor waits for canvases drawn there, but not for those drawn in a worker's animation frame, which showed one
+    of two pictures a frame of the compositor's later. All of them are drawn in the same task: with one each, the
+    compositor's messages for the canvases came in between, one canvas had nothing new to answer with and missed its
+    turn, and the page changed twice (3 % of the pictures).
+  - Tried and left: canvases of the page's own, painted together from the worker's messages (one frame of the
+    compositor's for both, but jitter 6.6 ms instead of 4.5 and 8 ms later).
+  - Films (below 40 fps) keep their own moments.
+  - Everything else that changes in the player counts as well: the playhead moves 4 times a second at most, not at all
+    while the controls are hidden. Think of this before animating anything while videos play. An e2e test checks that the
+    page of a player left alone doesn't change at all.
+  - The page player shows each mirrored picture in a frame with a worker of its own, next to the page's video: those
+    aren't drawn together.
+- The stage: tiles describe their picture (`useStaged` in `VideoTile.vue`: id, opacity, corners), `useStage` in
+  `LayoutCanvas.vue` adds their places (whole device pixels, `src/core/stage.ts`) and sends the arrangement to the
+  worker, which answers with the pictures it shows (`staged`). Only then do their tiles turn transparent and their own
+  canvases invisible. A picture that leaves the stage goes back to its canvas the same way, and the stage keeps showing
+  it until the page switched. The own canvases stay for a single picture (handing a bitmap over costs no drawing),
+  WebRTC and the page player.
+  - `BitmapStage` draws bitmaps, `PackedStage` (`src/player/packed.ts`) packed frames (Firefox, Chrome without a GPU):
+    these are uploaded to the stage's own WebGL context while it shows them. Contexts share no textures, so the latest
+    frame's bytes are kept, to be uploaded again when its picture moves to the stage or back.
+  - As the stage is below all tiles, slots are cut out (`cutOut`, a `clip-path`) where a picture on the stage covers
+    them: the subtitles of a film would show over an inset otherwise.
+  - `BitmapStage` draws front to back (`destination-over`) and cuts rounded corners out of each picture with a small
+    mask before the next one goes under it. Don't clip there: one `clip()` for corners of 10 px took 8 % of the GPU
+    instead of 5.6 (as much for the corners alone), and Chrome doesn't smooth clips in workers. A pattern as the fill of
+    a rounded shape held on to 4 GB of the GPU's memory.
+  - Send an arrangement only when it differs (`unchanging` in `stage.ts`): the hub's state comes 4 times a second and
+    makes all tiles and slots anew. Sent each time, the stage was drawn between two pictures, 64 changes of the page a
+    second instead of 60, which raised the jitter from 4.3 to 6.5 ms. Count `DXGISwapChainImageBacking::Present` in a
+    trace of `gpu` when pictures come late although they are drawn evenly.
+  - Moving the canvas in the page (the player and its editor each have a `LayoutCanvas`) and drawing it anew at the same
+    time showed nothing for a frame: the arrangement is sent two animation frames later (`put`). To look for such
+    flashes, record `Page.startScreencast` (every frame) over CDP and count the bright pixels of each.
+- **When a tab reads a picture decides when the player's page gets to the screen.** Reading it frees its texture, and
+  Chrome decodes the video's next one into that at once: 6 ms for a 4K picture, 12 of every 16.7 ms with two videos. All
+  the GPU is asked to draw meanwhile waits for it. GPU fences showed it: a page took 8 to 12 ms from its animation frame
+  if pictures were read just before, 3.5 to 4 ms if that was 13 ms ago: at 165 Hz, that decides between two refreshes.
+  - So the player calls each tab for the next picture 1 ms after it drew one (`callNext` in `raw-worker.ts`, straight to
+    the tab through the frames' port, `RawSender.next`): decoding gets the whole time until the next page. Pages done
+    after more than 10 ms: 2 % instead of 17, after more than 6 ms: 30 % instead of 65. Called at once, reading got ahead
+    of a quarter of the pages; 2 ms after the draw, 8 % were late.
+  - The call names the picture drawn: the next one may be on its way already, and the one after it isn't meant.
+  - Below 45 fps or so, the next picture hasn't come up by then. Such pictures, and any not called for, are held back for
+    as long as the player asks in its acknowledgements (`FrameSchedule.hold`): read 6.5 ms before they are drawn, those of
+    all tabs together. Read when they come up instead, two 4K videos had a jitter of 5.35 ms, a plain page has 4.64.
+  - Tried and left: other times to hold pictures back (between 4 and 21.5 ms), freeing them later than they are read, and
+    reading each a fixed time before the animation frame expected to show it. That one comes 12 or 18 ms after the one
+    before (165 Hz), so in half of the cases it got in the way of the page before.
+- After the computer was busy for a moment (all cores for 20 ms are enough), Chrome brings up the pictures of a hidden
+  video 8 to 12 ms earlier or later than before, for good, although the video's clock and the stamps go on evenly.
+  Following that, the player moved all pictures at once, and videos turned, losing a picture (3 times in 50 runs of 40 s;
+  with such moments provoked every 2 s, 6 times in 2 runs, now 0 in 3). So times count from the stamps: tabs tell when
+  they sent a picture (`BitmapFrame.age`) and when pictures typically come up (`late`, `FrameStamps.lateness`), and hold
+  them back from the stamp on. The leading video stays on its beat as long as its pictures come in time
+  (`EARLIEST_HELD`, `LATEST_HELD`), and goes back to the best moment by 0.02 ms a picture (`GLIDE`). It also glides away
+  from where another video turns (`TURN_MARGIN`): one that started 1 ms from there stayed for 20 s, then turned after all
+  (2 of 28 runs).
+- Chrome moves a hidden video on when it is looked at (`new VideoFrame(video)`), and picks the picture for as long ahead
+  as the last look was ago (`VideoFrameCompositor::UpdateCurrentFrameIfStale`): after a stall of the page by 12 to 20 ms,
+  pictures were skipped for good. So `RawSender` looks at every tick, also while the player owes it acknowledgements,
+  and holds the pictures back until there is room (`MAX_HELD`). It also asks for `requestVideoFrameCallback` twice a
+  second (`keepMoving`, above 30 fps): the callback never comes in a hidden page, but Chrome moves the video on by the
+  screen's refreshes for a second each time, off the page's main thread. Lost with two 4K 60 fps videos, 6 runs of 40 s
+  each in turns: 1 of 28,788 pictures with it, 4 of 28,796 without, for 7 % of a core.
+- Those stalls come from Chrome's priorities: it runs the process of a hidden tab at idle priority unless the tab is
+  audible (louder than -72 dBFS; muted ones, `--mute-audio` and fake sound devices don't count). With the sound at 2 %,
+  12 of 15 stalls fell into quiet passages of the videos, the other 3 were close to that level. Audible all the time (a
+  40 Hz tone at -63 dBFS), 1 of 143,971 pictures was lost, otherwise 17 of 201,546: in the tab, which never saw them (in
+  a plain page 56 of 52,790, all in one run). An open browser whose background tabs all wake up once a minute is enough
+  to hold up a silent tab for 15 to 25 ms.
+  Tried and removed on purpose, don't add it back: hidden tabs playing a tone of their own (20 Hz at -63 dBFS, far below
+  what can be heard) while the player showed a video above 30 fps. Windows then ran their processes at normal priority (8
+  instead of 4 in `Win32_Process.Priority`), and 1 of 100,780 pictures was lost, against 13 of 189,555 without. Too little
+  to gain for a speaker icon on tabs that are silent. Nothing else an extension can do raises a tab's priority
+  (`components/performance_manager/priority`): messages from extensions don't count.
+- Tried and left: a `desynchronized` canvas (old pictures flickered up in between), and a worker per picture
+  agreeing over a `BroadcastChannel` (their clocks differ by up to 0.1 ms: some were drawn apart each second).
+- In Firefox, pages missed their turn on the screen for reasons of ours. What makes that happen less often:
+  - `Beats.place`: the decoder handing a 4K picture over (`CopyDecodedVideo` in the GPU process, 2 ms before the tab
+    notices it) keeps the GPU busy for 4 to 5 ms, and pages drawn meanwhile come late. Tabs tell when each picture came up
+    (`RawFrame.up`), and the leading picture's beat moves to where pages come most evenly, for all videos together.
+    `WAITS` is measured: the draw moved in steps through the whole period, 1170 stretches of a second, with
+    `gfx.webrender.compositor` off. Jitter 4.3 ms with the animation frame 1.5 to 4.5 ms after the latest picture of
+    either video, 4.9 ms with 6 to 7.5 and 5.5 ms with 7.5 to 9. Tables fitted to how long single pages took to the
+    screen did no better than none (matching pages to pictures is too uncertain), so measure the jitter of whole
+    stretches.
+    The videos' pictures may come up at other moments after a while, as they are kept in step: savings are summed up,
+    and the beat moves once they are worth it (`WORTH`), at once while the videos start.
+    `performance.timeOrigin` of two processes was up to 1.3 ms apart, differently each time, so these times go by
+    `WallClock` (`src/core/wall-clock.ts`), steady to 0.1 ms.
+  - Packed frames are uploaded 4 ms after a draw (`uploadLater` in `raw-worker.ts`): as they came they held up draws,
+    right after a draw they got to the GPU before it.
+  - `SteadyFrames` (`src/player/steady-frames.ts`): a worker gets its animation frames through the parent's background
+    thread, which passes the frames' messages too, so a fifth of them came 3 to 6 ms late. A timer runs those. Its ticks
+    follow the times the browser tells: Firefox's clock slips by 2 ms every other second in one of five runs or so.
+    Timers going on from the ticks they ran themselves stayed off the screen's ticks from then on, and the shortest time
+    between two ticks taken as their length was wrong for up to the whole run after one told late (2.0 → 1.3 % on average
+    without such runs). It also tells ticks in turns too early and too late at times (5.5 and 6.6 ms apart), so their
+    length comes from two at a time: taken from single ones, all pictures were drawn off the ticks for a whole run (10 %
+    lost). Chrome uses it as well, where it makes no difference.
+  - `FramePacer` takes the frame rate anew after 12 frames in a row that look like a burst: a duration taken from a
+    stuttering start (89 ms) stayed for good, and that picture never got onto the beat.
+  The tabs' own copies and read-backs hardly matter: leaving them out, splitting them or moving them gained nothing. Nor
+  did when frames are uploaded (2 to 8 ms after a draw, taking turns in one run: no trend).
+  To look at it, record all threads of the GPU process with `Services.profiler` (chrome scope, e.g. over BiDi; the
+  `MOZ_PROFILER_SHUTDOWN` file leaves that process out): `CompositeToTarget`, the Renderer's `Composite #2`,
+  `CopyDecodedVideo`.
 - To distinguish a skipped picture from a still scene, encode the frame number as black and white bars and read
   their centres from the screen. On the 165 Hz display with a hidden, muted 3840 × 2160 H.264 source at 60 fps
   and a 2560 × 1440 player, screen sampling missed 1 number in 18 s on Chrome and 3–19 in 20 s on Firefox.
   The worker can draw pictures that screen sampling misses. Check for an overlapping window even if the browser
   reports focus. With both real Firefox tabs hidden, moving areas of both pictures measured 24 changes/s.
 - The player shows the frames with `RawPicture` (`src/player/picture.ts`) and its worker (`raw-worker.ts`),
-  which gets the relay's port itself: each frame is uploaded to WebGL textures when it comes (one set of planes per
+  which gets the relay's port itself: each frame is uploaded to WebGL textures before it is due (one set of planes per
   frame waiting, so showing one is only a draw), converted on the GPU and paced by the shared `Painter`
-  (`src/player/painter.ts`) in the worker's own animation frames. Nothing is read back.
+  (`src/player/painter.ts`) in the worker's own animation frames. Nothing is read back. All pictures of a page share the
+  worker (`showInWorker`).
 - A hidden player (`document.hidden`) reports empty views (`useMirrors` in `src/player/mirror.ts`): tabs stop sending
   (Chrome: encoding) once the shrink delay passed, and start again at once when it shows.
 - The player's playhead (`usePlayhead` in `src/player/player.ts`) moves in steps on a timer: by a device pixel of a
-  timeline as wide as the window, or a second. Moved in every animation frame, it repainted the whole player at the
-  screen's rate (165 Hz), which cost Firefox about 2 % of a 12-thread CPU. Seek from `player.now()`, the exact
-  position, not from the playhead.
+  timeline as wide as the window, or a second, and at most 4 times a second, and rests while the controls are hidden
+  (see above; `aria-valuenow` rests with it). Moved in every animation frame, it repainted the whole player at the
+  screen's rate (165 Hz), which cost Firefox about 2 % of a 12-thread CPU. Seek from `player.now()`, the exact position,
+  not from the playhead.
 - Tiles are placed on whole device pixels with even sides (`box` in `LayoutCanvas.vue` and `VideoTile.vue`), and the
   view a tile reports is that size: a picture sent at that size shows pixel for pixel. Placed between pixels or a
   pixel off, the browser scales it once more, which blurs it in wide bands.
@@ -342,7 +506,8 @@ content script (every frame) ── runtime messages ──► background (SyncE
   50 ms), plus the screen's own delay. Without a hardware encoder, large pictures (4K full screen) can fall below the
   original frame rate, and cost far more: software VP9 for 2560 × 1440 plus 1616 × 848 at 24 fps took each source
   tab 16 to 17 % of a 12-thread CPU (35 to 42 % all told, against 8 to 10 % with hardware H.265). Firefox's frames in
-  blocks (`rgtc`) cost 5 % on top of playback; Chrome sends those too (see above), WebRTC only as the fallback.
+  blocks (`rgtc`) cost 5 % on top of playback; Chrome sends bitmaps that stay on the GPU, or those blocks without one,
+  and WebRTC only as the fallback.
 - Over the WebRTC fallback, Chrome sends pictures in quarter-octave steps (`encodingFor`), so the player scales them
   once more (2560 × 1440 into a 2460 × 1384 tile). Sending the exact size would reconfigure the encoder at every
   settled resize, and new hardware encoders kill pages' decoders (three player reloads in a minute left kino's video
@@ -372,7 +537,9 @@ content script (every frame) ── runtime messages ──► background (SyncE
   fills `activeCues` of a paused video only once its time changes.
 - Playwright's Chromium (WSL, no GPU) has WebGL 2 with RGTC (no hardware encoder): its tabs send frames like any
   Chrome's, and WebRTC only where a test takes the relay away (`frames the page keeps from the player go over WebRTC
-  instead`) or removes it in the page player (`embed.spec.ts`).
+  instead`) or removes it in the page player (`embed.spec.ts`). Whether they come as bitmaps depends on the machine
+  (`failIfMajorPerformanceCaveat` in `showsBitmaps`): `BITMAPS=1` or `BITMAPS=0 pnpm exec playwright test` forces one or
+  the other for all tests, `takeBitmaps` for one player. Run both after changes to how pictures are shown.
 - Playwright pages are all visible (its focus emulation keeps every attached page visible), so the background-tab
   picture freeze ("Show picture") is not covered. To measure mirroring with a really hidden source tab, launch
   Chromium yourself with `--remote-debugging-port` under `xvfb-run` and drive it over raw CDP, which doesn't change

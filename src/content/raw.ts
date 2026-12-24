@@ -1,26 +1,59 @@
-import type { RawFrame } from './relay'
+import type { BitmapFrame, RawFrame } from './relay'
+import type { Ticks } from './ticks'
 import type { RawFormat, Size } from '@/core/encoding'
 import type { MirrorIssue } from '@/core/protocol'
 import { FrameRate, rawMaxPixels, rawSizeFor } from '@/core/encoding'
-import { FrameStamps } from '@/core/stamps'
+import { CountedStamps, FrameStamps } from '@/core/stamps'
+import { WallClock } from '@/core/wall-clock'
 import { pollsFrames } from './frames'
 import { FrameGrabber } from './grabber'
 import { ticks } from './ticks'
 
 /** How often the video is looked at for a new frame: well within a frame of 60 fps. */
 const POLL_MS = 4
+/**
+ * How often one of up to `SLOW_FPS` is: looking as often as for faster ones cost a tenth of all of Chrome's CPU, and
+ * the player holds frames back longer than they are picked up late.
+ */
+const SLOW_POLL_MS = 8
+const SLOW_FPS = 30
+/** Chrome moves a hidden video on by itself for a second after each time it is asked to (`RawSender.keepMoving`). */
+const KEEP_MOVING_MS = 500
 /** A paused video is sent again now and then, in case a change of its picture went unnoticed. */
 const REPEAT_MS = 1000
 /** Grabs read back from the GPU at once. */
 const MAX_GRABS = 2
-/** Frames sent that the player hasn't shown yet: no more are taken until it has. */
-const MAX_IN_FLIGHT = 3
+/**
+ * Frames sent that the player hasn't acknowledged yet, at most: as many as the video shows in this time (ms), and not
+ * fewer than this. Acknowledgements take 12 to 22 ms in Firefox, but up to 73 ms now and then, for all tabs at once: with
+ * 3 frames at 60 fps, both videos missed a picture then.
+ */
+const IN_FLIGHT_MS = 100
+const MIN_IN_FLIGHT = 3
+/**
+ * Pictures waiting for others to be read back or acknowledged, at most: the video needs their textures for its next ones.
+ */
+const MAX_HELD = 3
 /** Frames not acknowledged after this long are taken for lost (the player missed them), so sending doesn't stop. */
 const ACK_TIMEOUT_MS = 1000
 /** The element's frame counter standing still this long while its time moves means it doesn't count (captured). */
 const STUCK_COUNTER_MS = 300
 /** A video with data but no size is drawn this often, until it has one. */
 const WAKE_MS = 1000
+/**
+ * How long the clock rests while no frame can be due: the video is paused, or the player doesn't show it. Events wake
+ * it. It doesn't rest between the frames of a playing video: Chrome skipped some of a hidden video's pictures then, and
+ * it saved nothing.
+ */
+const IDLE_REST_MS = 200
+/**
+ * While the player calls for its pictures (`RawSender.next`; the last time this long ago at most), those it doesn't call
+ * for are sent this much later than it asked: the call may be on its way. In ms.
+ */
+const CALLING_MS = 100
+const CALL_GRACE_MS = 2
+/** Bitmaps lost in a row (`ACK_TIMEOUT_MS`) before frames are packed instead. */
+const MAX_LOST_BITMAPS = 3
 const HAVE_CURRENT_DATA = 2
 
 /**
@@ -31,6 +64,9 @@ const HAVE_CURRENT_DATA = 2
  * tab's process, in software only): VP8 took 55 % of a 12-thread CPU for two videos in full screen and fell behind,
  * software H.264 nearly as much. Frames in blocks took 5 % on top of playback (I420: 10 %). The player paces them by
  * when they were shown.
+ *
+ * In Chrome they needn't be read back at all (`opened`): a bitmap that stays on the GPU goes to the player as a
+ * handle of its texture, which takes a third to two fifths off the CPU of all of Chrome.
  */
 export class RawSender {
   /** Whether this browser can read pictures this way. */
@@ -65,29 +101,49 @@ export class RawSender {
   private grabbedAt = Number.NEGATIVE_INFINITY
   private wokenAt = Number.NEGATIVE_INFINITY
   private lastStamp = 0
+  private readonly wall = new WallClock()
   private readonly stamps = pollsFrames()
     ? new FrameStamps('raw')
     : null
 
+  private readonly counts = this.stamps
+    ? null
+    : new CountedStamps()
+
   private mediaTime = Number.NaN
+  /**
+   * Pictures waiting to be sent, `hold` ms after their stamps (µs), and once there is room for them; `late`: how long
+   * after it a picture typically comes up (ms).
+   */
+  private readonly held: { frame: VideoFrame, stamp: number, late: number }[] = []
+  private hold: number | null = null
+  /** When the player last called for a picture. */
+  private calledAt = Number.NEGATIVE_INFINITY
   /** Set while the picture can't be read: nothing is tried until `retry`. */
   private blocked = false
   private readonly abort = new AbortController()
-  private readonly stopTicks: () => void
+  private readonly clock: Ticks
+  private resting = false
+  /** The period the clock ticks at. */
+  private every = POLL_MS
+  /** Frames are sent as bitmaps that stay on the GPU. */
+  private bitmaps = false
+  /** Bitmaps in a row the player didn't acknowledge. */
+  private lostBitmaps = 0
+  /** The latest request of `keepMoving`. */
+  private asked: { id: number, at: number } | null = null
   private closed = false
 
   constructor(
     private readonly video: HTMLVideoElement,
     private readonly format: RawFormat,
     /** Copies the frame on: its buffer is used again right after. */
-    private readonly send: (frame: RawFrame) => void,
+    private readonly send: (frame: RawFrame | BitmapFrame) => void,
     /** The picture can't be read (null: it can again). */
     private readonly onIssue: (issue: MirrorIssue | 'cross-origin-retry' | null) => void,
   ) {
     const signal = this.abort.signal
-    const force = () => {
-      this.forced = true
-    }
+    const force = () => this.force()
     for (const type of [
       'seeked',
       'loadeddata',
@@ -97,25 +153,63 @@ export class RawSender {
     ])
       video.addEventListener(type, force, { signal })
     // Not the page's own timer: a hidden tab runs it once a second.
-    this.stopTicks = ticks(POLL_MS, () => this.tick())
+    this.clock = ticks(POLL_MS, () => this.tick())
+  }
+
+  /** Take a frame at the next tick, whatever the counters say, and tick again. */
+  private force(): void {
+    this.forced = true
+    if (this.resting) {
+      this.resting = false
+      this.clock.set({ every: this.every, rest: 0 })
+    }
+  }
+
+  /**
+   * The player gets the frames from now on, those sent before are lost; `bitmaps`: it shows bitmaps that stay on the
+   * GPU (`BitmapFrame`), so frames are no longer read back.
+   */
+  opened(bitmaps: boolean): void {
+    this.bitmaps = bitmaps
+    this.inFlight.length = 0
+    this.force()
   }
 
   /** Device pixels the player shows the picture at; null until it tells, 0 × 0 while it doesn't. */
   setView(view: Size | null): void {
     this.view = view
-    this.forced = true
+    this.force()
   }
 
-  /** The player took in the frames up to `timestamp`. */
-  ack(timestamp: number): void {
+  /**
+   * The player took in the frames up to `timestamp`, and wants pictures sent `hold` ms after their stamps (bitmaps
+   * only). It has the pictures of all tabs sent at the same moment, away from when it draws: reading a picture made
+   * the GPU wait for the video's next one to be decoded (they share a texture on NVIDIA), up to 15 ms where it was read
+   * right when it came up, and everything drawn after it waited too.
+   */
+  ack(timestamp: number, hold: number | null = null): void {
+    this.hold = hold
+    this.lostBitmaps = 0
     while (this.inFlight.length && this.inFlight[0]!.timestamp <= timestamp)
       this.inFlight.shift()
+  }
+
+  /**
+   * The player drew the picture stamped `after`: the next one is read now, if it is waiting. Once a picture is read, its
+   * texture goes back to the decoder, which decodes one more of the video into it, 6 ms for a 4K picture. All the GPU is
+   * asked to draw meanwhile waits for it. Started right after a page was drawn, that is over when the next page is.
+   */
+  next(after: number): void {
+    const now = performance.now()
+    this.calledAt = now
+    if (!this.closed && this.lastStamp <= after)
+      this.sendHeld(now, false, 1)
   }
 
   /** Read the picture again, after the element was made readable (CORS). */
   retry(): void {
     this.blocked = false
-    this.forced = true
+    this.force()
     this.grabber?.dispose()
     this.grabber = null
   }
@@ -125,7 +219,10 @@ export class RawSender {
       return
     this.closed = true
     this.abort.abort()
-    this.stopTicks()
+    this.clock.stop()
+    if (this.asked)
+      this.video.cancelVideoFrameCallback(this.asked.id)
+    this.drop()
     this.grabber?.dispose()
     this.grabber = null
   }
@@ -133,34 +230,74 @@ export class RawSender {
   private tick(): void {
     if (this.closed)
       return
+    this.look()
+    this.resting = this.idle()
+    const every = (this.rate.fps ?? Infinity) > SLOW_FPS
+      ? POLL_MS
+      : SLOW_POLL_MS
+    if (this.resting || every !== this.every) {
+      this.every = every
+      this.clock.set({
+        every,
+        rest: this.resting
+          ? IDLE_REST_MS
+          : 0,
+      })
+    }
+  }
+
+  /** Whether nothing is due until an event tells: no frame to take, none being read back. */
+  private idle(): boolean {
+    if (this.closed || this.grabber?.busy)
+      return false
+    const view = this.view
+    return this.blocked || (view !== null && (view.width <= 0 || view.height <= 0)) || (this.video.paused && !this.forced)
+  }
+
+  private look(): void {
     const grabber = this.grabber
     if (grabber?.busy)
       grabber.poll()
     const now = performance.now()
-    while (this.inFlight.length && now - this.inFlight[0]!.at > ACK_TIMEOUT_MS)
+    while (this.inFlight.length && now - this.inFlight[0]!.at > ACK_TIMEOUT_MS) {
       this.inFlight.shift()
-    if (this.blocked)
+      // The player stopped getting them (the GPU process restarted): pack the frames, which always get there.
+      if (this.bitmaps && ++this.lostBitmaps >= MAX_LOST_BITMAPS)
+        this.bitmaps = false
+    }
+    if (this.blocked) {
+      this.drop()
       return
+    }
     const video = this.video
     const view = this.view
-    if (view && (view.width <= 0 || view.height <= 0))
+    if (view && (view.width <= 0 || view.height <= 0)) {
+      this.drop()
       return
+    }
+    this.sendHeld(now)
     if (video.readyState < HAVE_CURRENT_DATA)
       return
     if (video.videoWidth <= 0 || video.videoHeight <= 0) {
       this.wake(now)
       return
     }
-    if ((grabber?.busy ?? 0) >= MAX_GRABS || this.inFlight.length >= MAX_IN_FLIGHT)
-      return
     const frame = this.stamps && !video.paused && !video.mediaKeys && !video.srcObject
       ? this.currentFrame()
       : null
     if (!frame || !this.stamps) {
-      if (this.due(now))
-        this.grab(now)
+      if (this.room && this.due(now)) {
+        this.sendHeld(now, true)
+        if (this.room) {
+          this.grab(now, this.counts && !video.paused
+            ? this.counts.stamp(this.counted, video.playbackRate, now) * 1000
+            : undefined)
+        }
+      }
       return
     }
+    if (this.every === POLL_MS)
+      this.keepMoving(now)
     // The element can advance between checking the timestamp and uploading the texture.
     // Upload the exact picture we stamped, including when two ticks straddle a refresh.
     try {
@@ -171,11 +308,56 @@ export class RawSender {
       if (media > this.mediaTime && video.playbackRate > 0)
         this.rate.frames(1, (media - this.mediaTime) / (1000 * video.playbackRate))
       this.mediaTime = media
-      this.grab(now, stamp ?? now * 1000, frame)
+      const hold = this.bitmaps && this.hold !== null && stamp !== null && !this.forced
+      const late = this.stamps.lateness / 1000
+      if (!hold)
+        this.sendHeld(now, true)
+      if (!hold && this.room) {
+        this.grab(now, stamp ?? now * 1000, frame, stamp === null
+          ? 0
+          : late)
+      }
+      else if (stamp !== null) {
+        this.held.push({
+          frame: frame.clone(),
+          stamp,
+          late,
+        })
+        if (this.held.length > MAX_HELD) {
+          this.sendHeld(now, false, 1)
+          if (this.held.length > MAX_HELD)
+            this.held.shift()!.frame.close()
+        }
+      }
     }
     finally {
       frame.close()
     }
+  }
+
+  /** Whether another frame may be taken. */
+  private get room(): boolean {
+    const inFlight = Math.max(MIN_IN_FLIGHT, IN_FLIGHT_MS / 1000 * (this.rate.fps ?? 0))
+    return (this.grabber?.busy ?? 0) < MAX_GRABS && this.inFlight.length < inFlight
+  }
+
+  /** Sends the pictures held long enough, or `all` of them, or `count` in any case, as long as there is room. */
+  private sendHeld(now: number, all = false, count = 0): void {
+    const until = all || this.hold === null
+      ? Infinity
+      : now + this.every / 2 - this.hold - (now - this.calledAt < CALLING_MS
+        ? CALL_GRACE_MS
+        : 0)
+    for (let sent = 0; this.held.length && this.room && (sent < count || this.held[0]!.stamp / 1000 <= until); sent++) {
+      const { frame, stamp, late } = this.held.shift()!
+      this.grab(now, stamp, frame, late)
+      frame.close()
+    }
+  }
+
+  private drop(): void {
+    for (const { frame } of this.held.splice(0))
+      frame.close()
   }
 
   /**
@@ -191,6 +373,24 @@ export class RawSender {
     }
     catch {
       // Nothing to draw yet: tried again later.
+    }
+  }
+
+  /**
+   * Has Chrome move a hidden video on by the screen's refreshes, off the page's main thread. Otherwise it does so when
+   * the video is looked at, and picks the picture for as long ahead as the last look was ago: after a stall of the page
+   * by 12 to 20 ms, pictures were skipped for good. Chrome runs the pages of silent hidden tabs at idle priority, and
+   * these stall for that long about once a minute. The callback itself never comes in a hidden page.
+   */
+  private keepMoving(now: number): void {
+    const { video, asked } = this
+    if (asked && now - asked.at < KEEP_MOVING_MS)
+      return
+    if (asked)
+      video.cancelVideoFrameCallback(asked.id)
+    this.asked = {
+      id: video.requestVideoFrameCallback(() => {}),
+      at: now,
     }
   }
 
@@ -228,11 +428,14 @@ export class RawSender {
     return video.paused && now - this.grabbedAt >= REPEAT_MS
   }
 
-  private grab(now: number, stamp = now * 1000, frame?: VideoFrame): void {
+  /** `late`: how long after their stamps (µs) pictures typically come up, in ms. */
+  private grab(now: number, stamp = now * 1000, frame?: VideoFrame, late = 0): void {
     const video = this.video
     const source = { width: video.videoWidth, height: video.videoHeight }
     const sameSource = this.source?.width === source.width && this.source?.height === source.height
-    const size = rawSizeFor(source, this.view, sameSource ? this.size : null, rawMaxPixels(this.rate.fps, this.format))
+    const size = rawSizeFor(source, this.view, sameSource ? this.size : null, this.bitmaps
+      ? Infinity
+      : rawMaxPixels(this.rate.fps, this.format))
     if (!size)
       return
     this.size = size
@@ -242,10 +445,20 @@ export class RawSender {
       grabber.dispose()
       grabber = this.grabber = null
     }
-    let pending: ReturnType<FrameGrabber['grab']>
+    this.wall.sample()
+    const up = this.counts && !video.paused
+      ? {
+          up: this.wall.of(stamp / 1000),
+        }
+      : null
+    let pending: ReturnType<FrameGrabber['grab']> | null = null
+    let bitmap: ImageBitmap | null = null
     try {
       grabber ??= this.grabber = new FrameGrabber()
-      pending = grabber.grab(frame ?? video, size, this.format)
+      if (this.bitmaps)
+        bitmap = grabber.bitmap(frame ?? video, size)
+      else
+        pending = grabber.grab(frame ?? video, size, this.format)
     }
     catch (error) {
       this.grabber?.dispose()
@@ -264,7 +477,18 @@ export class RawSender {
     const timestamp = Math.max(Math.round(stamp), this.lastStamp + 1)
     this.lastStamp = timestamp
     this.inFlight.push({ timestamp, at: now })
-    void pending.then((grab) => {
+    if (bitmap) {
+      this.send({
+        timestamp,
+        ...size,
+        bitmap,
+        age: now - stamp / 1000,
+        late,
+      })
+      // Where it wasn't sent, its texture is free again.
+      bitmap.close()
+    }
+    void pending?.then((grab) => {
       if (!grab || this.closed) {
         grab?.release()
         return
@@ -274,6 +498,7 @@ export class RawSender {
         ...grab.size,
         format: grab.format,
         data: grab.data.buffer as ArrayBuffer,
+        ...up,
       })
       grab.release()
     })

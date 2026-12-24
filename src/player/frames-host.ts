@@ -1,4 +1,4 @@
-import type { RawInput, RawOutput } from './raw-worker'
+import type { RawCommand, RawOutput } from './raw-worker'
 import { browser } from 'wxt/browser'
 
 /** A picture's element that can be put aside instead of taken out of the page, which would reload it. */
@@ -40,7 +40,7 @@ export function place(parent: HTMLElement, el: Parkable): void {
 /** A picture drawn by a frame of the extension's, in the page player (`FramesHost.picture`). */
 export interface FramePicture {
   element: Parkable
-  post: (input: RawInput, transfer?: Transferable[]) => void
+  post: (input: RawCommand, transfer?: Transferable[]) => void
   close: () => void
 }
 

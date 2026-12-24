@@ -1,3 +1,4 @@
+import type { Ticks } from './ticks'
 import { FrameStamps } from '@/core/stamps'
 import { ticks } from './ticks'
 
@@ -88,13 +89,13 @@ export function pollFrames(
   /** When a frame was last sent (ms). */
   let sentAt = Number.NEGATIVE_INFINITY
   let stopped = false
-  let stopTicks: (() => void) | undefined
+  let clock: Ticks | undefined
 
   const stop = () => {
     if (stopped)
       return
     stopped = true
-    stopTicks?.()
+    clock?.stop()
     writer.close().catch(() => {})
     track.stop()
   }
@@ -144,6 +145,6 @@ export function pollFrames(
   }
 
   // Not the page's own timer: a hidden tab that plays no sound runs it once a second.
-  stopTicks = ticks(POLL_MS, poll)
+  clock = ticks(POLL_MS, poll)
   return { track, stop }
 }

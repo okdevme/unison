@@ -1,5 +1,14 @@
 /** Stand-in for `src/player/picture.ts` in the store images: the picture of a mirror is its still. */
 import type { StillStream } from './mirror'
+import { shallowRef } from 'vue'
+
+/** Pictures tabs send as frames, and the canvas several of them share: there are none here. */
+export class RawPicture {
+  readonly id = null
+}
+export const stage = shallowRef<HTMLCanvasElement | null>(null)
+export const staged = shallowRef<ReadonlySet<number>>(new Set())
+export function showOnStage(): void {}
 
 const pictures = new Map<string, HTMLElement>()
 

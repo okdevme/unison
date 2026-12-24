@@ -8,7 +8,7 @@ import { browser } from 'wxt/browser'
 import { MIRROR_PORT, MIRROR_RELAY_PORT } from '@/core/protocol'
 import { relayPort } from './frames'
 import { FramesHost } from './frames-host'
-import { rawFormats, RawPicture } from './picture'
+import { rawFormats, RawPicture, showsBitmaps } from './picture'
 
 /** The picture of a video in Unison, received from its tab. */
 export interface Mirror {
@@ -160,6 +160,7 @@ class MirrorSink {
       formats: relayed
         ? rawFormats()
         : undefined,
+      bitmaps: relayed && showsBitmaps(),
     })
     this.postView()
   }

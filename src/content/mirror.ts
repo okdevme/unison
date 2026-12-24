@@ -1,6 +1,6 @@
 import type { Browser } from 'wxt/browser'
 import type { VideoController } from './controller'
-import type { RawFrame } from './relay'
+import type { BitmapFrame, RawFrame } from './relay'
 import type { Encoding, RawFormat, Size } from '@/core/encoding'
 import type { MirrorEvent, MirrorIssue, MirrorRequest } from '@/core/protocol'
 import { encodingFor, rankCodecs } from '@/core/encoding'
@@ -171,6 +171,8 @@ export class MirrorSource {
     private readonly framesToken?: string,
     /** The formats the player shows frames in, the one preferred first. */
     private readonly formats?: RawFormat[],
+    /** The player shows frames that stay on the GPU (`BitmapFrame`). */
+    private readonly bitmaps = false,
   ) {
     this.video = controller.video
     port.onMessage.addListener(message => this.enqueue(() => this.onMessage(message as MirrorRequest)))
@@ -266,10 +268,15 @@ export class MirrorSource {
    * port where it didn't, while the relay loads, or if it doesn't get frames through (a page can keep it from loading).
    * Where the port can't carry frames (Chrome), they wait for the relay, and the picture goes over WebRTC without it.
    */
-  private sendFrame(frame: RawFrame): void {
+  private sendFrame(frame: RawFrame | BitmapFrame): void {
     // A relay in a page that isn't a secure context isn't one either, and can't reach the player's hub.
     if (this.relay === null && this.framesToken && isSecureContext) {
-      this.relay = new FrameRelay(this.framesToken, !this.portTakesFrames)
+      this.relay = new FrameRelay(
+        this.framesToken,
+        !this.portTakesFrames,
+        () => this.raw?.opened(this.bitmaps),
+        timestamp => this.raw?.next(timestamp),
+      )
       this.post({ type: 'relay' })
     }
     if (this.relay) {
@@ -291,7 +298,7 @@ export class MirrorSource {
         this.relay = false
       }
     }
-    if (this.portTakesFrames)
+    if (this.portTakesFrames && 'data' in frame)
       this.post({ type: 'frame', ...frame })
     else if (this.relay !== null && !this.relay)
       this.fallBackToRtc()
@@ -478,7 +485,7 @@ export class MirrorSource {
       case 'ack':
         if (message.timestamp >= this.relayFirst)
           this.relayAcked = true
-        this.raw?.ack(message.timestamp)
+        this.raw?.ack(message.timestamp, message.hold)
         break
     }
   }

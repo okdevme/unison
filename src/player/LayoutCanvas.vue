@@ -4,7 +4,9 @@ import type { Guide, Handle, LayoutData, Rect, Size } from '@/core/layout'
 import { useElementSize } from '@vueuse/core'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { fit, isFull, ratio, snapMove, snapResize, snapTargets, toPx, toUnit } from '@/core/layout'
+import { onPixels } from '@/core/stage'
 import { cn } from '@/lib/utils'
+import { useStage } from './stage'
 
 /**
  * A layout fitted into the available space, with its slots moved and resized by dragging. Edges and centers snap to
@@ -97,6 +99,7 @@ const active = ref<Interaction | null>(null)
 const hovered = ref<string | null>(null)
 const layer = ref<HTMLElement>()
 const plane = ref<HTMLElement>()
+const stageHost = ref<HTMLElement>()
 /** Last pointer position over the canvas, to find the slot under it once the slots move. */
 let pointer: { x: number, y: number } | null = null
 let leaveTimer: ReturnType<typeof setTimeout> | null = null
@@ -128,6 +131,12 @@ const views = computed(() => shown.value.map((view) => {
   }
 }))
 
+const { clips } = useStage(stageHost, () => size.value, () => views.value.map(({ view, rect, picture }) => ({
+  participantId: view.participant?.id,
+  rect,
+  picture,
+})))
+
 function square(view: SlotView) {
   return !props.editor && isFull(view.slot.rect)
 }
@@ -148,13 +157,12 @@ const overlay = computed(() => {
  * picture between pixels is scaled once more by the browser, which blurs it.
  */
 function box(r: Rect) {
-  const ratio = devicePixelRatio
-  const snap = (v: number) => `${Math.round(v * ratio) / ratio}px`
+  const { x, y, w, h } = onPixels(r, devicePixelRatio)
   return {
-    left: snap(r.x),
-    top: snap(r.y),
-    width: snap(r.w),
-    height: snap(r.h),
+    left: `${x / devicePixelRatio}px`,
+    top: `${y / devicePixelRatio}px`,
+    width: `${w / devicePixelRatio}px`,
+    height: `${h / devicePixelRatio}px`,
   }
 }
 
@@ -380,13 +388,14 @@ function guideStyle(g: Guide) {
       :style="box(canvas)"
       @contextmenu="onContextMenu"
     >
+      <div ref="stageHost" class="pointer-events-none absolute inset-0" :class="editor && 'overflow-hidden rounded-xl'" />
       <div
-        v-for="{ view, rect, picture } in views"
+        v-for="({ view, rect, picture }, i) in views"
         :key="view.slot.id"
         :data-slot-id="view.slot.id"
         class="absolute touch-none"
         :class="active?.moved && active.view.slot.id === view.slot.id ? 'cursor-grabbing' : quiet ? 'cursor-none' : props.editor ? 'cursor-grab' : 'cursor-default'"
-        :style="box(rect)"
+        :style="{ ...box(rect), clipPath: clips[i] ?? undefined }"
         @pointerdown="onPointerDown($event, view, 'move')"
         @pointermove="enter(view)"
         @pointerleave="leave"

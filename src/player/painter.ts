@@ -1,4 +1,7 @@
+import type { Frames } from './steady-frames'
+import type { Held } from '@/core/pacing'
 import { FrameSchedule } from '@/core/pacing'
+import { ownFrames } from './steady-frames'
 
 /** Frames waiting to be shown beyond this many are dropped: the page stopped drawing. */
 const MAX_QUEUED = 8
@@ -27,15 +30,26 @@ export class Painter<T extends Closable> {
     /** Whether the page is hidden: no animation frames come then. */
     private readonly hidden: () => boolean,
     private readonly schedule = new FrameSchedule(),
+    private readonly frames: Frames = ownFrames,
+    /** Whether a late picture is shown before the next one that is due already, rather than dropped. */
+    private readonly spare: (now: number) => boolean = () => false,
   ) {}
 
-  /** Show `picture` when it is due, stamped `rtp` by its sender (90 kHz) where known. */
-  push(picture: T, rtp: number | null | undefined): void {
+  /** Pictures waiting to be shown. */
+  get waiting(): number {
+    return this.queue.length
+  }
+
+  /**
+   * Show `picture` when it is due, stamped `rtp` by its sender (90 kHz) where known, which held it back where it does.
+   * When that is.
+   */
+  push(picture: T, rtp: number | null | undefined, held: Held | null = null): number {
     if (this.stopped) {
       picture.close()
-      return
+      return Infinity
     }
-    const due = this.schedule.due(performance.now(), rtp)
+    const due = this.schedule.due(performance.now(), rtp, held)
     if (this.hidden()) {
       for (const { picture } of this.queue.splice(0))
         picture.close()
@@ -44,32 +58,39 @@ export class Painter<T extends Closable> {
     while (this.queue.length > MAX_QUEUED)
       this.queue.shift()!.picture.close()
     if (!this.raf)
-      this.raf = requestAnimationFrame(this.tick)
+      this.raf = this.frames.request(this.tick)
+    return due
   }
 
   stop(): void {
     if (this.stopped)
       return
     this.stopped = true
-    cancelAnimationFrame(this.raf)
+    this.frames.cancel(this.raf)
     for (const { picture } of this.queue.splice(0))
       picture.close()
   }
 
   private readonly tick = (now: number) => {
     this.raf = 0
-    // Only the latest picture due by this refresh can be seen.
+    // Only one of the pictures due by this refresh can be seen: the latest, or the one before where there are refreshes to
+    // spare. Pictures drawn late that way catch up within a few.
     let next: { picture: T, due: number } | undefined
-    while (this.queue.length && this.queue[0]!.due <= now) {
-      next?.picture.close()
-      next = this.queue.shift()!
+    const due = this.queue.filter(waiting => waiting.due <= now).length
+    if (due) {
+      const pictures = this.queue.splice(0, due > 1 && this.spare(now)
+        ? due - 1
+        : due)
+      next = pictures.pop()
+      for (const { picture } of pictures)
+        picture.close()
     }
     if (next) {
       this.shown++
       this.show(next.picture, next.due)
     }
     if (this.queue.length)
-      this.raf = requestAnimationFrame(this.tick)
+      this.raf = this.frames.request(this.tick)
   }
 }
 

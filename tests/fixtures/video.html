@@ -292,7 +292,14 @@
           video.currentTime = toElement(0)
           tick()
         }, { once: true })
+        // Its own buttons, during a seek, also decide how it goes on afterwards.
+        const press = (play) => {
+          playing = play
+          return play ? video.play().catch(() => {}) : video.pause()
+        }
         Object.assign(window.player, {
+          play: () => press(true),
+          pause: () => press(false),
           seek: content => api.seek(content),
           time: () => moving ? api.contentTime : toContent(video.currentTime).content,
         })
