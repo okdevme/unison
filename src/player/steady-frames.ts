@@ -6,8 +6,25 @@ const NEAR = 0.1
 const ALIGNED = 5
 /** Times between ticks longer than this (ms) are no ticks left out, but a pause. */
 const PAUSE_MS = 100
-/** A tick is this late (ms) before a timer stands in for it. */
+/**
+ * A timer stands in for a tick that is this late (ms, and share of the time between two). At 60 and 75 Hz drawing a little
+ * later costs nothing, and at 75 Hz 0.4 % of the pictures were lost with 1 ms, where ticks were told early.
+ */
 const GRACE = 1
+const GRACE_SHARE = 0.25
+/**
+ * The most a tick may be told early (ms). Firefox counts ticks on by the rate Windows names (75 instead of 74.9 Hz) and only
+ * corrects that once it is 2 ms off. With timers standing in 1 ms after the time told, pictures were drawn now before the
+ * tick and now after it, and got on the screen a refresh apart: of two videos of 60 fps at 75 Hz, 10 % were lost whenever
+ * Firefox had taken the wrong rate.
+ */
+const EARLY = 2
+/**
+ * Ticks how early they are told is taken from, and the share of them that came sooner after the time told than what is
+ * taken for the tick: they come 0 to 5 ms after it, and by their median pictures were drawn 0.7 ms later than they could be.
+ */
+const CAME = 15
+const SOONEST = 0.25
 /** Ticks are predicted this many ahead at most: further from the last one told, the prediction drifts. */
 const AHEAD = 8
 
@@ -46,9 +63,18 @@ export class SteadyFrames implements Frames {
   /** The latest ticks the browser told, and the times between those of the latest second or so. */
   private readonly told: number[] = []
   private readonly gaps: number[] = []
+  /** How long after the time told the latest ones came. */
+  private readonly came: number[] = []
+  /** How early ticks are told (ms). */
+  early = EARLY
   /** The latest tick told, in line with those before. */
-  private tick = Number.NEGATIVE_INFINITY
+  tick = Number.NEGATIVE_INFINITY
   period = Number.POSITIVE_INFINITY
+
+  /** How long after the time told a timer stands in for a tick (ms). */
+  private get grace(): number {
+    return Math.min(Math.max(this.early + GRACE, this.period * GRACE_SHARE), this.period / 2)
+  }
 
   /** `after` runs after the callbacks of each tick. */
   constructor(private readonly after: () => void = () => {}) {}
@@ -77,7 +103,7 @@ export class SteadyFrames implements Frames {
     const ahead = Math.ceil((Math.max(now, this.last + this.period / 2) - this.tick) / this.period)
     const next = this.tick + ahead * this.period
     if (ahead <= AHEAD)
-      this.timer = setTimeout(() => this.run(next), next + GRACE - now)
+      this.timer = setTimeout(() => this.run(next), next + this.grace - now)
   }
 
   private disarm(): void {
@@ -98,7 +124,7 @@ export class SteadyFrames implements Frames {
 
   /** Takes in a tick the browser told. */
   private align(now: number): void {
-    const { told, gaps } = this
+    const { told, gaps, came } = this
     const gap = now - (told.at(-1) ?? now)
     if (gap > PAUSE_MS)
       told.length = 0
@@ -109,12 +135,16 @@ export class SteadyFrames implements Frames {
       told.shift()
     if (gaps.length > WINDOW)
       gaps.shift()
+    came.push(performance.now() - now)
+    if (came.length > CAME)
+      came.shift()
+    this.early = Math.min(EARLY, Math.max(0, at(came, SOONEST)))
     this.period = gaps.length < WINDOW / 2
       ? Number.POSITIVE_INFINITY
       : tickOf(gaps)
     this.tick = this.period === Number.POSITIVE_INFINITY
       ? now
-      : median(told.map(at => at + Math.round((now - at) / this.period) * this.period))
+      : at(told.map(tick => tick + Math.round((now - tick) / this.period) * this.period), 0.5)
   }
 
   private run(now: number): void {
@@ -142,6 +172,7 @@ function tickOf(gaps: number[]): number {
   return near.reduce((sum, pair) => sum + pair, 0) / near.length / 2
 }
 
-function median(values: number[]): number {
-  return values.toSorted((a, b) => a - b)[values.length >> 1]!
+/** The value `share` of all `values` are below of. */
+function at(values: number[], share: number): number {
+  return values.toSorted((a, b) => a - b)[Math.floor(values.length * share)]!
 }

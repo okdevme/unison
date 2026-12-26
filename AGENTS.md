@@ -172,7 +172,48 @@ content script (every frame) ── runtime messages ──► background (SyncE
   encoder reconfigurations rare (settled views, shrink only by half, even sizes): on Windows, odd H.264 sizes fall
   back to software, and recreating hardware encoders often can kill the page's own decoder (`PIPELINE_ERROR_DECODE`,
   keyed mutex).
-- Firefox (no `MediaStreamTrackGenerator`/`MediaStreamTrackProcessor`) sends no WebRTC and runs no video encoder:
+- **Copies of videos (Firefox).** Where it can, the player shows a video of 1440p or more by playing it once more, muted and
+  in step with the tab's (`CopyPicture`, `src/player/copy.ts`), instead of having its pictures sent. Firefox shows that like
+  any other video, and stops decoding the tab's after 10 s in the background (`media.suspend-background-video`): what is
+  written below about its decoder doesn't apply then.
+  - Videos fed through Media Source Extensions (YouTube and most other sites) get the same data as the page's:
+    `installTap` (`src/content/tap.ts`, in the page's world from `document_start` on, Firefox only) passes on what the
+    page appends to the `SourceBuffer` of the pictures, and what else it does to it (`CopyOp`), through a port the relay's
+    frame hands to the player (`handToPlayer`). Files of 1440p and more are loaded once more by their URL.
+  - What is buffered can't be read back, and the player is opened later. So the tap keeps what was appended (`Retainer`,
+    `src/core/retainer.ts`): from 10 s behind the video on, up to 128 MB for videos of 1440p and more, 8 MB for smaller
+    ones. The former only are sure to be copied: with smaller ones, sending the pictures loses hardly any. `SegmentScanner`
+    (`src/core/segments.ts`) finds where in the stream (MP4, WebM), cut into pieces anywhere, a copy can begin. Nothing
+    is kept of protected videos.
+  - Never read a picture of a video whose copy is shown: once one was read, Firefox decodes that element's video for good,
+    also in a hidden tab (`HTMLVideoElement::MarkAsTainted`), so everything is decoded twice, and two AV1 videos of 4K 60
+    fps lost 7.6 % of the pictures. So the tab sends none until the player asks for them (`pictures`), which it does once
+    the copy had nothing to show for 4 s although its video played. Videos read before (`read` in `src/content/mirror.ts`)
+    get no copy until their page is loaded again.
+  - The tab tells where its video is every 500 ms, and at once when that changes (`tellClock`, `src/content/copy.ts`; times
+    of day by `WallClock`). Told to play, a video only moves once its sound does, up to 200 ms later: until then it counts
+    as standing still. The copy compares 30 of its pictures with that every 3 s (`requestVideoFrameCallback`): the soonest
+    ones count (`lateness`), as Firefox tells up to 40 ms late about those of films, even with animation frames running
+    meanwhile. When it is off by 15 ms or more, it plays faster or slower for about a second (`correction`), which nobody
+    hears. More than a second off, it seeks to where the video will be by then, and starts once that got there.
+  - Two copies of the same frame rate are put half a picture apart (`lateInBeat`): with 2 to 5 ms between their pictures,
+    some of these came to the screen together and others didn't (jitter 3.0 to 3.9 ms at 144 and 165 Hz instead of 2.0;
+    plain pages happen to be 6 to 8 ms apart). Only where the screen tells when pictures are due (`within`): at 60 and
+    120 Hz all pictures of a video wait equally long for it, and a copy put into a beat that was only guessed was moved back
+    and forth for good, losing more pictures.
+  - Measured Dec 2026 as the table below, in Firefox's own settings (two videos of 4K 60 fps with sound, 3 runs of 18 s for each
+    rate and codec, AV1 and VP9 with hidden pictures through Media Source Extensions, H.264 as files), plain pages in
+    brackets: lost 117 of 95,000 (102 of 97,000), AV1 96 (78), VP9 13 (17), H.264 8 (7). Jitter at 60, 75, 120, 144 and
+    165 Hz: 0.8, 3.8, 0.8, 2.2 and 2.0 ms (0.9, 3.8, 0.6, 2.3 and 2.3). 0.5 of a core (0.33), 1.8 % of the GPU (2.2), 950 MB
+    (510). One inset in the other: 2 of 6,500 (3). One AV1 video: 1 of 5,400 (46). Sending the pictures of AV1 and VP9
+    instead took 1.3 to 1.8 cores, 17 to 21 % of the GPU and 860 MB, and lost up to 7 %.
+    One more run at 75 Hz lost 137 pictures of one video only, which got to the screen apart from the rest of the page
+    (two changes within a refresh). Plain pages do that as well now and then (2 of 77 runs at 75 Hz, none at other rates),
+    probably as Windows shows that video on a plane of its own. 6 more runs didn't show it again.
+    The Firefox columns of the table below are of pictures sent, as for videos that can't be copied.
+  - Not copied: protected videos, those fed from a worker or in `sequence` mode, tabs opened before the extension was
+    installed, files in private windows, and all in the page player, which can't reach the hub the port comes through.
+- Otherwise Firefox (no `MediaStreamTrackGenerator`/`MediaStreamTrackProcessor`) sends no WebRTC and runs no video encoder:
   `RawSender` (`src/content/raw.ts`) sends each frame once, at the size shown, in a `RawFormat` (`src/core/encoding.ts`,
   BT.709 limited, laid out by `rawLayout`) the player named in `start` (`rawFormats()` in `src/player/picture.ts`):
   `rgtc` (luma in BC4 blocks, chroma in BC5, 0.75 bytes a pixel) where the player's WebGL 2 has
@@ -195,9 +236,12 @@ content script (every frame) ── runtime messages ──► background (SyncE
   Firefox's `VideoFrame(video).timestamp` is whole seconds, so frames are stamped from the count of pictures
   (`CountedStamps`, `totalVideoFrames`) on an even grid, and the player's `FrameSchedule` evens out how they arrive.
   A byte budget (`rawMaxPixels`, 200 MB/s per video, from `FrameRate` and the format) caps the size for very large or
-  fast pictures; flow control: at most 100 ms' worth of frames unacknowledged (`IN_FLIGHT_MS`, 6 at 60 fps, never fewer
-  than 3), 2 grabs. Acknowledgements take 12 to 22 ms, but now and then up to 73 ms for all tabs at once: with 3 frames
-  at 60 fps, each tab skipped a picture then.
+  fast pictures; flow control: at most 150 ms' worth
+  of frames unacknowledged (`IN_FLIGHT_MS`, 9 at 60 fps, never fewer than 3), 2 grabs. Acknowledgements take 12 to 22 ms,
+  but now and then up to 73 ms for all tabs at once: with 3 frames at 60 fps, each tab skipped a picture then. The
+  player's worker tells tabs and page what it took in and showed every 45 ms at most (`tell` in `raw-worker.ts`, both
+  browsers): told of each picture, two videos of 60 fps took 4 % more of a core, in threads woken up for nothing else. That and moving
+  the frames' bytes to the relay (below) took Firefox from 128 to 116 % of a core at 60 Hz and from 144 to 129 at 165.
   Why not encode: release Firefox gives extensions no hardware encoder (WebCodecs encodes in the tab's process, where
   only software encoders are allowed; the GPU-process WMF encoder is Nightly only, `media.use-remote-encoder.video.
   platform`). VP8 ran at libvpx's slowest speed, one thread per encoder, 4 encoder threads per process
@@ -210,15 +254,12 @@ content script (every frame) ── runtime messages ──► background (SyncE
   readback, uploads) 19, parent `IPDL Background` (every `MessagePort` message goes through the parent, also between
   frames of one process) 12, the player's workers 17 (deserializing, uploading), our part of the tabs' main threads 3
   to 5. Hardware encoders: none in WebCodecs or WebRTC (`encodingInfo` `powerEfficient` false for all codecs).
-  Considered and left: streaming the page's compressed media (`SourceBuffer.appendBuffer`) to a second decoder in the
-  player would cost no copies at all, but needs the init segments and buffered media from before the session, per-site
-  MSE quirks (YouTube's quality and codec switches, ads), decoding twice (software VP9/AV1 on older GPUs) and frame
-  sync between two decoders.
 - Frames don't go over the extension port: Firefox keeps every port message in a `StructuredCloneHolder` in the
   sending process until a garbage collection, which a quiet tab rarely has (the tab grew by 130 MB/s, up to 7 GB).
   The content script posts them (`window.postMessage`, freed once sent, 1 ms a frame instead of 10) to a hidden
   extension frame in the page (`FrameRelay`, `src/content/relay.ts`, in a closed shadow root; `relay.html`,
-  web-accessible in Firefox), which passes them to the player through a `MessagePort`. Firefox runs that frame in the
+  web-accessible in Firefox), moving their bytes (copied, they took each tab's main thread 1.3 % more of a core), which
+  passes them to the player through a `MessagePort`. Firefox runs that frame in the
   page's process, on its main thread, and posting a frame to another process copies it there (3 to 4 ms a 1440p I420
   frame): a worker of the relay (`src/entrypoints/relay/worker.ts`) owns the port, the frames are moved to it for
   nothing. The player (`relayPort` in
@@ -280,15 +321,35 @@ content script (every frame) ── runtime messages ──► background (SyncE
   an hour): nine pictures with the same stamp, and 4 s of pictures up to 12 ms off, or a video a picture later for good.
   `FrameSchedule('raw')` targets 22 ms after the median arrival relative to the capture grid, correcting at most
   1 ms per picture. A single slow upload used to move subsequent draws onto other uploads for several seconds.
-  Bitmaps are drawn 23.5 ms after they came up at best; the tab holds them back for most of it (see below).
+  Bitmaps are drawn 32 ms after they came up at best (60 fps; a film's 23.5); the tab holds them back for most of it
+  (see below).
   Keep WebRTC's separate timing. On Firefox, forcing GPU completion, flushing every upload or drawing immediately
   didn't reliably improve the screen cadence.
 - **Scope: one monitor.** The player is built for and measured on the primary (or only) screen for now, at the common
   rates of 60, 75, 120, 144 and 165 Hz. What a slower second screen on Windows needs (a limit on how often the page
   changes, fades in steps, Firefox's "Smoother pictures" option) and what was found out about it is on the branch
   `feat/secondary-monitor`, in its last commit. Don't add such logic here.
-  The jitter and losses of two 4K 60 fps videos given below were measured in full screen on a second screen of 75 Hz next
-  to a primary one of 165 Hz, and not yet on a primary one: take them for comparisons between builds only.
+  Measured there Dec 2026 (4K 60 fps with sound, tabs hidden, player in full screen, 2 to 3 runs of 20 s each; jitter: how
+  far the moments pictures reach the screen are from an even 60 a second, in ms, plain pages with the same videos in brackets):
+
+  | Hz | Chrome, H.264: two | one | VP9: two | one | Firefox, H.264: two | one | VP9: two | one |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | 60 | 0.7 (1.1) | 0.3 (1.2) | 0.8 (0.7) | 0.5 (0.3) | 1.1 (1.0) | 1.0 (1.1) | 1.0 (1.0) | 0.7 (1.0) |
+  | 75 | 3.8 (4.2) | 3.8 (4.2) | 4.7 (6.2) | 4.2 (4.8) | 3.8 (3.8) | 3.9 (3.9) | 3.9 (3.8) | 3.9 (4.4) |
+  | 120 | 2.3 (2.9) | 2.5 (2.8) | 2.7 (3.5) | 1.7 (2.3) | 1.4 (0.7) | 0.9 (3.2) | 1.4 (0.6) | 0.7 (2.1) |
+  | 144 | 3.0 (4.3) | 2.6 (2.8) | 2.7 (4.8) | 2.3 (2.5) | 2.2 (2.3) | 2.4 (3.4) | 2.5 (2.1) | 2.2 (2.4) |
+  | 165 | 2.6 (3.6) | 2.3 (2.5) | 2.5 (4.8) | 2.1 (2.3) | 2.5 (2.1) | 2.2 (3.6) | 2.4 (1.8) | 2.0 (2.2) |
+
+  Even pictures have 3.8 at 75 Hz, 2.0 at 144 and 1.7 at 165, as 60 doesn't go into these. Lost: Chrome's player 17 of 60,000
+  with H.264 and 11 of 36,000 with VP9 (plain pages 37 and 149), Firefox's 44 of 84,000 and 42 of 38,400 (29 and 10). Two
+  videos took 0.7 to 1.1 cores in Chrome (plain 0.3 to 0.4) and 1.9 to 2.4 in Firefox (0.2 to 0.4), 5 to 11 and 13 to 26 % of
+  the GPU (0.2 to 5 and 2 to 3; one VP9 video alone 24 to 30, plain 12, as the GPU runs at a lower clock then), on an
+  i5-12400F with an RTX 3060. Sites serve 4K in VP9 or AV1, so measure with these too: Chrome decodes them differently.
+  These VP9 clips have no hidden pictures, sites' videos do. With them, two videos lost 3 of 12,000 pictures in Chrome's
+  player, with less jitter than plain pages at every rate (which lost 252), and in AV1 next to VP9 8 of 12,000 (20). Firefox
+  isn't on par there, least of all with 4K AV1 (7 % lost, see below).
+  Other jitter and losses given below were measured in full screen on a second screen of 75 Hz next to a primary one of
+  165 Hz, unless they name a rate: take them for comparisons between builds only.
 - **All pictures of the player are drawn together.** Each change of the page has the browser put it together once more, on
   the thread of the GPU process that also handles video decoding and the tabs' WebGL. So:
   - `Beats` (`src/core/beat.ts`): all pictures of the player are drawn by one worker (`showInWorker`), those of the same
@@ -302,6 +363,10 @@ content script (every frame) ── runtime messages ──► background (SyncE
     to check it.
   - After a hold-up of the player's worker (10 to 30 ms, a few times an hour), `Painter` shows the picture before the
     latest one due, where the screen has refreshes to spare (`Beats.spare`), instead of leaving it out.
+  - A video of 60 fps is in step with a screen of 60 or 120 Hz, which really runs at 59.95 or 119.99: they drift against each
+    other, and now and then pictures fall due right at a refresh. Going by that alone, they slipped back and forth for a
+    moment, losing one each time (simulated with 0.15 ms of noise: 11.7 a minute at 60 Hz, 2.9 can't be avoided). So `Painter`
+    keeps to its step until they are due clearly past it (`IN_STEP`, `SLIP_MS`): 2.8 a minute.
   - The stage (`showOnStage`, `src/player/stage.ts`, `src/player/stage-screen.ts`): with two or more
     pictures, one canvas under the tiles shows them all, drawn by the pictures' worker. In canvases of their own, two
     pictures drawn at once still reached the screen a refresh apart now and then (0 to 24 times in 40 s, 40 in 12,134
@@ -312,6 +377,11 @@ content script (every frame) ── runtime messages ──► background (SyncE
     of two pictures a frame of the compositor's later. All of them are drawn in the same task: with one each, the
     compositor's messages for the canvases came in between, one canvas had nothing new to answer with and missed its
     turn, and the page changed twice (3 % of the pictures).
+  - Where they leave some refreshes out and ticks are long (75 Hz), pictures are drawn 3 ms after the animation frame
+    (`DRAW_DELAY`, Chrome). Drawn at once, a page came just in time for Windows' compositor to take it for the next
+    refresh, or just too late: those of a single video got to the screen one refresh after they were drawn for some
+    seconds, then two, back and forth (jitter 4.3 to 5.8 ms, now 3.9, plain playback 4.2 to 4.5). At 120 Hz, that lost
+    pictures (7 to 13 of 3,600); at 60, 144 and 165 Hz it made no clear difference.
   - Tried and left: canvases of the page's own, painted together from the worker's messages (one frame of the
     compositor's for both, but jitter 6.6 ms instead of 4.5 and 8 ms later).
   - Films (below 40 fps) keep their own moments.
@@ -350,13 +420,40 @@ content script (every frame) ── runtime messages ──► background (SyncE
     the tab through the frames' port, `RawSender.next`): decoding gets the whole time until the next page. Pages done
     after more than 10 ms: 2 % instead of 17, after more than 6 ms: 30 % instead of 65. Called at once, reading got ahead
     of a quarter of the pages; 2 ms after the draw, 8 % were late.
-  - The call names the picture drawn: the next one may be on its way already, and the one after it isn't meant.
+  - The call names the picture drawn: the next one may be on its way already, and the one after it isn't meant. It comes
+    after every draw, also when the player has the next picture already (0 then), for `keep` below.
   - Below 45 fps or so, the next picture hasn't come up by then. Such pictures, and any not called for, are held back for
     as long as the player asks in its acknowledgements (`FrameSchedule.hold`): read 6.5 ms before they are drawn, those of
     all tabs together. Read when they come up instead, two 4K videos had a jitter of 5.35 ms, a plain page has 4.64.
-  - Tried and left: other times to hold pictures back (between 4 and 21.5 ms), freeing them later than they are read, and
-    reading each a fixed time before the animation frame expected to show it. That one comes 12 or 18 ms after the one
-    before (165 Hz), so in half of the cases it got in the way of the page before.
+  - The texture isn't free before the next picture came up either, as the video shows it until then. Read sooner than that,
+    the decoding started whenever that was: 3 to 8 ms before the next page in 11 of 12 runs with one video at 120 Hz, or
+    11 to 15 in others, for a whole run. Of the pages less than 12 ms after it, 15 to 60 % came late at 120, 144 and
+    165 Hz, of later ones 0 to 5 %. So pictures of 45 fps or more are held back a frame and 8.5 ms (`DECODING`), and it is
+    always the reading that decides. Jitter with one video at 120, 144 and 165 Hz: 2.95, 2.84 and 2.41 ms instead of 3.9,
+    3.3 and 3.4 (plain playback 2.93, 2.93 and 2.52), for 8.5 ms more behind the sound. Drawn 8.2 ms sooner instead (the
+    same place between two pictures): 4 to 4.3 ms and pictures lost, as calls came before the picture did.
+  - With VP9 and AV1 that wasn't enough: their decoder has 14 textures, of which most videos need 3 for references. Chrome
+    reads as many as 4 pictures ahead at once (`kVideoDecodeBatching`, `DecoderStream::ReadFromDemuxerStream`), and with
+    textures to spare all 4 were decoded in one go, each fourth time the video moved on: 15 to 30 ms of the GPU's time. With
+    `keepMoving` that is right at the screen's refresh, just as the player's page is handed over (plain pages show the
+    picture first and have a whole refresh until the next one). At 60 Hz, 28 to 36 % of the pages handed over within
+    0.75 ms after such a batch were lost and 5 % of those up to 12 ms after it; at 144 Hz most of them came late. H.264
+    needs nearly all of its textures and decodes one picture for each it gets back.
+    So the tab keeps the latest 4 pictures (`RawSender.keep`, `KEPT`) and closes the oldest one when the player calls: the
+    decoder has no textures to spare, and decodes one picture right after each page. It gets all of them back once the video
+    pauses or seeks, or no call came for 100 ms. A video short of textures stands still at a picture for 60 ms or more: it
+    gets them back then, too, and one fewer is kept from then on (`checkBehind`). Starting with 10 on purpose, H.264 and AV1
+    settled at 6 after four such stops of a moment, so 4 leave a margin. Kept 2, 3, 4 or 5 pictures: 2 lost some at 75 Hz,
+    the others did the same, and H.264 did as well with them as without.
+    One 4K 60 fps VP9 video lost 0 of 7,200 pictures at 120, 144 and 165 Hz (38 of 7,200 before, 1 in plain pages), with
+    a jitter of 1.69, 2.27 and 2.09 ms (3.03, 4.42 and 2.94 before, plain 2.32, 2.52 and 2.25). One in AV1 at 60 and
+    144 Hz: 0 of 2,400, 0.41 and 2.25 ms (before 29, 3.07 and 5.79; plain 2, 0.43 and 2.53).
+    Tried and left: looking at the video, which moves it on, only right after a page and in between only where Chrome would
+    skip a picture otherwise. About a third of the batches still started in between, 7 pictures were lost in 15 s at 60 Hz,
+    and it depended on where the pictures were relative to the pages.
+  - Tried and left: other times to hold pictures back (between 4 and 21.5 ms), freeing them later than they are read
+    (H.264), and reading each a fixed time before the animation frame expected to show it. That one comes 12 or 18 ms after
+    the one before (165 Hz), so in half of the cases it got in the way of the page before.
 - After the computer was busy for a moment (all cores for 20 ms are enough), Chrome brings up the pictures of a hidden
   video 8 to 12 ms earlier or later than before, for good, although the video's clock and the stamps go on evenly.
   Following that, the player moved all pictures at once, and videos turned, losing a picture (3 times in 50 runs of 40 s;
@@ -386,21 +483,64 @@ content script (every frame) ── runtime messages ──► background (SyncE
   (`components/performance_manager/priority`): messages from extensions don't count.
 - Tried and left: a `desynchronized` canvas (old pictures flickered up in between), and a worker per picture
   agreeing over a `BroadcastChannel` (their clocks differ by up to 0.1 ms: some were drawn apart each second).
-- In Firefox, pages missed their turn on the screen for reasons of ours. What makes that happen less often:
-  - `Beats.place`: the decoder handing a 4K picture over (`CopyDecodedVideo` in the GPU process, 2 ms before the tab
-    notices it) keeps the GPU busy for 4 to 5 ms, and pages drawn meanwhile come late. Tabs tell when each picture came up
-    (`RawFrame.up`), and the leading picture's beat moves to where pages come most evenly, for all videos together.
-    `WAITS` is measured: the draw moved in steps through the whole period, 1170 stretches of a second, with
-    `gfx.webrender.compositor` off. Jitter 4.3 ms with the animation frame 1.5 to 4.5 ms after the latest picture of
-    either video, 4.9 ms with 6 to 7.5 and 5.5 ms with 7.5 to 9. Tables fitted to how long single pages took to the
-    screen did no better than none (matching pages to pictures is too uncertain), so measure the jitter of whole
-    stretches.
-    The videos' pictures may come up at other moments after a while, as they are kept in step: savings are summed up,
-    and the beat moves once they are worth it (`WORTH`), at once while the videos start.
+- In Firefox, pages miss their turn on the screen, mostly as reading a video changes how Firefox shows it (copies of videos
+  are never read, see above). What makes that happen less often:
+  - What holds pages up is Firefox's decoder. It works on the same D3D11 device, so in the same queue of commands, as
+    the compositor (`ReuseDecoderDevice`). Plain pages show the decoded textures themselves (zero copy), but the first
+    time WebGL reads a video, `GpuProcessD3D11TextureMap::GetSharedHandle` turns that off for good, and from then on
+    each decoded picture is copied (`CopyDecodedVideo`), whether it is decoded yet or not: the copy waits for the
+    decoder on the GPU, and a page put together right after it waits behind it. No extension can switch that off
+    (see "What it takes" below), and all other ways to read a video (`VideoFrame`, `createImageBitmap`) go through the CPU (Firefox 162; with H.264
+    every fourth picture is copied before it is decoded, with VP9 all are). So the player can only choose the moment,
+    at the rates that leave a choice: `Beats.place` moves the leading picture's beat to where pages come most evenly,
+    for all videos together, by when each picture came up in its tab (`RawFrame.up`, about 2 ms after the copy). What
+    counts is when the page is put together: Firefox does that at the tick after the one its canvas was drawn at.
+    `WAITS` tells how many pages come late by how long after a picture came up that is, measured with two videos of 4K
+    60 fps, one in full screen with the other inset, on the primary screen (each page matched to its refresh): right at
+    the hand-over of the next one 60 % at 165 Hz, 50 % at 144 and 4 % at 120, none at 60 and 75 Hz (`ROOMY`: the moment
+    doesn't matter there), in the 5 ms after it up to 8 %. Measured again with VP9, it was the same within 0.5 ms. The
+    exact ticks count: at 120 Hz there are only two moments to choose from. Two tabs come up 6 to 8 ms apart in nearly
+    all runs (probably as Firefox starts sound in steps of 10 ms), so hardly any moment is free of both. Moving the
+    second video by those 7 ms once didn't help: 10 runs were no better on average, and the one in which both came up
+    together lost 29 pictures, probably as the decoder has both to do at once then. A video that plays alone has a
+    table of its own (`WAITS_ALONE`): the GPU runs at half its clock then (P3, 900 MHz instead of 1700). Pages put
+    together 10 to 13 ms after a picture came up lost 1 % of them at 144 and 165 Hz, always a few before a keyframe (10
+    to 50 times the bytes, so decoding it takes long), those 3 to 9 ms after it 0.05 %. What is left of it are pictures
+    with many bytes, which hold up all pages for up to 36 ms. The player drew all of the lost ones in time. At 60 Hz
+    there is one moment per picture, which goes through all of them every 20 s (59.95 Hz). A single H.264 video of 4K
+    lost 40 to 50 % of the pages put together in the 6 ms after a copy right behind a keyframe, and 0.04 % of the
+    16,000 others: 2 pictures in 20 s, with VP9 1, on top of the slips.
+    Sites' VP9 and AV1 have hidden pictures, which come in one packet with a shown one: two in about every 13th packet
+    with libvpx's two passes, up to five in every 16th with libaom. These are decoded in one go, in 10 to 30 ms at 4K, and
+    hold up pages for that long, whatever the moment. Lost at all five rates, two videos side by side: such VP9 239 of 40,800
+    pictures (plain 8 of 12,000), AV1 868 of 12,000 (plain 27), AV1 in 1440p 88 of 12,000 (plain 9). A single 4K AV1
+    video lost 93 of 2,400 at 60 and 144 Hz (plain 7). Moved through all moments, it lost 2.5 to 3 % at the best ones and 4 to
+    6 % at others: too little to have a table for it, and nothing tells the tab about such packets.
+    With both videos' pictures coming up at the same moment (1 of 20 starts), 14 to 33 of 2,400 were lost, in any codec,
+    as both decoders are at work then. Tried and left: having one of the videos go on 7 ms later, by 1 % less speed for
+    0.7 s. Firefox stretches the sound then, which has the video's pictures come up unevenly (SD 3 to 6 ms) for seconds, and
+    ends up anywhere: 0.2 ms apart once.
+    What it takes is a device of the decoder's own: `gfx.direct3d11.reuse-decoder-device` off in `about:config`, then a
+    restart. Measured Dec 2026 on the RTX 3060 with the player unchanged, two 4K 60 fps videos at all five rates: AV1 183 of
+    88,900 lost (plain pages 84 of 31,200), such VP9 2 of 12,000 (2), H.264 2 (2), with the jitter of plain pages (AV1 at
+    165 Hz 2.0 to 3.1 ms instead of 8.9, plain 2.4 to 2.8). Plain pages take 3 to 5 % of the GPU then instead of 2 to 3, as they copy pictures as well.
+    An extension can't get there: `DeviceManagerDx::CreateDecoderDevice` gives the compositor's device to all decoders
+    asked for with hardware WebRender on, and others don't decode in hardware. Firefox's blocklist has the setting off for
+    Intel's Gen12 graphics (and newer ones, by driver) already, so the player should do as well there (not measured). On AMD Firefox
+    ignores it (all versions since 115), as separate devices crashed the drivers.
+    When the videos' pictures come up wanders by 1 to 3 ms within seconds from when they are due, so the beat keeps its
+    distance from the former, glides to better moments close by (`GLIDE`), and moves to others once the savings summed up
+    are worth it (`WORTH`), at once while the videos start. Before, the share of late pages was up to 25 % for seconds.
     `performance.timeOrigin` of two processes was up to 1.3 ms apart, differently each time, so these times go by
     `WallClock` (`src/core/wall-clock.ts`), steady to 0.1 ms.
   - Packed frames are uploaded 4 ms after a draw (`uploadLater` in `raw-worker.ts`): as they came they held up draws,
     right after a draw they got to the GPU before it.
+    There are textures for all frames that wait (`Uploads`; 2 to 4 sets at 60 fps), and a frame that can't be drawn is closed.
+    With room for 5, one that found none was lost and could take textures afterwards that never came back.
+    Not explained: in 1 of some 20 runs at 60 Hz before that, the second video alone lost 145 of 2,400 pictures, each time
+    with the one before staying up for two refreshes, more and more often for 8 s until both videos slipped by a picture,
+    twice. A player with 3 sets left does just that in a simulation, but 44 logged runs of that build never had fewer than 5.
+    Since then, 45 runs of 40 s lost 0.03 % more pictures than can't be avoided (plain pages 0.05), always of both videos.
   - `SteadyFrames` (`src/player/steady-frames.ts`): a worker gets its animation frames through the parent's background
     thread, which passes the frames' messages too, so a fifth of them came 3 to 6 ms late. A timer runs those. Its ticks
     follow the times the browser tells: Firefox's clock slips by 2 ms every other second in one of five runs or so.
@@ -409,6 +549,31 @@ content script (every frame) ── runtime messages ──► background (SyncE
     without such runs). It also tells ticks in turns too early and too late at times (5.5 and 6.6 ms apart), so their
     length comes from two at a time: taken from single ones, all pictures were drawn off the ticks for a whole run (10 %
     lost). Chrome uses it as well, where it makes no difference.
+    The slips come from how Firefox counts (`D3DVsyncSource`): it adds up the rate Windows names, which is the round 75 Hz at
+    times where the screen has 74.9, and corrects that once it is 2 ms off. So ticks are told up to 2 ms before they are
+    there. Timers standing in 1 ms after the told time then drew some pictures before the tick and others after it, a
+    refresh apart on the screen (drawn 3 to 4 ms early: 82 to 90 % came a refresh sooner; 1 ms or more after the tick:
+    none). It lasts for the whole run once it is so: 10 % of the pictures lost at 75 Hz. So timers go by how soon after the
+    told time the soonest quarter of the ticks comes (`early`), which is within half a ms of the tick on average.
+    They wait for at least a quarter of a tick (`GRACE_SHARE`): with 1 ms, 75 Hz still lost 0.4 % of the pictures (0.03 with
+    it), and at 60 and 75 Hz drawing that much later costs nothing.
+    Waiting longer (3 ms) keeps pictures from being lost as well, but drawn 2 ms or more after the tick, at 120 Hz and more
+    8 to 14 % of the pages came late instead of 2.5 to 4.
+  - The bytes of packed frames are freed as soon as they are done with (`PackedFrame.close`): left to garbage collection, 200
+    MB a second had Firefox stop the worker for that three times a second, for up to 7 ms. With the pictures due then,
+    30 of 4,800 were lost at 144 Hz (logged), 4 without.
+  - The pulse (`setPulse`, `src/player/pulse.ts`): while a video of 40 fps or more leaves refreshes of the screen without a
+    change, a dot of 2 × 2 pixels changes at every refresh. Changes of a page take one or two refreshes to the screen, by
+    whether Windows' compositor was at work just before. Next to a program capturing the screen every 33 ms (GDI's `BitBlt`,
+    as programs for ambient light do), every other picture came a refresh sooner in stretches of 1.6 s: a jitter of 2.9 ms at 120
+    Hz on a page with nothing but two canvases, with the pulse 0.3 (plain videos have 0.5, they go their own way). It costs
+    0.1 to 0.2 of a core and a fifth of the GPU's load, as the page is put together once more each time (0.1 ms, however small
+    the dot). So it stops at 144 Hz (`leavesPulseRefreshes`): two H.264 videos had a jitter of 0.9 and 2.2 ms with it at 120 and
+    144 Hz (2.4 and 3.0 without). At 165 Hz it was about 2.8 ms with and without, and VP9 with hidden pictures lost 16 of 5,398
+    with it against 2. Only with the decoder on a device of its own it helped there, too (1.7 ms against 2.6).
+    All of these did: changing the dot in animation frames, moving it, fading it; the last two leave the page's thread alone.
+    The moment of drawing (0 to 7 ms after the animation frame) makes no difference to it.
+    Not in Chrome: an animation made its pictures less even (3.0 → 4.4 ms), and its plain videos have the same pattern.
   - `FramePacer` takes the frame rate anew after 12 frames in a row that look like a burst: a duration taken from a
     stuttering start (89 ms) stayed for good, and that picture never got onto the beat.
   The tabs' own copies and read-backs hardly matter: leaving them out, splitting them or moving them gained nothing. Nor
@@ -489,10 +654,17 @@ content script (every frame) ── runtime messages ──► background (SyncE
   wait with it (for 3 minutes at most).
 - Volume sliders set the `<video>` element directly: players that keep their own volume (YouTube) show the old level
   in their own slider. Unmuting a video that started muted may pause it under the autoplay policy ("Needs a click").
-- Firefox has no Chrome-style side panel (the sidebar is used). Its pictures go to the player uncompressed, about
+- Firefox has no Chrome-style side panel (the sidebar is used). Pictures it sends go to the player uncompressed, about
   1.5 bytes per pixel shown per frame: larger or faster pictures than the byte budget allows (1440p at 24 fps fits,
   4K at 24 fps doesn't) are sent smaller. Without WebGL 2 it falls back to `mozCaptureStream`, which silences the
   element, so the content script plays the captured sound back in the tab.
+- In Firefox on Windows, videos of 4K 60 fps in AV1 or VP9 that the player can't copy lose pictures (7 % of two in AV1, 4 % of
+  one, 0.6 % with VP9): reading a video has Firefox copy each decoded picture in the queue its pages wait in, too. That concerns
+  tabs opened before the extension was installed, videos read before (once a copy failed), and the page player.
+  With `gfx.direct3d11.reuse-decoder-device` off in `about:config` (and a restart) they lose no more than plain pages. Firefox
+  ignores that on AMD graphics, and an extension can't set it.
+- Firefox keeps up to 128 MB of what a page appended to a video of 1440p or more, and 8 MB of others, whether it is in Unison
+  or not, and the player buffers it once more. Files of 1440p and more are loaded twice while the player shows them.
 - Cross-origin videos whose server allows CORS are loaded again when the player first shows them: a short buffering,
   which holds the others for a moment. Should the page load a video from a server without CORS into that element
   later, its first load fails and the element is loaded again as the page asked. Servers that need cookies for CORS

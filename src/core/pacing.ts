@@ -56,6 +56,15 @@ export interface Held {
  */
 const HOLD = 17
 const HELD_LAG = 6.5
+/**
+ * Those of a video with frames this short (ms, 45 fps) are held back longer than one of its frames by `DECODING`. The
+ * texture of a picture is free once it was read and the next one came up, and Chrome decodes another picture into it at
+ * once: up to 12 ms for one of 4K, while the GPU draws nothing. Pages less than 12 ms after that came late (15 to 60 of 100 at
+ * 120 to 165 Hz), later ones hardly ever. Held back this long, the next one has come up when a picture is read, so it is
+ * the reading that decides, which is right after a draw (`RawSender.next`).
+ */
+const FAST = 1000 / 45
+const DECODING = 8.5
 /** Limit each timing correction to a fraction of a refresh, in ms. */
 const RAW_STEP = 1
 /** Share of the excess lag dropped per frame once frames come more evenly again. */
@@ -255,6 +264,11 @@ export class FrameSchedule {
     private readonly shift: (due: number, period: number, late: number | null) => number = () => 0,
   ) {}
 
+  /** The time between two frames in ms, null until there are frames enough. */
+  get period(): number | null {
+    return this.pacer.period
+  }
+
   /**
    * How long after the stamp of a picture its tab should send it, in ms, for it to be shown when it is due; null for
    * tabs that don't hold them back.
@@ -320,7 +334,9 @@ export class FrameSchedule {
     const typical = sorted[sorted.length >> 1]!
     const period = this.pacer.period
     const alone = typical + (held
-      ? held.late + HOLD + HELD_LAG
+      ? held.late + (period !== null && period <= FAST
+        ? Math.max(HOLD, period + DECODING)
+        : HOLD) + HELD_LAG
       : RAW_LAG)
     const target = alone + (period === null
       ? 0

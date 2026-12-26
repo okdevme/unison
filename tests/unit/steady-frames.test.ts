@@ -64,7 +64,7 @@ it('runs each tick once and on time, also those the browser tells of late', () =
   for (const [i, tick] of ticks.slice(1).entries())
     expect(tick).toBe(ticks[i]! + 1)
   for (const { now, at } of ran) {
-    expect(at - now).toBeLessThan(2.5)
+    expect(at - now).toBeLessThan(4)
     expect(Math.abs(now / TICK - Math.round(now / TICK))).toBeLessThan(0.05)
   }
 })
@@ -110,6 +110,22 @@ it('follows the browser when its clock slips', () => {
     const tick = (now - 2) / TICK
     expect(Math.abs(tick - Math.round(tick))).toBeLessThan(0.05)
   }
+})
+
+it.each([
+  [75, 74.9],
+  [144, 143.8],
+])('runs no tick before it is there when the browser tells it early, at %i Hz', (named, rate) => {
+  // As Firefox does: it counts by the rate Windows names, corrects that once it is 2 ms off, and tells most ticks late.
+  const real = 1000 / rate
+  const early = (n: number) => (n * (real - 1000 / named)) % 2
+  time = n => n * real - early(n)
+  late = n => early(n) + [0.2, 1.7, 0.9, 5, 3][n % 5]!
+  const ran = run(new SteadyFrames(), 5000).slice(60)
+  expect(ran.length).toBeGreaterThan(300)
+  const after = ran.map(({ at }) => at - Math.round((at - 2) / real) * real)
+  expect(Math.min(...after)).toBeGreaterThanOrEqual(0)
+  expect(Math.max(...after)).toBeLessThan(4)
 })
 
 it('runs all waiting callbacks of a tick with the same time, but none canceled', () => {

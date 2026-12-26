@@ -9,7 +9,7 @@ export interface Grab {
   data: Uint8Array
   size: Size
   format: RawFormat
-  /** Release the buffer for the next grab. */
+  /** Release the buffer for the next grab, unless its bytes were moved elsewhere. */
   release: () => void
 }
 

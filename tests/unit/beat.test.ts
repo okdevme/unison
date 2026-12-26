@@ -65,9 +65,9 @@ describe('shift of pictures whose tabs tell when they came up', () => {
   })
 
   /** When pictures due `lag` ms after they came up are shown, those of a second video coming up `apart` ms later. */
-  function place(apart: number, lag = 22, wobble = 0) {
+  function place(apart: number, lag = 22, wobble = 0, frames = 120) {
     const shown: [number, number][] = []
-    for (let i = 0; i < 120; i++) {
+    for (let i = 0; i < frames; i++) {
       const up = i * period
       const error = i % 2 === 0
         ? wobble
@@ -87,9 +87,24 @@ describe('shift of pictures whose tabs tell when they came up', () => {
     expect(off(first - second, 0, period)).toBeLessThan(0.001)
     const moments = Array.from({ length: 50 }, (_, i) => first + tick * (1 + i / 50))
     for (const up of [0, apart]) {
-      const held = moments.map(at => (at - up) - Math.round((at - up) / period) * period).filter(at => at > -3 && at < 1)
+      const held = moments.map(at => (at - up) - Math.round((at - up) / period) * period).filter(at => at > -4 && at < -1)
       expect(held.length).toBeLessThan(10)
     }
+  })
+
+  it.each([
+    [0, 0],
+    [2, 0],
+    [4, 1.5],
+    [6, 0],
+    [7.5, 2],
+  ])('goes by the ticks where pictures always fall to the same place between two, %f ms in, told %f ms early', (at, early) => {
+    const tick = 1000 / 120
+    Object.assign(beats, { tick, tickAt: at, tickEarly: early })
+    const [shown] = place(0).at(-1)!
+    const together = at + Math.ceil((shown - at) / tick) * tick + early + tick
+    const after = together - Math.round(together / period) * period
+    expect(after < -4 || after > -0.5).toBe(true)
   })
 
   it.each([0, 4, 8.3, 11])('shows them no more than 10 ms earlier than due, nor later than the next, %i ms apart', (apart) => {
@@ -101,9 +116,27 @@ describe('shift of pictures whose tabs tell when they came up', () => {
     }
   })
 
+  it.each([
+    [144, 14],
+    [144, 22],
+    [165, 14],
+    [165, 22],
+  ])('puts the pages of a single video together well before its next picture comes up, at %i Hz, due %i ms after they came up', (rate, lag) => {
+    beats.tick = 1000 / rate
+    let first = 0
+    for (let i = 0; i < 1200; i++) {
+      const up = i * period
+      first = lag + beats.shift(1, up + lag, period, up + 5, up)
+    }
+    const after = Array.from({ length: 50 }, (_, i) => (first + beats.tick * (1 + i / 50)) % period)
+    expect(Math.min(...after)).toBeGreaterThan(2.5)
+    expect(Math.max(...after)).toBeLessThan(10.8)
+  })
+
   it('stays where it is while the moments pictures come up at wobble', () => {
-    const shown = place(8.3, 22, 1).slice(60).map(([first]) => first)
-    expect(Math.max(...shown) - Math.min(...shown)).toBeLessThan(0.001)
+    // Once it settled.
+    const shown = place(8.3, 22, 1, 600).slice(150).map(([first]) => first)
+    expect(Math.max(...shown) - Math.min(...shown)).toBeLessThan(0.5)
   })
 })
 
@@ -127,11 +160,11 @@ describe('videos whose pictures come up at other moments after a while', () => {
     })
   }
 
-  /** Share of the pages drawn while a picture of either video is handed over, or right before. */
+  /** Share of the pages put together around when a picture of either video is handed over, 2 ms before it is noticed. */
   function held({ up, first, second }: ReturnType<typeof run>[number]): number {
     const after = (at: number, from: number) => (at - from) - Math.round((at - from) / period) * period
     const moments = Array.from({ length: 60 }, (_, i) => first + tick * (1 + i / 60))
-    return moments.filter(at => [up, second].some(from => after(at, from) > -5 && after(at, from) < 0)).length / moments.length
+    return moments.filter(at => [up, second].some(from => after(at, from) > -4 && after(at, from) < -1)).length / moments.length
   }
 
   it.each([-6, -4, 4, 6])('finds them a better moment within seconds, %i ms later', (later) => {
@@ -142,6 +175,23 @@ describe('videos whose pictures come up at other moments after a while', () => {
     // As good as for videos that came up like that from the start.
     const fresh = run(() => 7 + later).at(-1)!
     expect(held(shown.at(-1)!)).toBeLessThanOrEqual(held(fresh) + 0.2)
+  })
+
+  it('keeps clear of them while the moments pictures come up at wander from when they are due', () => {
+    beats.tick = tick
+    const shown = Array.from({ length: 40 * 60 }, (_, i) => {
+      const at = i * period
+      const up = at + 2 * Math.sin(i / 60)
+      const first = at + 22 + beats.shift(1, at + 22, period, at + 5, up)
+      beats.shift(2, at + 28, period, at + 11, up + 6)
+      return held({
+        up,
+        first,
+        second: up + 6,
+        moved: 0,
+      })
+    }).slice(60 * 5)
+    expect(shown.reduce((sum, share) => sum + share, 0) / shown.length).toBeLessThan(0.05)
   })
 
   it.each([0, 3, 7, 11, 15])('moves both together, %i ms apart at first', (apart) => {
@@ -226,7 +276,7 @@ describe('pictures their tabs hold back', () => {
           ? 0
           : earlier[id])
         const wobble = 0.8 * Math.sin(i * 0.13 + id) + 0.5 * Math.sin(i / 40 + id * 2)
-        const due = i * period + late + 23.5 + wobble
+        const due = i * period + late + 32 + wobble
         const by = beats.shift(id, due, period, i * period + late, null, late)
         const last = moved[id].at(-1)
         if (last !== undefined && i !== 60 * 4)
@@ -267,4 +317,26 @@ it('knows whether there are refreshes to spare for a late picture', () => {
   expect(beats.spare(0)).toBe(false)
   beats.tick = 1000 / 165
   expect(beats.spare(0)).toBe(true)
+})
+
+it('knows whether a fast video leaves refreshes without a change', () => {
+  beats.shift(1, 0, 1000 / 24, 0)
+  beats.tick = 1000 / 120
+  expect(beats.leavesRefreshes(0)).toBe(false)
+  beats.shift(2, 0, 1000 / 60, 0)
+  expect(beats.leavesRefreshes(0)).toBe(true)
+  expect(beats.leavesPulseRefreshes(0)).toBe(true)
+  expect(beats.leavesLongRefreshes(0)).toBe(false)
+  beats.tick = 1000 / 144
+  expect(beats.leavesPulseRefreshes(0)).toBe(true)
+  beats.tick = 1000 / 165
+  expect(beats.leavesRefreshes(0)).toBe(true)
+  expect(beats.leavesPulseRefreshes(0)).toBe(false)
+  beats.tick = 1000 / 60
+  expect(beats.leavesRefreshes(0)).toBe(false)
+  expect(beats.leavesLongRefreshes(0)).toBe(false)
+  beats.tick = 1000 / 75
+  expect(beats.leavesRefreshes(0)).toBe(true)
+  expect(beats.leavesLongRefreshes(0)).toBe(true)
+  expect(beats.leavesRefreshes(10_000)).toBe(false)
 })

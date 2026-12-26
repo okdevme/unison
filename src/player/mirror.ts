@@ -6,14 +6,15 @@ import type { MirrorEvent, MirrorIssue, MirrorRelayTarget, MirrorRequest, Partic
 import { onScopeDispose, shallowReactive, watch, watchEffect } from 'vue'
 import { browser } from 'wxt/browser'
 import { MIRROR_PORT, MIRROR_RELAY_PORT } from '@/core/protocol'
+import { CopyPicture, showsCopies } from './copy'
 import { relayPort } from './frames'
 import { FramesHost } from './frames-host'
 import { rawFormats, RawPicture, showsBitmaps } from './picture'
 
 /** The picture of a video in Unison, received from its tab. */
 export interface Mirror {
-  /** The received track (WebRTC), or the frames the tab sends (`RawPicture`). */
-  stream: MediaStream | RawPicture | null
+  /** The received track (WebRTC), the frames the tab sends (`RawPicture`), or a copy of its video (`CopyPicture`). */
+  stream: MediaStream | RawPicture | CopyPicture | null
   /** Why the picture cannot be shown. */
   issue: MirrorIssue | null
   /** The browser stopped decoding the picture while its tab is in the background. */
@@ -55,6 +56,8 @@ class MirrorSink {
   /** The token the tab's frames come under through a relay, for this connection, and how to stop taking them. */
   private token = ''
   private stopRelay: (() => void) | null = null
+  /** A copy of the tab's video, where its page can be followed, and how to stop following. */
+  private copy: { picture: CopyPicture, stop: () => void } | null = null
   private queue: Promise<unknown> = Promise.resolve()
   private retry: ReturnType<typeof setTimeout> | null = null
   private delay = RETRY_MS
@@ -119,6 +122,10 @@ class MirrorSink {
       return
     const port = connectFrame(this.tabId, this.frameId)
     this.port = port
+    // Only a player tab reaches the hub the copy's port comes from.
+    const copyToken = !this.host && !!browser.tabs?.connect && showsCopies()
+      ? crypto.randomUUID()
+      : ''
     port.onMessage.addListener((message) => {
       const event = message as MirrorEvent
       // Frames are handled as they come: queued behind signaling, they would wait for nothing.
@@ -137,6 +144,15 @@ class MirrorSink {
           this.stopRelay = relay.stop
           this.picture().receive(relay.port)
         }
+        return
+      }
+      if (event.type === 'copy' || event.type === 'clock') {
+        if (this.port !== port)
+          return
+        if (event.type === 'copy')
+          this.follow(copyToken, event.file)
+        else
+          this.copy?.picture.follow(event.clock)
         return
       }
       this.queue = this.queue.then(() => this.onMessage(port, event)).catch(() => {})
@@ -161,6 +177,7 @@ class MirrorSink {
         ? rawFormats()
         : undefined,
       bitmaps: relayed && showsBitmaps(),
+      copy: copyToken || undefined,
     })
     this.postView()
   }
@@ -232,6 +249,53 @@ class MirrorSink {
     this.picture().frame(frame)
   }
 
+  /** The tab sends no pictures, but tells the `file` its video is, or hands over what its page appends to it under `token`. */
+  private follow(token: string, file?: { url: string, duration: number }): void {
+    if (!this.copy)
+      this.copy = this.newCopy(token)
+    if (file)
+      this.copy.picture.load(file.url, file.duration)
+  }
+
+  private newCopy(token: string): NonNullable<MirrorSink['copy']> {
+    const relay = relayPort(token)
+    const picture = new CopyPicture(() => {
+      this.state.stream = picture
+      this.delay = RETRY_MS
+    }, () => {
+      // Its last picture stays until the first the tab sends.
+      picture.stop()
+      this.post({ type: 'pictures' })
+    })
+    const { element } = picture
+    element.addEventListener('resize', () => {
+      // A video hidden in its tab doesn't know its size any more.
+      if (this.copy?.picture === picture && element.videoWidth > 0) {
+        this.state.width = element.videoWidth
+        this.state.height = element.videoHeight
+      }
+    })
+    relay.port.onmessage = ({ data }: MessageEvent<{ source?: MessagePort }>) => {
+      if (data.source)
+        picture.receive(data.source)
+    }
+    return { picture, stop: relay.stop }
+  }
+
+  /** The tab's pictures came: the player asked for them, or never had a copy of the video. */
+  private onPicture(): void {
+    if (!this.frames || this.state.stream === this.frames)
+      return
+    this.state.stream = this.frames
+    this.dropCopy()
+  }
+
+  private dropCopy(): void {
+    this.copy?.stop()
+    this.copy?.picture.close()
+    this.copy = null
+  }
+
   private stopFrames(): void {
     this.stopRelay?.()
     this.stopRelay = null
@@ -244,8 +308,9 @@ class MirrorSink {
     if (!this.frames) {
       this.pc?.close()
       this.pc = null
-      this.frames = new RawPicture(request => this.post(request), this.host, this.token)
-      this.state.stream = this.frames
+      this.frames = new RawPicture(request => this.post(request), this.host, this.token, () => this.onPicture())
+      if (!(this.state.stream instanceof CopyPicture))
+        this.state.stream = this.frames
       this.delay = RETRY_MS
     }
     return this.frames
@@ -272,6 +337,7 @@ class MirrorSink {
     this.pc?.close()
     this.pc = null
     this.stopFrames()
+    this.dropCopy()
     this.state.stream = null
     this.state.frozen = false
     this.state.subtitles = null

@@ -1,3 +1,4 @@
+import type { CopyClock } from './copy'
 import type { RawFormat } from './encoding'
 import type { LayoutEntry, Order } from './layout'
 import type { ApplyCommand, Candidate, ParticipantStatus, Phase, PlaybackReport, Role, UserEvent } from './types'
@@ -188,10 +189,13 @@ export type MirrorRequest
    * `frames`: a token the tab's frames can be relayed to the player under (`RawSender`, Firefox): only the two of them
    * know it. `formats`: the ones the player can show such frames in, the one preferred first (`i420` where missing).
    * `bitmaps`: it also shows frames that stay on the GPU (`BitmapFrame`), which are preferred to all of them.
+   * `copy`: the token what the page appends to its video can be handed over under, for a copy of it (`CopyPicture`).
    */
-  = | { type: 'start', participantId: string, frames?: string, formats?: RawFormat[], bitmaps?: boolean }
+  = | { type: 'start', participantId: string, frames?: string, formats?: RawFormat[], bitmaps?: boolean, copy?: string }
     | { type: 'answer', sdp: string }
     | { type: 'ice', candidate: RTCIceCandidateInit }
+    /** The copy of the video can't be shown: the tab sends its pictures after all. */
+    | { type: 'pictures' }
     /** Device pixels the picture is shown at, 0 × 0 when it isn't. The tab sends no more than that. */
     | { type: 'view', width: number, height: number }
     /**
@@ -218,6 +222,13 @@ export type MirrorEvent
      * offers to the hub (`public/frames-hub.js`) under the token it sent in `start`.
      */
     | { type: 'relay' }
+    /**
+     * The player can show a copy of the video: of the `file` it is, or what the page appends to it, through a port that
+     * comes under the token `copy` of `start`. The video's `clock` comes over this one. No pictures are sent unless the
+     * player asks for them (`pictures`).
+     */
+    | { type: 'copy', file?: { url: string, duration: number } }
+    | { type: 'clock', clock: CopyClock }
     | { type: 'ice', candidate: RTCIceCandidateInit }
     | { type: 'size', width: number, height: number }
     | { type: 'subtitles', text: string | null }

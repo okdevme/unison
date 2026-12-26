@@ -25,10 +25,10 @@ const REPEAT_MS = 1000
 const MAX_GRABS = 2
 /**
  * Frames sent that the player hasn't acknowledged yet, at most: as many as the video shows in this time (ms), and not
- * fewer than this. Acknowledgements take 12 to 22 ms in Firefox, but up to 73 ms now and then, for all tabs at once: with
- * 3 frames at 60 fps, both videos missed a picture then.
+ * fewer than this. The player tells every 45 ms, and that takes 12 to 22 ms in Firefox, but up to 73 ms now and then, for
+ * all tabs at once: with 3 frames at 60 fps, both videos missed a picture then.
  */
-const IN_FLIGHT_MS = 100
+const IN_FLIGHT_MS = 150
 const MIN_IN_FLIGHT = 3
 /**
  * Pictures waiting for others to be read back or acknowledged, at most: the video needs their textures for its next ones.
@@ -52,6 +52,19 @@ const IDLE_REST_MS = 200
  */
 const CALLING_MS = 100
 const CALL_GRACE_MS = 2
+/**
+ * The video's latest pictures, this many of them, are kept from its decoder until the player drew another one, and a few
+ * more where its calls don't come (`RawSender.keep`).
+ */
+const KEPT = 4
+const KEPT_SPARE = 2
+/**
+ * Fewer are kept once the video still shows a picture that many ms, and of its pictures, after its time, at so many looks in
+ * a row: after a pause of the page, the first look sees an old picture, too.
+ */
+const BEHIND_MS = 10
+const BEHIND_FRAMES = 2.5
+const BEHIND_LOOKS = 3
 /** Bitmaps lost in a row (`ACK_TIMEOUT_MS`) before frames are packed instead. */
 const MAX_LOST_BITMAPS = 3
 const HAVE_CURRENT_DATA = 2
@@ -117,6 +130,11 @@ export class RawSender {
    */
   private readonly held: { frame: VideoFrame, stamp: number, late: number }[] = []
   private hold: number | null = null
+  /** The video's latest pictures, and how many of them are kept at most (`keep`). */
+  private readonly kept: VideoFrame[] = []
+  private keeps = KEPT
+  /** Looks in a row at which the video was behind. */
+  private behind = 0
   /** When the player last called for a picture. */
   private calledAt = Number.NEGATIVE_INFINITY
   /** Set while the picture can't be read: nothing is tried until `retry`. */
@@ -137,7 +155,7 @@ export class RawSender {
   constructor(
     private readonly video: HTMLVideoElement,
     private readonly format: RawFormat,
-    /** Copies the frame on: its buffer is used again right after. */
+    /** Passes the frame on, moving its bytes or copying them: those left are used again right after. */
     private readonly send: (frame: RawFrame | BitmapFrame) => void,
     /** The picture can't be read (null: it can again). */
     private readonly onIssue: (issue: MirrorIssue | 'cross-origin-retry' | null) => void,
@@ -195,15 +213,56 @@ export class RawSender {
   }
 
   /**
-   * The player drew the picture stamped `after`: the next one is read now, if it is waiting. Once a picture is read, its
-   * texture goes back to the decoder, which decodes one more of the video into it, 6 ms for a 4K picture. All the GPU is
-   * asked to draw meanwhile waits for it. Started right after a page was drawn, that is over when the next page is.
+   * The player drew a picture. The one after that stamped `after` is read now, if it is waiting (0: the player has it
+   * already), and the video's decoder gets a texture back (`keep`).
    */
   next(after: number): void {
+    if (this.closed)
+      return
     const now = performance.now()
     this.calledAt = now
-    if (!this.closed && this.lastStamp <= after)
+    if (this.lastStamp <= after)
       this.sendHeld(now, false, 1)
+    this.release(this.keeps)
+  }
+
+  /**
+   * Keeps a picture's texture from the video's decoder until the player drew some more. For each it gets back, it decodes
+   * another picture of the video, up to 6 ms for one of 4K, and all the GPU is asked to draw meanwhile waits for it. Started
+   * right after a page was drawn, that is over when the next page is.
+   *
+   * Without that, it had textures to spare with VP9 and AV1, and Chrome had it decode four pictures at once whenever the
+   * video had shown four: 15 to 30 ms of work, begun just as the player's page was on its way to the screen. A third of
+   * those pages came too late.
+   */
+  private keep(frame: VideoFrame): void {
+    if (!this.keeps)
+      return
+    this.kept.push(frame.clone())
+    this.release(this.keeps + KEPT_SPARE)
+  }
+
+  /**
+   * A video whose pictures refer to many others may need more of its textures. It stops then, showing the picture at `media`
+   * (µs) for too long: it gets them all back, and fewer are kept from then on.
+   */
+  private checkBehind(media: number): void {
+    const { currentTime, playbackRate } = this.video
+    const behind = (currentTime * 1000 - media / 1000) / playbackRate
+    this.behind = this.kept.length && behind > BEHIND_MS + BEHIND_FRAMES * 1000 / (this.rate.fps ?? 0)
+      ? this.behind + 1
+      : 0
+    if (this.behind < BEHIND_LOOKS)
+      return
+    this.behind = 0
+    this.keeps = Math.max(0, this.keeps - 1)
+    this.release()
+  }
+
+  /** Leaves the video's decoder all but the latest `count` pictures. */
+  private release(count = 0): void {
+    while (this.kept.length > count)
+      this.kept.shift()!.close()
   }
 
   /** Read the picture again, after the element was made readable (CORS). */
@@ -276,6 +335,9 @@ export class RawSender {
       return
     }
     this.sendHeld(now)
+    // The player draws no more pictures: the video may need all of its decoder's textures to go on.
+    if (video.paused || video.seeking || now - this.calledAt >= CALLING_MS)
+      this.release()
     if (video.readyState < HAVE_CURRENT_DATA)
       return
     if (video.videoWidth <= 0 || video.videoHeight <= 0) {
@@ -302,12 +364,15 @@ export class RawSender {
     // Upload the exact picture we stamped, including when two ticks straddle a refresh.
     try {
       const media = frame.timestamp
+      this.checkBehind(media)
       const stamp = this.stamps.stamp(media, video.playbackRate, now * 1000)
       if (stamp === null && !this.forced)
         return
       if (media > this.mediaTime && video.playbackRate > 0)
         this.rate.frames(1, (media - this.mediaTime) / (1000 * video.playbackRate))
       this.mediaTime = media
+      if (stamp !== null && now - this.calledAt < CALLING_MS)
+        this.keep(frame)
       const hold = this.bitmaps && this.hold !== null && stamp !== null && !this.forced
       const late = this.stamps.lateness / 1000
       if (!hold)
@@ -356,6 +421,7 @@ export class RawSender {
   }
 
   private drop(): void {
+    this.release()
     for (const { frame } of this.held.splice(0))
       frame.close()
   }

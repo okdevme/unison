@@ -416,6 +416,21 @@ describe('raw frame timing', () => {
     }
   })
 
+  it.each([
+    [24, 23.5],
+    [50, 35],
+    [60, 31.67],
+  ])('shows pictures of %i fps once their next one came up and a texture was decoded into since, or as soon as others', (fps, after) => {
+    const schedule = new FrameSchedule('raw')
+    let due = 0
+    for (let i = 0; i < 300; i++) {
+      const at = 1000 + i * 1000 / fps
+      const age = schedule.hold ?? 0
+      due = schedule.due(at + age, Math.round(at * 90), { age, late: 0 }) - at
+    }
+    expect(due).toBeCloseTo(after, 0)
+  })
+
   it('keeps showing pictures as evenly while the tabs bring them up earlier or later than before', () => {
     // As in Chrome after the computer was busy for a moment: for seconds or for good, up to 12 ms against each other.
     const jumps = [0, 8, -4, 3, -3, 6, 7, -2]
@@ -434,9 +449,9 @@ describe('raw frame timing', () => {
       for (const { shown, waited } of tabs) {
         const uneven = deltas(shown).slice(240).map(d => Math.abs(d - 1000 / 60))
         expect(Math.max(...uneven)).toBeLessThan(0.1)
-        // They still come in time, and no more than three wait in the tab.
+        // They still come in time, and hardly ever more than three wait in the tab.
         expect(Math.min(...waited.slice(240))).toBeGreaterThan(0)
-        expect(Math.max(...waited.slice(240))).toBeLessThan(50)
+        expect(Math.max(...waited.slice(240))).toBeLessThan(56)
       }
     }
   })

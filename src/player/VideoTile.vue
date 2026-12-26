@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { pictureOnPixels } from '@/core/stage'
 import { formatTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
+import { CopyPicture } from './copy'
 import { useEmbed } from './embed'
 import { clear, place } from './frames-host'
 import { pictureFor, RawPicture } from './picture'
@@ -74,7 +75,8 @@ watchPostEffect(() => {
     place(host.value, el)
   else if (host.value && !el)
     clear(host.value)
-  if (el instanceof HTMLVideoElement && el.paused)
+  // A copy of the video stands still when that does.
+  if (el instanceof HTMLVideoElement && el.paused && !(stream instanceof CopyPicture))
     el.play().catch(() => {})
 })
 

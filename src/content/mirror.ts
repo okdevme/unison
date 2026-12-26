@@ -4,13 +4,16 @@ import type { BitmapFrame, RawFrame } from './relay'
 import type { Encoding, RawFormat, Size } from '@/core/encoding'
 import type { MirrorEvent, MirrorIssue, MirrorRequest } from '@/core/protocol'
 import { encodingFor, rankCodecs } from '@/core/encoding'
+import { LARGE_PIXELS } from '@/core/retainer'
 import { highBitrate } from '@/core/sdp'
 import { keepAnimating } from './animation'
+import { tellClock } from './copy'
 import { readCrossOrigin } from './cors'
 import { pollFrames, pollsFrames } from './frames'
 import { RawSender } from './raw'
-import { FrameRelay } from './relay'
+import { FrameRelay, handToPlayer } from './relay'
 import { SubtitleReader } from './subtitles'
+import { tapVideo } from './tap'
 
 type Capturable = HTMLVideoElement & {
   captureStream?: () => MediaStream
@@ -108,6 +111,26 @@ function capture(video: HTMLVideoElement): { stream: MediaStream, firefox: boole
   }
 }
 
+/** The file `video` is, if the player does well to load it once more rather than have its pictures sent. */
+function fileOf(video: HTMLVideoElement): { url: string, duration: number } | null {
+  const { currentSrc: url, duration, videoWidth, videoHeight } = video
+  const pixels = videoWidth * videoHeight
+  // Hidden for a while and sought, a video has no size until its picture is read.
+  const large = pixels >= LARGE_PIXELS || (!pixels && video.readyState > 0)
+  // The player isn't in the private window: what it loads would be kept.
+  return large && /^https?:/.test(url) && Number.isFinite(duration) && !browser.extension?.inIncognitoContext
+    ? { url, duration }
+    : null
+}
+
+const NOT_SHOWN: Size = { width: 0, height: 0 }
+
+/**
+ * Videos whose pictures were read. Firefox goes on decoding these in hidden tabs, for as long as the element exists:
+ * played by the player as well, a video is decoded twice, which two of 4K 60 fps were too much for.
+ */
+const read = new WeakSet<HTMLVideoElement>()
+
 /**
  * A relay that got this many frames and this long after the first without one acknowledged is given up for the port
  * (a paused video sends a frame a second).
@@ -160,6 +183,8 @@ export class MirrorSource {
   private stalls = 0
   private frozen = false
   private closed = false
+  /** Set while the player shows a copy of the video (`offerCopy`): no picture is read. */
+  private copying: AbortController | null = null
   /** Loading a cross-origin video with CORS was tried (`readCrossOrigin`): once is enough. */
   private triedCors = false
   private readonly video: HTMLVideoElement
@@ -173,12 +198,16 @@ export class MirrorSource {
     private readonly formats?: RawFormat[],
     /** The player shows frames that stay on the GPU (`BitmapFrame`). */
     private readonly bitmaps = false,
+    /** The token under which the player takes what it needs to show a copy of the video, if it does. */
+    copyToken?: string,
   ) {
     this.video = controller.video
     port.onMessage.addListener(message => this.enqueue(() => this.onMessage(message as MirrorRequest)))
     port.onDisconnect.addListener(() => this.close())
     this.timer = setInterval(() => this.checkFrozen(), FROZEN_CHECK_MS)
     this.enqueue(async () => {
+      if (copyToken)
+        await this.offerCopy(copyToken)
       if (this.sendsFrames())
         this.startRaw()
       else
@@ -197,6 +226,58 @@ export class MirrorSource {
     if (this.portTakesFrames)
       return true
     return !!this.framesToken && isSecureContext && !!this.formats?.includes('rgtc')
+  }
+
+  /**
+   * Lets the player show a copy of the video rather than its pictures, where the page feeds it through Media Source
+   * Extensions, or it is a file of many pixels.
+   */
+  private async offerCopy(token: string): Promise<void> {
+    const video = this.video
+    if (this.closed || read.has(video) || video.mediaKeys)
+      return
+    const copying = new AbortController()
+    this.abort.signal.addEventListener('abort', () => copying.abort())
+    const { signal } = copying
+    const file = fileOf(video)
+    if (file) {
+      this.post({ type: 'copy', file })
+      // The page loads another.
+      video.addEventListener('loadedmetadata', () => {
+        const file = fileOf(video)
+        if (file)
+          this.post({ type: 'copy', file })
+        else
+          this.stopCopying()
+      }, { signal })
+    }
+    else {
+      const port = isSecureContext && video.currentSrc.startsWith('blob:')
+        ? await tapVideo(video, signal)
+        : null
+      if (!port || signal.aborted)
+        return
+      this.post({ type: 'copy' })
+      signal.addEventListener('abort', handToPlayer(token, port))
+    }
+    this.copying = copying
+    signal.addEventListener('abort', tellClock(video, clock => this.post({ type: 'clock', clock })))
+  }
+
+  /** The player can't show a copy (any more). */
+  private stopCopying(): void {
+    this.copying?.abort()
+    this.copying = null
+    this.showView()
+  }
+
+  /** Has the pictures sent at the size the player shows them at. */
+  private showView(): void {
+    if (this.raw && !this.copying)
+      read.add(this.video)
+    this.raw?.setView(this.copying
+      ? NOT_SHOWN
+      : this.view)
   }
 
   close(): void {
@@ -259,7 +340,7 @@ export class MirrorSource {
       }
       this.post({ type: 'issue', issue })
     })
-    this.raw.setView(this.view)
+    this.showView()
     this.attach()
   }
 
@@ -476,8 +557,11 @@ export class MirrorSource {
         break
       case 'view':
         this.view = { width: message.width, height: message.height }
-        this.raw?.setView(this.view)
+        this.showView()
         this.configure()
+        break
+      case 'pictures':
+        this.stopCopying()
         break
       case 'ice':
         await pc?.addIceCandidate(message.candidate).catch(() => {})

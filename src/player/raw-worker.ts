@@ -35,12 +35,14 @@ export type RawInput = RawCommand & { id: number }
 
 /**
  * Pictures shown so far, and the size of the last; frames taken in (shown or not), for the tab to send more; the
- * pictures the stage shows from now on (`ids`), the others are up to date in their own canvases again.
+ * pictures the stage shows from now on (`ids`), the others are up to date in their own canvases again; whether the page is
+ * to change at every refresh (`setPulse`).
  */
 export type RawOutput = { id: number } & (
   | { type: 'shown', shown: number, width: number, height: number }
   | { type: 'ack', timestamp: number, hold: number | null }
   | { type: 'staged', ids: number[] }
+  | { type: 'pulse', on: boolean }
 )
 
 /** The worker's global scope (the DOM typings don't include workers'). */
@@ -85,7 +87,7 @@ class BitmapScreen {
     return this.packed.uploads
   }
 
-  /** The size of the picture shown, null if there was no room for it. */
+  /** The size of the picture shown, null if it can't be. */
   draw(frame: PackedFrame | ImageBitmap): Size | null {
     let bitmap: ImageBitmap
     if (frame instanceof PackedFrame) {
@@ -213,11 +215,33 @@ function callNext(): void {
 }
 
 const { port1: taskStart, port2: taskEnd } = new MessageChannel()
-taskEnd.onmessage = () => {
+taskEnd.onmessage = runTasks
+
+function runTasks(): void {
   for (const task of tasks.splice(0))
     task()
   drawStage()
   setTimeout(callNext, CALL_DELAY)
+}
+
+/**
+ * How long after the animation frame pictures are drawn where they leave some refreshes out and there is time (ms), as at
+ * 75 Hz. Drawn at once, a page came just in time for Windows' compositor to take it for the next refresh, or just too
+ * late: pictures of a single video got to the screen one refresh after they were drawn for a while, then two, back and
+ * forth. 3 or 6 ms later it is always two. At 120 Hz, pictures were lost that way.
+ */
+const DRAW_DELAY = 3
+/** How much later timers come than asked for, evened out. Too late to draw by them if it's this much (on battery). */
+let timersLate = 0
+const TIMERS_LATE = 2
+const TIMERS_RATE = 0.1
+
+function runTasksLater(): void {
+  const from = performance.now()
+  setTimeout(() => {
+    timersLate += (performance.now() - from - DRAW_DELAY - timersLate) * TIMERS_RATE
+    runTasks()
+  }, DRAW_DELAY)
 }
 
 function drawStage(): void {
@@ -238,7 +262,11 @@ function drawStage(): void {
  * between: one canvas then had nothing new to answer with and missed its turn, and the page changed twice.
  */
 function afterwards(task: () => void): void {
-  if (tasks.push(task) === 1)
+  if (tasks.push(task) > 1)
+    return
+  if (timersLate < TIMERS_LATE && beats.leavesLongRefreshes(performance.now()))
+    runTasksLater()
+  else
     taskStart.postMessage(null)
 }
 
@@ -275,8 +303,28 @@ function uploadSoon(): void {
   }, drawnAt + UPLOAD_DELAY - performance.now())
 }
 
+/** Without a picture shown for this long (ms), the page needn't change at every refresh any more. */
+const PULSE_WAIT = 500
+let pulse: ReturnType<typeof setInterval> | undefined
+
+/** Has the page change at every refresh (`setPulse`) while fast pictures leave some of them out. */
+function keepPulse(): void {
+  if (pulse !== undefined || !beats.leavesPulseRefreshes(performance.now()))
+    return
+  scope.postMessage({ id: 0, type: 'pulse', on: true })
+  pulse = setInterval(() => {
+    const now = performance.now()
+    if (now - drawnAt < PULSE_WAIT && beats.leavesPulseRefreshes(now))
+      return
+    clearInterval(pulse)
+    pulse = undefined
+    scope.postMessage({ id: 0, type: 'pulse', on: false })
+  }, PULSE_WAIT)
+}
+
 function drawn(): void {
   drawnAt = performance.now()
+  keepPulse()
   if (uploads.length)
     uploadSoon()
 }
@@ -290,6 +338,28 @@ function drawPacked(screen: PackedScreen, frame: PackedFrame | ImageBitmap): Siz
   return { w, h }
 }
 
+/**
+ * How often the page and the tabs are told what was shown and taken in, at most (ms). Told of each picture, two videos of
+ * 60 fps woke up a thread in each of four processes 240 times a second for it.
+ */
+const TELL_MS = 45
+let telling: ReturnType<typeof setTimeout> | undefined
+
+/** Tells the page about all pictures: at once, and then again once enough time went by. */
+function tell(): void {
+  if (telling !== undefined)
+    return
+  let told = false
+  for (const picture of pictures.values())
+    told = picture.tell() || told
+  if (told) {
+    telling = setTimeout(() => {
+      telling = undefined
+      tell()
+    }, TELL_MS)
+  }
+}
+
 /** The picture of a tab: takes its frames in and shows them in its canvas when they are due. */
 class Picture {
   hidden = false
@@ -301,6 +371,10 @@ class Picture {
   private tab: MessagePort | null = null
   /** The timestamp of the latest frame. */
   private latest = 0
+  /** The timestamp of the latest frame acknowledged. */
+  private acked = 0
+  /** The size of the picture shown, until the page was told of it. */
+  private size: Size | null = null
   /** When the latest frame came up in its tab, where known. */
   private up: number | null = null
   private onStage = false
@@ -314,19 +388,16 @@ class Picture {
       const size = screen instanceof BitmapScreen
         ? screen.draw(frame)
         : drawPacked(screen, frame)
-      if (!size)
+      if (!size) {
+        frame.close()
         return
+      }
       if (this.onStage && stage)
         stage.changed = true
       drawnPictures.add(this)
       drawn()
-      scope.postMessage({
-        id,
-        type: 'shown',
-        shown: this.painter.shown,
-        width: size.w,
-        height: size.h,
-      })
+      this.size = size
+      tell()
     }
     this.painter = new Painter(bitmaps
       ? frame => afterwards(() => show(frame))
@@ -371,23 +442,49 @@ class Picture {
       ? wall.local(input.up)
       : null
     beats.tick = frames.period
+    beats.tickAt = frames.tick
+    beats.tickEarly = frames.early
     const due = this.painter.push(frame, rtpOf(timestamp), 'age' in input
       ? input
       : null)
     if (frame instanceof PackedFrame)
       uploadLater(frame, due)
-    scope.postMessage({
-      id: this.id,
-      type: 'ack',
-      timestamp,
-      hold: this.schedule.hold,
-    })
+    tell()
   }
 
-  /** Has the tab send the next picture, unless one is waiting to be drawn. */
+  /** Tells the tab which frames were taken in, and the page what was shown. Whether there was anything to tell. */
+  tell(): boolean {
+    const { id, size, latest } = this
+    const acks = latest !== this.acked
+    if (acks) {
+      this.acked = latest
+      scope.postMessage({
+        id,
+        type: 'ack',
+        timestamp: latest,
+        hold: this.schedule.hold,
+      })
+    }
+    if (size) {
+      this.size = null
+      scope.postMessage({
+        id,
+        type: 'shown',
+        shown: this.painter.shown,
+        width: size.w,
+        height: size.h,
+      })
+    }
+    return acks || size !== null
+  }
+
+  /** Has the tab look for the next picture, and send it unless one is waiting to be drawn. */
   callNext(): void {
-    if (!this.painter.waiting)
-      this.tab?.postMessage({ drawn: this.latest } satisfies Drawn)
+    this.tab?.postMessage({
+      drawn: this.painter.waiting
+        ? 0
+        : this.latest,
+    } satisfies Drawn)
   }
 
   /** Takes the frames coming through `port`, and through the ports handed on through it (`RelayOutput`). */

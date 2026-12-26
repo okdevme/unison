@@ -5,6 +5,14 @@ import { ownFrames } from './steady-frames'
 
 /** Frames waiting to be shown beyond this many are dropped: the page stopped drawing. */
 const MAX_QUEUED = 8
+/** Share by which a picture's frames may last longer or shorter than a whole number of refreshes to keep in step. */
+const IN_STEP = 0.01
+/**
+ * How far (ms, and share of a refresh) frames in step with the screen may be due past the refresh they are shown at,
+ * before they slip to another one.
+ */
+const SLIP_MS = 2
+const SLIP_SHARE = 0.25
 
 /** A picture to show: a `VideoFrame`, or an `ImageBitmap` of one. */
 interface Closable { close: () => void }
@@ -15,6 +23,11 @@ interface Closable { close: () => void }
  * missed frames due just after a refresh that arrived just after it. Hidden pages get no animation frames: there only
  * the latest picture is kept, to be shown once the page shows again.
  *
+ * A video of 60 fps on a screen of 60 Hz is in step with it: each frame lasts one refresh, but they drift against each
+ * other, and every 20 s or so a frame falls due right at a refresh. Going by that alone, frames slipped back and forth for a
+ * moment, and each time one was lost. So they keep to every refresh (or every other one at 120 Hz) until they are due
+ * clearly past it.
+ *
  * Works in a window and in a worker (with the worker's own animation frames).
  */
 export class Painter<T extends Closable> {
@@ -23,6 +36,8 @@ export class Painter<T extends Closable> {
   private readonly queue: { picture: T, due: number }[] = []
   private raf = 0
   private stopped = false
+  /** When the latest picture was shown, and when it was due. */
+  private last: { at: number, due: number } | null = null
 
   constructor(
     /** Show the picture (which closes it afterwards, if it must be). */
@@ -76,7 +91,11 @@ export class Painter<T extends Closable> {
     // Only one of the pictures due by this refresh can be seen: the latest, or the one before where there are refreshes to
     // spare. Pictures drawn late that way catch up within a few.
     let next: { picture: T, due: number } | undefined
-    const due = this.queue.filter(waiting => waiting.due <= now).length
+    const slip = this.slip()
+    // The next one keeps to its step. Those after it, for which it would be left out, must be due clearly.
+    const due = this.queue.filter(({ due }, i) => due <= now + (i === 0
+      ? this.ahead(due, now, slip)
+      : -slip)).length
     if (due) {
       const pictures = this.queue.splice(0, due > 1 && this.spare(now)
         ? due - 1
@@ -87,10 +106,31 @@ export class Painter<T extends Closable> {
     }
     if (next) {
       this.shown++
+      this.last = { at: now, due: next.due }
       this.show(next.picture, next.due)
     }
     if (this.queue.length)
       this.raf = this.frames.request(this.tick)
+  }
+
+  /** How far frames may be due past a refresh, 0 if they aren't in step with the screen. */
+  private slip(): number {
+    const { period: refresh } = this.frames
+    const { period } = this.schedule
+    const refreshes = Math.round((period ?? 0) / refresh)
+    return period !== null && refreshes >= 1 && Math.abs(period - refreshes * refresh) <= IN_STEP * period
+      ? Math.min(SLIP_MS, SLIP_SHARE * refresh)
+      : 0
+  }
+
+  /** How much earlier than `due` the next picture may be shown at `now` (later if negative): it keeps to its step until then. */
+  private ahead(due: number, now: number, slip: number): number {
+    if (!slip || !this.last)
+      return 0
+    const { period: refresh } = this.frames
+    return Math.round((now - this.last.at) / refresh) >= Math.round((due - this.last.due) / refresh)
+      ? slip
+      : -slip
   }
 }
 

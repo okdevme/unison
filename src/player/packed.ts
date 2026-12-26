@@ -7,9 +7,6 @@ import { fit } from '@/core/layout'
 import { layerAlphas } from '@/core/stage'
 import { Stage } from './stage-screen'
 
-/** Frames of a picture uploaded to a canvas at most: those waiting to be shown (`Painter` keeps fewer) and the one shown. */
-const SETS = 5
-
 const VERTEX = `#version 300 es
 uniform vec2 canvas;
 uniform vec4 place;
@@ -217,27 +214,26 @@ export class PackedCanvas {
   }
 }
 
-/** The textures of a canvas the frames of one picture are uploaded to. */
+/**
+ * The textures of a canvas the frames of one picture are uploaded to: as many sets as frames wait to be shown at once
+ * (`Painter` limits them), and one for the frame shown. With a fixed number, a frame that found none left was lost.
+ */
 export class Uploads {
-  private readonly free: TextureSet[]
+  private readonly free: TextureSet[] = []
   private closed = false
 
-  constructor(private readonly target: PackedCanvas) {
-    this.free = Array.from({ length: SETS }, () => ({
-      planes: [],
-      format: 'i420',
-      width: 0,
-      height: 0,
-    }))
-  }
+  constructor(private readonly target: PackedCanvas) {}
 
-  /** The textures with the frame, to be given back (`release`), or null while all wait to be shown. */
+  /** The textures with the frame, to be given back (`release`), or null if the canvas can't show its format. */
   upload({ format, width, height, data }: RawFrame): TextureSet | null {
     if (!this.target.formats.includes(format))
       return null
-    const set = this.free.pop()
-    if (!set)
-      return null
+    const set = this.free.pop() ?? {
+      planes: [],
+      format,
+      width: 0,
+      height: 0,
+    }
     const { gl } = this.target
     const { planes } = rawLayout(format, { width, height })
     if (set.format !== format || set.width !== width || set.height !== height) {
@@ -309,7 +305,7 @@ export class PackedFrame {
   /** `screen`: tells where the frame is uploaded to, which changes when its picture moves to the stage or back. */
   constructor(private readonly raw: RawFrame, private readonly screen: { readonly uploads: Uploads }) {}
 
-  /** Its textures for the canvas that shows its picture now, null if there was no room for them. */
+  /** Its textures for the canvas that shows its picture now, null if it can't show its format. */
   upload(): TextureSet | null {
     const { uploads } = this.screen
     if (this.closed)
@@ -328,9 +324,16 @@ export class PackedFrame {
     this.uploaded = null
   }
 
+  /**
+   * Its bytes are freed at once: left to garbage collection, 200 MB a second had Firefox stop the worker for that three
+   * times a second, for up to 7 ms, and pictures due then came late or got lost.
+   */
   close(): void {
+    if (this.closed)
+      return
     this.closed = true
     this.release()
+    this.raw.data.transfer?.(0)
   }
 }
 
@@ -355,7 +358,7 @@ export class PackedScreen {
     return this.onStage ?? this.own.uploads
   }
 
-  /** Shows `frame`, on the stage once that is drawn. Its size, null if there was no room for it. */
+  /** Shows `frame`, on the stage once that is drawn. Its size, null if it can't be shown. */
   draw(frame: PackedFrame): Size | null {
     const set = frame.upload()
     if (!set)

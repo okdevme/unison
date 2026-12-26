@@ -7,7 +7,9 @@ import type { MirrorRequest } from '@/core/protocol'
 import type { StageLayout } from '@/core/stage'
 import { shallowReadonly, shallowRef } from 'vue'
 import { browser } from 'wxt/browser'
+import { CopyPicture } from './copy'
 import { frameDrawer, Painter } from './painter'
+import { setPulse } from './pulse'
 
 /** Chrome's breakout box, exposed to windows there only. */
 interface BreakoutBox {
@@ -44,8 +46,8 @@ const pictures = new WeakMap<MediaStream, HTMLElement>()
  * shows each frame as it arrives, unevenly. Elsewhere it is a video element. Pictures a tab sends as frames
  * (`RawPicture`) have their own canvas.
  */
-export function pictureFor(stream: MediaStream | RawPicture): HTMLElement {
-  if (stream instanceof RawPicture)
+export function pictureFor(stream: MediaStream | RawPicture | CopyPicture): HTMLElement {
+  if (stream instanceof RawPicture || stream instanceof CopyPicture)
     return stream.element
   let el = pictures.get(stream)
   if (!el) {
@@ -203,6 +205,8 @@ export function showInWorker(canvas: HTMLCanvasElement, onOutput: (output: RawOu
     worker.addEventListener('message', ({ data }: MessageEvent<RawOutput>) => {
       if (data.type === 'staged')
         stagedPictures.value = new Set(data.ids)
+      else if (data.type === 'pulse')
+        setPulse(data.on)
       else
         outputs.get(data.id)?.(data)
     })
@@ -229,6 +233,7 @@ export function showInWorker(canvas: HTMLCanvasElement, onOutput: (output: RawOu
       else {
         worker.terminate()
         shared = null
+        setPulse(false)
         stageCanvas.value = null
         stagedPictures.value = new Set()
       }
@@ -272,7 +277,13 @@ export class RawPicture {
   private readonly onVisibility = () => this.post({ type: 'hidden', hidden: document.hidden })
   private closed = false
 
-  constructor(request: (message: MirrorRequest) => void, host: FramesHost | null = null, token = '') {
+  constructor(
+    request: (message: MirrorRequest) => void,
+    host: FramesHost | null = null,
+    token = '',
+    /** It showed a picture. */
+    private readonly onPicture: () => void = () => {},
+  ) {
     const onOutput = (message: RawOutput) => {
       if (this.closed)
         return
@@ -280,6 +291,7 @@ export class RawPicture {
         this.element.framesShown = message.shown
         this.element.frameWidth = message.width
         this.element.frameHeight = message.height
+        this.onPicture()
       }
       else if (message.type === 'ack') {
         request({ type: 'ack', timestamp: message.timestamp, hold: message.hold })

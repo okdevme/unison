@@ -21,9 +21,10 @@ const EARLY_PLACED = 2
 const TURN_AFTER = 6
 /**
  * How much earlier and later (ms) pictures may be shown before they turn that their tab holds back (Chrome's bitmaps):
- * sent 5 to 46 ms after they came up instead of 17, they are in time, and no more than three wait in the tab. After a
- * stall of the computer, Chrome brings up the pictures of a hidden video up to 12 ms earlier or later than before, for
- * good: videos turned then, although their pictures still came in time. So both sides have room for that at first.
+ * sent 13 to 54 ms after they came up instead of 25, they are in time, and few enough wait in the tab (it sends one sooner
+ * once there are more than three). After a stall of the computer, Chrome brings up the pictures of a hidden video up to 12
+ * ms earlier or later than before, for good: videos turned then, although their pictures still came in time. So both sides
+ * have room for that at first.
  */
 const EARLIEST_HELD = -12
 const LATEST_HELD = 29
@@ -31,26 +32,52 @@ const EARLY_HELD = 0
 /** The same as `TURN_AFTER` while videos find their moments: it goes unnoticed then. */
 const TURN_SETTLING = 3
 /**
- * How unevenly pages get on the screen, by when their animation frames are on average after a picture was noticed in its
- * tab (ms), linear in between. The decoder hands the picture over 2 ms before it is noticed, and with a hand-over queued,
- * the GPU does nothing else until the decoder is done with it: pages put together then take up to 5 ms longer, not all
- * of them. Measured in Firefox on Windows (NVIDIA) with two 4K videos of 60 fps, in 1170 stretches of a second on a
- * screen of 75 Hz: the jitter was 4.3 ms with frames 1.5 to 4.5 ms after the latest picture of either video, 4.9 ms with
- * 6 to 7.5 and 5.5 ms with 7.5 to 9 (8.4 before the next one).
+ * How many pages come late (relative), by when they are put together after a picture was noticed in its tab (ms), linear in
+ * between: Firefox does that at the tick after the one they were drawn at. About 2 ms before a picture is noticed, Firefox
+ * copies the next one the decoder hands over, in the same queue of the GPU as it puts pages together in, and that waits for
+ * the decoder. Measured in Firefox on Windows (NVIDIA) with two 4K videos of 60 fps, one in full screen with the other inset
+ * (7,200 pictures at each rate, H.264; the same with VP9): around that moment, 60 % of the pages came late at 165 Hz, 50 % at
+ * 144 and 4 % at 120, in the 5 ms after it up to 8 % (the tabs copy the pictures then), at others next to none.
  */
 const WAITS = [
-  [-13.7, 0],
-  [-12.2, 0.04],
-  [-11.4, 0.15],
-  [-9.9, 0.6],
-  [-8.4, 1],
-  [-6.9, 0.35],
-  [-5.3, 0.1],
-  [0.8, 0.1],
-  [3, 0],
+  [-4.2, 0],
+  [-3.6, 0.04],
+  [-2.8, 1],
+  [-1.7, 1],
+  [-1.2, 0.3],
+  [-0.5, 0.15],
+  [0.5, 0.1],
+  [3, 0.06],
+  [5.5, 0.04],
+  [6.5, 0],
 ] as const
 /**
- * The beat moves to another moment once that would have saved this much unevenness (`WAITS`) per ms it is away, summed up
+ * The same for a video that plays alone. The GPU runs at half its clock then (P3, 900 MHz instead of 1700), so everything
+ * takes longer. Pages put together 10 to 13 ms after a picture came up lost 1 % of the pictures: always the one a few before
+ * a keyframe, whose decoding (10 to 50 times the bytes) held them up until the next one was due. Of those 3 to 9 ms after
+ * it, 0.05 %. (Three moments with 3,600 pictures each, at 144 and 165 Hz.)
+ */
+const WAITS_ALONE = [
+  [-7.7, 0],
+  [-6.7, 0.15],
+  [-5.7, 0.3],
+  [-4, 0.5],
+  [-2.8, 1],
+  [-1.7, 1],
+  [-0.5, 0.6],
+  [2, 0.35],
+  [3, 0.2],
+  [4.5, 0.07],
+  [6, 0],
+] as const
+/** With this long between ticks (ms), as at 60 and 75 Hz, hardly any page came late, whatever the moment. */
+const ROOMY = 12
+/** Pictures the cost of a moment is taken from: at 144 Hz, every fifth has the same place between two ticks. */
+const AVERAGED = 5
+/** They are taken to be due this much (ms) apart beyond that, so that moments right at a tick aren't trusted. */
+const BLUR = 0.7
+/**
+ * The beat moves to another moment once that would have saved this much (`WAITS`) per ms it is away, summed up
  * over the pictures shown meanwhile: a clearly better one after a few seconds, a slightly better one after many. The videos'
  * pictures may come up at other moments than before at any time, as they are kept in step. Sooner for a while after a
  * video joined, when all of them find their moments (`SETTLE_MS`).
@@ -62,6 +89,9 @@ const SETTLE_MS = 2000
 const LOOK_EVERY = 8
 /** Savings per picture that don't count: when pictures come up isn't known that exactly. */
 const LITTLE = 0.05
+/** To a moment this close (ms) that is better by this much, the beat glides (`GLIDE`) from when it is seen on. */
+const CLOSE = 2.5
+const BETTER = 0.01
 /** What moments 1 ms further away cost: of equally good ones, the beat moves to the closest. */
 const FAR = 0.004
 /** What a moment costs that brings another picture this close (ms) to where it turns to the other side (`TURN_AFTER`). */
@@ -84,6 +114,11 @@ const GLIDE = 0.02
 const TRIED = 0.5
 /** Pictures may wait for one another where the screen has this many times more refreshes than they come. */
 const REFRESHES = 1.2
+/**
+ * The shortest tick with a pulse (ms, up to 144 Hz). At 165 Hz it cost most, 0.15 of a core and a fifth of the GPU's load,
+ * and pictures were no more even with it than without.
+ */
+const PULSE_TICK = 6.5
 
 /** When frames of a picture are due: at `at` (ms) and every `period` ms before and after. */
 interface Beat {
@@ -97,27 +132,28 @@ interface Beat {
   range: readonly [number, number]
   /** How far they are to be moved while it leads. */
   home: number
-  /** The unevenness a better moment would have saved so far (`WORTH`), and the pictures since it was last looked for. */
+  /** What a better moment would have saved so far (`WORTH`), and the pictures since it was last looked for. */
   wasted: number
   since: number
   /** How far it was moved to other moments in all while leading, and how far the one it follows had been last. */
   travelled: number
   followed: { leader: Beat, travelled: number } | null
-  /** When its latest frame came up in its tab, where known, evened out. */
+  /** When its latest frame came up in its tab, where known, evened out, and when that one was due. */
   up: number | null
+  due: number
   /** How late its frames typically come up (`Beats.shift`). */
   late: number | null
 }
 
-/** `WAITS` at `after`, which is within half a `period`: at a high rate, the time before a picture is that after another. */
-function waitAt(after: number, period: number): number {
+/** `waits` at `after`, which is within half a `period`: at a high rate, the time before a picture is that after another. */
+function waitAt(waits: typeof WAITS | typeof WAITS_ALONE, after: number, period: number): number {
   let sum = 0
   for (const at of [after - period, after, after + period]) {
-    const i = WAITS.findIndex(([to]) => to > at)
+    const i = waits.findIndex(([to]) => to > at)
     if (i <= 0)
       continue
-    const [from, a] = WAITS[i - 1]!
-    const [to, b] = WAITS[i]!
+    const [from, a] = waits[i - 1]!
+    const [to, b] = waits[i]!
     sum += a + (b - a) * (at - from) / (to - from)
   }
   return sum
@@ -139,8 +175,18 @@ export class Beats {
   private readonly beats = new Map<number, Beat>()
   /** Time between two animation frames (ms), where known. */
   tick = Infinity
+  /** When one of them is, as the browser tells it, and how much earlier than it is there (ms, `SteadyFrames`). */
+  tickAt = 0
+  tickEarly = 0
+  /** The latter evened out, as moments are chosen by it. */
+  private early = 0
   /** When the latest picture joined. */
   private joined = 0
+
+  /** Whether ticks are long, as at 60 and 75 Hz (`ROOMY`). */
+  private get roomy(): boolean {
+    return this.tick > ROOMY
+  }
 
   /**
    * How much later (earlier if negative) to show the frames of picture `id`, which come every `period` ms, one of them
@@ -164,6 +210,7 @@ export class Beats {
         travelled: 0,
         followed: null,
         up,
+        due,
         late,
       })
     }
@@ -175,12 +222,18 @@ export class Beats {
     const off = up === null || beat.up === null
       ? 0
       : wrap(up - beat.up, period)
+    const evened = up === null
+      ? null
+      : up - off * (1 - UP_RATE)
+    // When frames come up wanders by 1 to 3 ms within seconds from when they are due. Kept that far from the latter, pages were
+    // put together at the hand-over of the next one again and again.
+    if (evened !== null && beat.up !== null && !this.roomy)
+      beat.home += wrap(evened - beat.up - due + beat.due, period)
     Object.assign(beat, {
       period,
       seen: now,
-      up: up === null
-        ? null
-        : up - off * (1 - UP_RATE),
+      up: evened,
+      due,
     })
     const placed = !leader && up !== null && this.tick < Infinity
     // Where the leading one moved, this one goes along, rather than to the closest of its frames.
@@ -264,6 +317,7 @@ export class Beats {
     const last = beat.moved ?? 0
     const at = wrap(beat.at - due - last, period) + last
     const kept = at + (home - at) * HOME_RATE
+    this.early += (this.tickEarly - this.early) * UP_RATE
     const outside = kept < from || kept > to
     if (!outside && ++beat.since < LOOK_EVERY)
       return kept
@@ -280,6 +334,8 @@ export class Beats {
     let lowest = outside
       ? Infinity
       : costs
+    let closest = kept
+    let close = costs - BETTER
     const [first, end] = settling
       ? [-EARLY_PLACED, latest]
       : [from + TURN_MARGIN, to - TURN_MARGIN]
@@ -289,34 +345,69 @@ export class Beats {
         lowest = c
         best = moved
       }
+      if (c < close && Math.abs(moved - kept) <= CLOSE) {
+        close = c
+        closest = moved
+      }
     }
     beat.wasted = Math.max(0, beat.wasted + (costs - lowest - LITTLE) * LOOK_EVERY)
     const worth = settling
       ? WORTH_SETTLING
       : WORTH
-    if (best === kept || (!outside && beat.wasted < worth * Math.abs(best - kept)))
+    if (best === kept || (!outside && beat.wasted < worth * Math.abs(best - kept))) {
+      const way = closest - kept
+      beat.home += Math.sign(way) * Math.min(GLIDE * LOOK_EVERY, Math.abs(way))
       return kept
+    }
     beat.wasted = 0
     beat.home = best
     beat.travelled += best - kept
     return best
   }
 
-  /** How unevenly pages get on the screen (`WAITS`) with pictures due at `due`, and drawn in the first frame from then. */
+  /** How many pages come late (`WAITS`, `WAITS_ALONE`) with pictures due at `due`, and drawn at the first tick from then. */
   private wait(due: number, period: number, now: number): number {
-    let sum = 0
-    for (const { up, period: other, seen } of this.beats.values()) {
+    const { tick, tickAt, early } = this
+    if (this.roomy)
+      return 0
+    const ups = [
+      ...this.beats.values(),
+    ].filter(({ up, period: other, seen }) => {
       const times = Math.round(other / period)
-      if (up === null || now - seen > FORGET_MS || times < 1 || Math.abs(other - times * period) > SAME * other)
-        continue
-      sum += waitAt(wrap(due + this.tick / 2 - up, period), period) / times
+      return up !== null && now - seen <= FORGET_MS && times >= 1 && Math.abs(other - times * period) <= SAME * other
+    })
+    const waits = ups.length > 1
+      ? WAITS
+      : WAITS_ALONE
+    let sum = 0
+    for (let i = 0; i < AVERAGED; i++) {
+      const at = due + i * period + (i - (AVERAGED - 1) / 2) * BLUR
+      const drawn = tickAt + Math.ceil((at - tickAt) / tick) * tick
+      const together = drawn + early + tick
+      for (const { up, period: other } of ups)
+        sum += waitAt(waits, wrap(together - up!, period), period) / Math.round(other / period)
     }
-    return sum
+    return sum / AVERAGED
   }
 
   /** Whether there are refreshes to spare, for a late picture to be shown before the next one that is due already. */
   spare(now: number): boolean {
     return this.tick * REFRESHES < this.fastest(now)
+  }
+
+  /** Whether a fast picture (40 fps or more) is shown on a screen with refreshes to spare, which don't all change the page. */
+  leavesRefreshes(now: number): boolean {
+    return this.spare(now) && this.fastest(now) <= SLOWEST
+  }
+
+  /** The same on a screen whose ticks aren't too short for the page to change at all of them, up to 144 Hz (`setPulse`). */
+  leavesPulseRefreshes(now: number): boolean {
+    return this.tick >= PULSE_TICK && this.leavesRefreshes(now)
+  }
+
+  /** The same on a screen with long ticks, such as one of 75 Hz. */
+  leavesLongRefreshes(now: number): boolean {
+    return this.roomy && this.leavesRefreshes(now)
   }
 
   /** Picture `id` is gone. */

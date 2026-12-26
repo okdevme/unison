@@ -386,21 +386,111 @@ it('keeps looking while the player owes acknowledgements, and sends the pictures
   const sent = () => send.mock.calls.map(([{ timestamp }]) => Math.round(timestamp / 1000))
   try {
     sender.opened(true)
-    // As many as the video shows in 100 ms.
-    const first = [0, 16, 32, 48, 64, 80]
-    for (let i = 0; i < 8; i++)
+    // As many as the video shows in 150 ms.
+    const first = [0, 16, 32, 48, 64, 80, 96, 112, 128]
+    for (let i = 0; i < 11; i++)
       next(i * 16)
     expect(sent()).toEqual(first)
-    sender.ack(80_000)
+    sender.ack(128_000)
     tick()
-    expect(sent()).toEqual([...first, 96, 112])
+    expect(sent()).toEqual([...first, 144, 160])
     // Only the latest are kept.
-    for (let i = 8; i < 17; i++)
+    for (let i = 11; i < 23; i++)
       next(i * 16)
-    expect(sent().slice(8)).toEqual([128, 144, 160, 176])
-    sender.ack(176_000)
+    expect(sent().slice(11)).toEqual([176, 192, 208, 224, 240, 256, 272])
+    sender.ack(272_000)
     tick()
-    expect(sent().slice(12)).toEqual([224, 240, 256])
+    expect(sent().slice(18)).toEqual([320, 336, 352])
+  }
+  finally {
+    sender.close()
+    now.mockRestore()
+  }
+})
+
+it('keeps the latest pictures from the decoder, and gives one back whenever the player drew another', () => {
+  const { state, video } = chromeVideo()
+  const open: number[] = []
+  class Frame {
+    private closed = false
+    constructor(source: Frame | object) {
+      this.timestamp = source instanceof Frame
+        ? source.timestamp
+        : state.timestamp
+      open.push(this.timestamp / 1000)
+    }
+
+    readonly timestamp: number
+    clone = () => new Frame(this)
+    close() {
+      if (!this.closed)
+        open.splice(open.indexOf(this.timestamp / 1000), 1)
+      this.closed = true
+    }
+  }
+  vi.stubGlobal('VideoFrame', Frame)
+  const now = vi.spyOn(performance, 'now').mockReturnValue(0)
+  const sender = new RawSender(video as unknown as HTMLVideoElement, 'rgtc', vi.fn(), vi.fn())
+  const tick = ticks.mock.calls[0]![1]
+  /** A picture comes up at `at`, and the player draws one 4 ms later. */
+  const play = (at: number, called = true) => {
+    now.mockReturnValue(at)
+    state.timestamp = at * 1000
+    tick()
+    sender.ack(Infinity)
+    now.mockReturnValue(at + 4)
+    if (called)
+      sender.next(0)
+  }
+  try {
+    sender.opened(true)
+    // Nobody calls yet.
+    play(0, false)
+    play(16, false)
+    expect(open).toEqual([])
+    sender.next(0)
+    for (let at = 32; at <= 160; at += 16)
+      play(at)
+    expect(open).toEqual([112, 128, 144, 160])
+    // It gets a texture back with the call only, and in any case before it runs out of them.
+    play(176, false)
+    expect(open).toEqual([112, 128, 144, 160, 176])
+    sender.next(0)
+    expect(open).toEqual([128, 144, 160, 176])
+    for (const at of [192, 208, 224, 240])
+      play(at, false)
+    expect(open).toEqual([160, 176, 192, 208, 224, 240])
+    // The player stopped drawing.
+    play(288, false)
+    expect(open).toEqual([])
+    sender.next(0)
+    play(304)
+    play(320)
+    expect(open).toEqual([304, 320])
+    video.paused = true
+    video.dispatchEvent(new Event('pause'))
+    tick()
+    expect(open).toEqual([])
+    video.paused = false
+    for (let at = 336; at <= 400; at += 16)
+      play(at)
+    expect(open).toEqual([352, 368, 384, 400])
+    // The video stands still at a picture that should be gone by now: it needs more of them. One look doesn't count.
+    video.currentTime = 0.480
+    tick()
+    video.currentTime = 0.400
+    tick()
+    video.currentTime = 0.480
+    tick()
+    tick()
+    expect(open).toEqual([352, 368, 384, 400])
+    tick()
+    expect(open).toEqual([])
+    for (let at = 416; at <= 496; at += 16)
+      play(at)
+    expect(open).toEqual([464, 480, 496])
+    sender.close()
+    expect(open).toEqual([])
   }
   finally {
     sender.close()
