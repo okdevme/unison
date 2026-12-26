@@ -73,6 +73,9 @@ export function describe(video: HTMLVideoElement): Candidate {
     currentTime: media.time,
     paused: video.paused,
     readyState: video.readyState,
+    // Seeking a streaming player (YouTube) before its initial frame loads can strand it buffering
+    // the old position. Leave metadata-only preloads alone: they may need a seek to load anything.
+    loadingFirstFrame: video.readyState === 1 && video.preload === 'auto' && video.currentSrc.startsWith('blob:'),
   }
 }
 
@@ -87,6 +90,7 @@ export function signature(candidates: Candidate[]): string {
       Math.round(c.duration),
       c.paused,
       c.readyState >= 1,
+      c.loadingFirstFrame,
     ].join(':'))
     .join('|')
 }

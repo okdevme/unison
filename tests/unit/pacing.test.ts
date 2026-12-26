@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { Beats } from '@/core/beat'
 import { FramePacer, FrameSchedule, RtpClock } from '@/core/pacing'
+import { FrameStamps } from '@/core/stamps'
 import recording from '../fixtures/arrivals-30fps.json'
 import captured from '../fixtures/arrivals-capture.json'
 
@@ -74,6 +76,19 @@ describe('framePacer', () => {
     ])
     expect(outputs[100]).toBe(after[0])
     expect(Math.max(...deltas(outputs.slice(150)).map(d => Math.abs(d - FRAME)))).toBeLessThan(5_000)
+  })
+
+  it('drops a frame duration taken from a stuttering start', () => {
+    // A 60 fps video that comes up at 11 fps for its first second or two.
+    const start = Array.from({ length: 14 }, (_, k) => k * 89_310)
+    const inputs = Array.from({ length: 120 }, (_, k) => start.at(-1)! + (k + 1) * 1_000_000 / 60)
+    const pacer = new FramePacer(1_000_000)
+    for (const t of [
+      ...start,
+      ...inputs,
+    ])
+      pacer.next(t)
+    expect(pacer.period! / 1000).toBeCloseTo(1000 / 60, 1)
   })
 
   it('follows a source slightly slower than estimated', () => {
@@ -308,5 +323,121 @@ describe('frameSchedule with capture times', () => {
     const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length
     expect(Math.abs(mean(held(400, 500)) - mean(held(300, 400)))).toBeLessThan(5)
     expect(even(shown(arrivals, paced, 0.5).slice(420), FRAME / 1000)).toBeGreaterThan(0.97)
+  })
+})
+
+describe('raw frame timing', () => {
+  it('keeps 60 fps draws on cadence through an isolated late upload', () => {
+    const schedule = new FrameSchedule('raw')
+    const times = Array.from({ length: 600 }, (_, i) => {
+      const capture = i * 1000 / 60
+      // Frame 300 arrives just before the next one, which is itself late.
+      const delay = i === 300
+        ? 32
+        : i === 301
+          ? 16
+          : i % 4
+      return schedule.due(capture + delay, i * 1500) - capture
+    })
+    expect(times[300]).toBeGreaterThanOrEqual(32)
+    for (const lag of times.slice(301)) {
+      expect(lag).toBeGreaterThan(21)
+      expect(lag).toBeLessThan(26)
+    }
+  })
+
+  it('keeps film frames evenly spaced when a picture arrives early and after a gap', () => {
+    const raw = new FrameSchedule('raw')
+    const due = Array.from({ length: 300 }, (_, i) => {
+      const capture = i * 1000 / 24 + (i >= 200
+        ? 1000
+        : 0)
+      const arrival = capture + (i === 100
+        ? 0
+        : 25)
+      const time = raw.due(arrival, Math.round(capture * 90))
+      expect(time).toBeGreaterThanOrEqual(arrival)
+      expect(time - arrival).toBeLessThanOrEqual(50)
+      return time
+    })
+    for (const [i, delta] of deltas(due).entries()) {
+      expect(delta).toBeCloseTo(1000 / 24 + (i === 199
+        ? 1000
+        : 0), 2)
+    }
+  })
+
+  /**
+   * Two videos of 60 fps in hidden tabs, whose pictures come up `phases[id](second)` ms after their media times, and up to
+   * 4 ms later than that as they are looked for on a timer: when each one was sent and shown.
+   */
+  function hold(seconds: number, phases: ((second: number) => number)[]) {
+    const period = 1000 / 60
+    const beats = new Beats()
+    const random = noise(7)
+    const tabs = phases.map((phase, id) => {
+      const stamps = new FrameStamps('raw')
+      const schedule = new FrameSchedule('raw', (due, period, late) => beats.shift(id, due, period, due, null, late))
+      return {
+        phase,
+        stamps,
+        schedule,
+        sent: [] as number[],
+        shown: [] as number[],
+        waited: [] as number[],
+      }
+    })
+    for (let i = 0; i < seconds * 60; i++) {
+      for (const { phase, stamps, schedule, sent, shown, waited } of tabs) {
+        const media = 1000 + i * period
+        const up = media + phase(i / 60) + random() * 4
+        const stamp = stamps.stamp(media * 1000, 1, up * 1000)! / 1000
+        const late = stamps.lateness / 1000
+        const at = Math.max(up, stamp + (schedule.hold ?? late))
+        sent.push(at)
+        waited.push(at - up)
+        shown.push(schedule.due(at + 1, Math.round(stamp * 90), { age: at - stamp, late }))
+      }
+    }
+    return tabs
+  }
+
+  it('has pictures sent and shown at the same moments whatever their phases, where the tab holds them back', () => {
+    const period = 1000 / 60
+    const [a, b] = hold(5, [
+      () => 0,
+      () => 11,
+    ])
+    const wrapped = (x: number) => Math.abs(x - Math.round(x / period) * period)
+    for (let i = 150; i < 300; i++) {
+      expect(wrapped(b!.sent[i]! - a!.sent[i]!)).toBeLessThan(0.1)
+      expect(wrapped(b!.shown[i]! - a!.shown[i]!)).toBeLessThan(0.1)
+      expect(b!.shown[i]! - b!.sent[i]!).toBeCloseTo(7.5, 1)
+    }
+  })
+
+  it('keeps showing pictures as evenly while the tabs bring them up earlier or later than before', () => {
+    // As in Chrome after the computer was busy for a moment: for seconds or for good, up to 12 ms against each other.
+    const jumps = [0, 8, -4, 3, -3, 6, 7, -2]
+    const moving = (from: number) => (second: number) => jumps[Math.max(0, Math.floor((second + from) / 7)) % jumps.length]!
+    for (const [apart, from] of [
+      [0, 0],
+      [4, 3],
+      [8, 14],
+      [12, 24],
+      [16, 38],
+    ] as const) {
+      const tabs = hold(60, [
+        moving(0),
+        second => apart + moving(from)(second),
+      ])
+      for (const { shown, waited } of tabs) {
+        const uneven = deltas(shown).slice(240).map(d => Math.abs(d - 1000 / 60))
+        expect(Math.max(...uneven)).toBeLessThan(0.1)
+        // They still come in time, and no more than three wait in the tab.
+        expect(Math.min(...waited.slice(240))).toBeGreaterThan(0)
+        expect(Math.max(...waited.slice(240))).toBeLessThan(50)
+      }
+    }
   })
 })

@@ -7,11 +7,14 @@ import type { ParticipantView } from '@/core/protocol'
 import { Loader2, MonitorPause, MonitorX, RotateCcw, ShieldOff, SquareArrowOutUpRight } from '@lucide/vue'
 import { computed, onBeforeUnmount, ref, watch, watchPostEffect } from 'vue'
 import { Button } from '@/components/ui/button'
+import { pictureOnPixels } from '@/core/stage'
 import { formatTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { useEmbed } from './embed'
-import { pictureFor } from './picture'
+import { clear, place } from './frames-host'
+import { pictureFor, RawPicture } from './picture'
 import { usePlayer } from './player'
+import { useStaged } from './stage'
 
 /** The picture of one video in its slot, with its subtitles and what keeps it from showing. */
 const props = defineProps<{
@@ -56,6 +59,9 @@ onBeforeUnmount(() => {
   if (placedIn)
     embed!.release(placedIn)
   placedIn = null
+  // Before the tile goes: a frame picture taken out of the page with it would reload.
+  if (host.value && !embedded.value)
+    clear(host.value)
 })
 
 watchPostEffect(() => {
@@ -63,27 +69,39 @@ watchPostEffect(() => {
     return
   const stream = props.mirror?.stream
   const el = stream && pictureFor(stream)
+  // Moved, not reinserted: a frame picture (the page player in Firefox) would reload.
   if (host.value && el && el.parentElement !== host.value)
-    host.value.replaceChildren(el)
+    place(host.value, el)
   else if (host.value && !el)
-    host.value.replaceChildren()
+    clear(host.value)
   if (el instanceof HTMLVideoElement && el.paused)
     el.play().catch(() => {})
+})
+
+/** Where the picture sits, px and as shown: the tab sends a picture of that many pixels where it can. */
+const box = computed(() => {
+  const ratio = devicePixelRatio
+  const { x, y, w, h } = pictureOnPixels(props.picture, ratio)
+  return {
+    x: x / ratio,
+    y: y / ratio,
+    w: w / ratio,
+    h: h / ratio,
+    width: w,
+    height: h,
+  }
 })
 
 // The tab sends the picture at the size it is shown at.
 const tile = {}
 watch([
   () => props.mirror,
-  () => props.picture.w,
-  () => props.picture.h,
-], ([mirror, w, h], old) => {
+  () => box.value.width,
+  () => box.value.height,
+], ([mirror, width, height], old) => {
   if (old?.[0] && old[0] !== mirror)
     old[0].show(tile, null)
-  mirror?.show(tile, {
-    width: Math.round(w * devicePixelRatio),
-    height: Math.round(h * devicePixelRatio),
-  })
+  mirror?.show(tile, { width, height })
 }, { immediate: true })
 onBeforeUnmount(() => props.mirror?.show(tile, null))
 
@@ -122,25 +140,53 @@ const idle = computed(() => {
 /** Before its start or after its end the video is held on its first or last frame: the editor dims it. */
 const held = computed(() => props.participant.status === 'out-of-range' || props.participant.status === 'finished')
 
+/** The opacities of the tile, and of the picture in it. */
+const alpha = computed(() => {
+  if (inactiveNow.value && props.inactive === 'hide')
+    return 0
+  return (props.hidden && !props.inactive) || (inactiveNow.value && props.inactive === 'fade')
+    ? 0.4
+    : 1
+})
+const dim = computed(() => !props.inactive && held.value
+  ? 0.5
+  : 1)
+
+const root = ref<HTMLElement>()
+/** The stage below the tiles shows the picture: the tile shows only what belongs over it. */
+const staged = useStaged(() => props.participant.id, () => {
+  const stream = props.mirror?.stream
+  return stream instanceof RawPicture
+    ? stream.id
+    : null
+}, () => ({
+  radius: props.square
+    ? 0
+    : Number.parseFloat(getComputedStyle(root.value!).borderTopLeftRadius) || 0,
+  alpha: alpha.value,
+  dim: dim.value,
+}))
+
 const captionSize = computed(() => `${Math.min(40, Math.max(11, props.picture.h * 0.045))}px`)
 </script>
 
 <template>
   <div
+    ref="root"
     :class="cn(
-      'absolute overflow-hidden bg-black',
+      'absolute overflow-hidden',
+      !staged && 'bg-black',
       !square && 'rounded-lg',
-      hidden && !inactive && 'opacity-40',
-      inactiveNow && inactive === 'hide' && 'opacity-0',
-      inactiveNow && inactive === 'fade' && 'opacity-40',
+      alpha === 0 && 'opacity-0',
+      alpha === 0.4 && 'opacity-40',
     )"
-    :style="{ left: `${picture.x}px`, top: `${picture.y}px`, width: `${picture.w}px`, height: `${picture.h}px` }"
+    :style="{ left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` }"
   >
     <!-- The video element of the page (page player) keeps its own styles: these win over the ones it's given. -->
     <div
       ref="host"
       class="size-full [&>video]:static! [&>video]:m-0! [&>video]:size-full! [&>video]:max-w-none! [&>video]:max-h-none! [&>video]:min-w-0! [&>video]:min-h-0! [&>video]:transform-none! [&>video]:border-0! [&>video]:p-0! [&>video]:bg-black! [&>video]:object-contain! [&>video]:opacity-100! [&>video]:visible! [&>video]:block! [&>video]:pointer-events-none!"
-      :class="!inactive && held && 'opacity-50'"
+      :class="cn(dim < 1 && 'opacity-50', staged && 'invisible')"
     />
 
     <div

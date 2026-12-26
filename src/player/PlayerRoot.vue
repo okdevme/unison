@@ -19,7 +19,7 @@ const { isFullscreen, toggle: toggleFullscreen } = usePlayerFullscreen()
 const shortcuts = ref(false)
 const menuOpen = useMenuOpen()
 
-const seekBy = (delta: number) => player.seek(player.playhead + delta)
+const seekBy = (delta: number) => player.seek(player.now() + delta)
 const seekTo = (fraction: number) => player.seek(player.range.start + (player.range.end - player.range.start) * fraction)
 const on = (id: PlayerHotkey, callback: () => unknown) => ({ hotkey: hotkeys.value[id], callback })
 

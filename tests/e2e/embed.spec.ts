@@ -328,3 +328,43 @@ test('the player opens in a page showing its video in a modal dialog, and takes 
   // The video is in the player's closed shadow root now.
   await expect.poll(async () => (await driver.state())?.participants.find(p => p.id === anchor)?.playing).toBe(true)
 })
+
+test('the page player paints the mirrored video beside a protected video', async ({ context, driver }) => {
+  const { a, b, anchor, follower } = await pair(context, driver, ['main'])
+  await driver.send({ type: 'set-offset', participantId: follower, offset: 0 })
+  await driver.send({ type: 'open-player', participantId: anchor })
+  await expect.poll(() => embedded(a)).toBe(1)
+  await driver.send({ type: 'play' })
+  await expect.poll(async () => {
+    const picture = a.frames().find(frame => frame.url().includes('/frames.html#'))
+    return picture?.evaluate(() => (document.querySelector('canvas') as HTMLCanvasElement & { framesShown?: number }).framesShown ?? 0)
+  }).toBeGreaterThan(5)
+
+  // Losing the relay should switch to the page player's WebRTC canvas.
+  await b.evaluate(() => document.querySelector('unison-relay')?.remove())
+  // The clock fixture has a dark blue background (#1e1b4b). Check a pixel away from the timestamp.
+  const cdp = await context.newCDPSession(a)
+  try {
+    await cdp.send('DOM.enable')
+    await expect.poll(async () => {
+      const { nodes } = await cdp.send('DOM.getFlattenedDocument', { depth: -1, pierce: true })
+      const canvas = nodes.find(n => n.nodeName === 'CANVAS')
+      if (!canvas)
+        return 0
+      const { object } = await cdp.send('DOM.resolveNode', { nodeId: canvas.nodeId })
+      const { result } = await cdp.send('Runtime.callFunctionOn', {
+        objectId: object.objectId,
+        functionDeclaration: `function() {
+          if (!this.width) return 0
+          const ctx = document.createElement('canvas').getContext('2d')
+          ctx.drawImage(this, 0, 0)
+          return ctx.getImageData(5, 5, 1, 1).data[2]
+        }`,
+      })
+      return result.value
+    }).toBeGreaterThan(40)
+  }
+  finally {
+    await cdp.detach()
+  }
+})

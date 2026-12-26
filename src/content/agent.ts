@@ -34,7 +34,12 @@ export class Agent {
 
   start(): void {
     this.ctx.setInterval(() => this.scan(), SCAN_INTERVAL_MS)
-    for (const type of ['play', 'loadedmetadata', 'emptied']) {
+    for (const type of [
+      'play',
+      'loadedmetadata',
+      'loadeddata',
+      'emptied',
+    ]) {
       this.ctx.addEventListener(document, type as keyof DocumentEventMap, () => this.scheduleScan(), { capture: true })
     }
     this.ctx.addEventListener(window, 'pagehide', () => this.send({ type: 'bye' }))
@@ -75,7 +80,7 @@ export class Agent {
         port.disconnect()
         return
       }
-      const mirror = new MirrorSource(port, this.binding.controller)
+      const mirror = new MirrorSource(port, this.binding.controller, request.frames, request.formats, request.bitmaps)
       this.mirrors.add(mirror)
       port.onDisconnect.addListener(() => this.mirrors.delete(mirror))
     }
