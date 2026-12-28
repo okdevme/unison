@@ -147,7 +147,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
   video is in which slot), `layout-actions.ts`, `memory.ts` (per main video, handover), `saved.ts` and `playback.ts`. Pictures: `src/player/pictures/mirror.ts` opens `MIRROR_PORT`
   straight to the bound frame, `src/content/mirror/source.ts` answers with size and subtitles
   (`src/content/page/subtitles.ts`) and the picture: as frames packed on the GPU (`RawSender`, Firefox and Chrome, see
-  below) where it can, otherwise as a WebRTC offer, which the rest of this paragraph is about. Its track comes from
+  below) where it can, otherwise as a WebRTC offer (`RtcSender`), which the rest of this paragraph is about. Its track comes from
   `src/content/mirror/poll-frames.ts`: it polls `new VideoFrame(video)` every 4 ms (`src/content/ticks.ts`: a blob
   worker's timer, as Chrome throttles a hidden silent page's own timers to one wake-up a second, which mirrored at 1 fps
   until the tab was heard; where the page's CSP blocks the worker, even for content scripts (YouTube), the page's timer
@@ -800,7 +800,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
   with about a second of starved frames (QP up to 40, near-zero bitrate). Outbound `qpSum`/`bytesSent` sampled every
   200 ms shows it.
 - Not reachable through DevTools: `chrome://` pages (`chrome://gpu`) and content scripts' isolated world, so outbound
-  encoder stats need logging from `src/content/mirror/source.ts`.
+  encoder stats need logging from `src/content/mirror/rtc-sender.ts`.
 
 ## Store images
 Chrome Web Store promo tiles (440×280, 1400×560) and screenshots (1280×800) are Vue scenes in `promo/` that render
