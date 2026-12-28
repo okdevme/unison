@@ -1,13 +1,17 @@
 import type { BrowserContext, Locator, Page } from '@playwright/test'
+import type { Buffer } from 'node:buffer'
 import type { browser as ExtensionApi } from 'wxt/browser'
 import type { Driver } from './helpers'
 import type { PictureCanvas } from '@/player/picture'
-import { expect, expectInSync, openVideo, test, video } from './helpers'
+import { expect, expectInSync, openVideo, takeBitmaps, test, video } from './helpers'
 
 declare const chrome: typeof ExtensionApi
 
-async function openPlayer(context: BrowserContext, extensionId: string) {
+/** `bitmaps`: see `takeBitmaps`, as the machine has it if left out. */
+async function openPlayer(context: BrowserContext, extensionId: string, bitmaps?: boolean) {
   const page = await context.newPage()
+  if (bitmaps !== undefined)
+    await takeBitmaps(page, bitmaps)
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.goto(`chrome-extension://${extensionId}/player.html`)
   return page
@@ -16,13 +20,13 @@ async function openPlayer(context: BrowserContext, extensionId: string) {
 /** Canvases of the player that show a mirrored picture. */
 function pictures(player: Page) {
   return player.evaluate(() => [
-    ...document.querySelectorAll('canvas'),
+    ...document.querySelectorAll('canvas:not([data-stage])'),
   ].filter(c => (c as PictureCanvas).framesShown > 0).length)
 }
 
 /** Frames shown so far by the first picture of the player. */
 function framesShown(player: Page) {
-  return player.evaluate(() => (document.querySelector('canvas') as PictureCanvas).framesShown)
+  return player.evaluate(() => (document.querySelector('canvas:not([data-stage])') as PictureCanvas).framesShown)
 }
 
 /** Opacity of the picture of a video in the player. */
@@ -265,8 +269,10 @@ test('a video awaiting its offset is started from the player and joins the timel
   await expect.poll(() => video.paused(a)).toBe(false)
 
   const tile = (await player.locator(`[data-slot-id="auto:${follower}"]`).boundingBox())!
+  // The card shown over the hovered video, not the player controls (whose label may still read Play).
+  const card = player.locator('.pointer-events-auto', { hasText: 'Fixture second' })
   await player.mouse.move(tile.x + tile.width / 2, tile.y + tile.height / 2)
-  await player.getByRole('button', { name: 'Play', exact: true }).click()
+  await card.getByRole('button', { name: 'Play', exact: true }).click()
   await expect.poll(() => video.paused(b)).toBe(false)
   await expect.poll(async () => (await driver.state())?.participants.find(p => p.id === follower)?.offset ?? null).not.toBeNull()
 })
@@ -315,6 +321,44 @@ test('inactive videos are faded with the controls, and left out of Auto without 
   const tile = (await player.locator(`[data-slot-id="auto:${follower}"]`).boundingBox())!
   await player.mouse.move(tile.x + tile.width / 2, tile.y + tile.height / 2)
   await expect.poll(() => tileOpacity(player, follower)).toBe('1')
+})
+
+test('the page of a player left alone doesn\'t change while videos play', async ({ context, driver, extensionId }) => {
+  await pair(context, driver)
+  const player = await openPlayer(context, extensionId)
+  await expect.poll(() => pictures(player), { timeout: 15_000 }).toBe(2)
+  await driver.send({ type: 'play' })
+  const timeline = player.getByRole('slider', { name: 'Timeline' })
+  const bar = player.locator('.z-40', { has: timeline })
+  await expect(bar).toHaveCSS('opacity', '0', { timeout: 10_000 })
+  const changes = await player.evaluate(() => new Promise<string[]>((resolve) => {
+    const seen: string[] = []
+    const observer = new MutationObserver((records) => {
+      for (const { type, target, attributeName } of records) {
+        const element = target instanceof Element
+          ? target
+          : target.parentElement!
+        seen.push(`${type} ${attributeName ?? ''} ${element.outerHTML.slice(0, 200)}`)
+      }
+    })
+    observer.observe(document, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+    })
+    setTimeout(() => {
+      observer.disconnect()
+      resolve(seen)
+    }, 2000)
+  }))
+  expect(changes).toEqual([])
+
+  // The playhead rests meanwhile, and is where it belongs as soon as the controls show again.
+  const rested = Number(await timeline.getAttribute('aria-valuenow'))
+  await player.mouse.move(300, 300)
+  await expect(bar).toHaveCSS('opacity', '1')
+  expect(Number(await timeline.getAttribute('aria-valuenow'))).toBeGreaterThan(rested + 1)
 })
 
 test('the card of a hovered video hides and unhides it', async ({ context, driver, extensionId }) => {
@@ -484,16 +528,66 @@ test('the tabs send the pictures at the size they are shown at', async ({ contex
   await video.play(a)
   const player = await openPlayer(context, extensionId)
   const widths = () => player.evaluate(() => [
-    ...document.querySelectorAll('canvas'),
-  ].map(c => c.width))
+    ...document.querySelectorAll('canvas:not([data-stage])'),
+  ].map(c => (c as PictureCanvas).frameWidth))
   await expect.poll(widths, { timeout: 15_000 }).toEqual([320, 320])
 
   await player.setViewportSize({ width: 300, height: 170 })
   await expect.poll(async () => Math.max(...await widths()), { timeout: 15_000 }).toBeLessThan(320)
   // Never fewer pixels than shown.
   await expect.poll(() => player.evaluate(() => [
-    ...document.querySelectorAll('canvas'),
-  ].every(c => c.width >= Math.floor(c.clientWidth * devicePixelRatio)))).toBe(true)
+    ...document.querySelectorAll('canvas:not([data-stage])'),
+  ].every(c => (c as PictureCanvas).frameWidth >= Math.floor(c.clientWidth * devicePixelRatio)))).toBe(true)
+})
+
+/** A player that counts the WebRTC connections it makes. */
+async function openPlayerCountingConnections(context: BrowserContext, extensionId: string) {
+  const page = await context.newPage()
+  await page.addInitScript(() => {
+    const counted = window as unknown as { connections: number }
+    counted.connections = 0
+    const Base = RTCPeerConnection
+    window.RTCPeerConnection = class extends Base {
+      constructor(...args: ConstructorParameters<typeof RTCPeerConnection>) {
+        super(...args)
+        counted.connections++
+      }
+    }
+  })
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto(`chrome-extension://${extensionId}/player.html`)
+  return page
+}
+
+const connections = (player: Page) => player.evaluate(() => (window as unknown as { connections: number }).connections)
+const relays = (page: Page) => page.evaluate(() => document.querySelectorAll('unison-relay').length)
+
+test('the tabs send their pictures as frames through a relay, not over WebRTC', async ({ context, driver, extensionId }) => {
+  const { a, b } = await pair(context, driver, 0)
+  await video.play(a)
+  const player = await openPlayerCountingConnections(context, extensionId)
+  await expect.poll(() => pictures(player), { timeout: 15_000 }).toBe(2)
+  const before = await framesShown(player)
+  await expect.poll(() => framesShown(player)).toBeGreaterThan(before + 2)
+  expect(await connections(player)).toBe(0)
+  expect([await relays(a), await relays(b)]).toEqual([1, 1])
+})
+
+test('frames the page keeps from the player go over WebRTC instead', async ({ context, driver, extensionId }) => {
+  const { a } = await pair(context, driver, 0)
+  await video.play(a)
+  const player = await openPlayerCountingConnections(context, extensionId)
+  await expect.poll(() => pictures(player), { timeout: 15_000 }).toBe(2)
+  // The page takes the relay out: the tab gives up on it and offers WebRTC.
+  await a.evaluate(() => document.querySelector('unison-relay')?.remove())
+  await expect.poll(() => connections(player), { timeout: 15_000 }).toBe(1)
+  await expect.poll(() => pictures(player), { timeout: 15_000 }).toBe(2)
+  const before = await player.evaluate(() => [
+    ...document.querySelectorAll('canvas:not([data-stage])'),
+  ].map(c => (c as PictureCanvas).framesShown))
+  await expect.poll(() => player.evaluate(() => [
+    ...document.querySelectorAll('canvas:not([data-stage])'),
+  ].map(c => (c as PictureCanvas).framesShown)).then(now => now.every((n, i) => n > before[i]! + 2))).toBe(true)
 })
 
 test('the popup opens one player tab', async ({ context, driver, extensionId }) => {
@@ -590,7 +684,7 @@ test('the pictures keep their canvases across layouts and modes', async ({ conte
   const { follower } = await pair(context, driver)
   const player = await openPlayer(context, extensionId)
   await expect.poll(() => pictures(player), { timeout: 15_000 }).toBe(2)
-  await player.evaluate(() => document.querySelectorAll('canvas').forEach(c => (c.dataset.kept = '')))
+  await player.evaluate(() => document.querySelectorAll<HTMLElement>('canvas:not([data-stage])').forEach(c => (c.dataset.kept = '')))
 
   await drag(player, `auto:${follower}`, 120, 40)
   await expect(layoutButton(player)).toContainText('Untitled')
@@ -601,8 +695,178 @@ test('the pictures keep their canvases across layouts and modes', async ({ conte
   await player.keyboard.press('Escape')
   await expect(layoutButton(player)).toBeVisible()
   expect(await player.locator('canvas[data-kept]').count()).toBe(2)
-  expect(await player.locator('canvas').count()).toBe(2)
+  expect(await player.locator('canvas:not([data-stage])').count()).toBe(2)
 })
+
+/** The mean difference of two screenshots, of 255, and the largest within 8 × 8 pixels. */
+function difference(page: Page, a: Buffer, b: Buffer) {
+  return page.evaluate(async (images) => {
+    const [x, y] = await Promise.all(images.map(async (image) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${image}`)).blob())
+      const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!
+      context.drawImage(bitmap, 0, 0)
+      return context.getImageData(0, 0, bitmap.width, bitmap.height)
+    }))
+    const blocks = new Map<number, number>()
+    let sum = 0
+    for (let i = 0; i < x!.data.length; i++) {
+      const off = Math.abs(x!.data[i]! - y!.data[i]!)
+      const pixel = i >> 2
+      const block = (pixel % x!.width >> 3) + (Math.floor(pixel / x!.width) >> 3) * x!.width
+      sum += off
+      blocks.set(block, (blocks.get(block) ?? 0) + off)
+    }
+    return { mean: sum / x!.data.length, block: Math.max(...blocks.values()) / 256 }
+  }, [
+    a.toString('base64'),
+    b.toString('base64'),
+  ])
+}
+
+/** Have players show a layout of these slots. */
+function useLayout(driver: Driver, rects: { x: number, y: number, w: number, h: number }[]) {
+  return driver.page.evaluate(rects => chrome.storage.local.set({
+    'unison:layouts': [
+      {
+        id: 'test',
+        name: 'Test',
+        aspect: { w: 16, h: 9 },
+        slots: rects.map((rect, i) => ({ id: `s${i}`, rect })),
+      },
+    ],
+    'unison:player': { layout: 'test', subtitles: true, mains: {} },
+  }), rects)
+}
+
+/** Pictures shown by the canvas they share. */
+function onStage(player: Page) {
+  return player.evaluate(() => [
+    ...document.querySelectorAll('canvas:not([data-stage])'),
+  ].filter(c => getComputedStyle(c).visibility === 'hidden').length)
+}
+
+/** The player with each picture in its own canvas: it never hears of the shared one. */
+async function openWithoutStage(context: BrowserContext, extensionId: string) {
+  const page = await context.newPage()
+  await page.addInitScript(() => {
+    const { postMessage } = Worker.prototype
+    Worker.prototype.postMessage = function (this: Worker, message: { type?: string }, ...rest: unknown[]) {
+      if (message.type !== 'stage')
+        (postMessage as (...args: unknown[]) => void).call(this, message, ...rest)
+    } as typeof postMessage
+  })
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto(`chrome-extension://${extensionId}/player.html`)
+  return page
+}
+
+/** The player once its two pictures are up to date and its controls gone. */
+async function stillShot(player: Page) {
+  await expect.poll(() => pictures(player), { timeout: 15_000 }).toBe(2)
+  await player.addStyleTag({ content: '.z-40 { display: none !important }' })
+  await player.waitForTimeout(1000)
+  return player.screenshot()
+}
+
+for (const bitmaps of [true, false]) {
+  test(`several pictures share one canvas and look like in their own (${bitmaps ? 'bitmaps' : 'packed'})`, async ({ context, driver, extensionId }) => {
+    const { a, follower } = await pair(context, driver, 0, ['&subs=track', ''])
+    await driver.send({ type: 'seek', time: 12.5 })
+    await useLayout(driver, [
+      { x: 0, y: 0, w: 1, h: 1 },
+      { x: 0.45, y: 0.55, w: 0.4, h: 0.4 },
+    ])
+    await expect.poll(() => video.time(a)).toBeCloseTo(12.5, 1)
+    const own = await openWithoutStage(context, extensionId)
+    const expected = await stillShot(own)
+    expect(await onStage(own)).toBe(0)
+    await own.close()
+
+    await context.addInitScript(() => {
+      const { postMessage } = Worker.prototype
+      const counted = window as unknown as { arranged: number }
+      counted.arranged = 0
+      Worker.prototype.postMessage = function (this: Worker, message: { type?: string }, ...rest: unknown[]) {
+        if (message.type === 'stage')
+          counted.arranged++
+        return (postMessage as (...args: unknown[]) => void).call(this, message, ...rest)
+      } as typeof postMessage
+    })
+    const player = await openPlayer(context, extensionId, bitmaps)
+    await expect.poll(() => onStage(player), { timeout: 15_000 }).toBe(2)
+    const shared = await stillShot(player)
+    const off = await difference(player, expected, shared)
+    expect(off.mean).toBeLessThan(1)
+    expect(off.block).toBeLessThan(12)
+
+    // Arranged once: each time more changes the page between two pictures.
+    await video.play(a)
+    await expect.poll(() => framesShown(player)).toBeGreaterThan(5)
+    const arranged = () => player.evaluate(() => (window as unknown as { arranged: number }).arranged)
+    const count = await arranged()
+    expect(count).toBeGreaterThan(0)
+    await player.waitForTimeout(1500)
+    expect(await arranged()).toBe(count)
+    await video.pause(a)
+
+    // Editing keeps them there, a single picture goes back to its own canvas.
+    await player.keyboard.press('e')
+    await expect(player.getByRole('heading', { name: 'Layouts' })).toBeVisible()
+    await expect(player.locator('canvas[data-stage]')).toBeVisible()
+    expect(await onStage(player)).toBe(2)
+    await player.keyboard.press('Escape')
+    await expect(player.getByRole('heading', { name: 'Layouts' })).toBeHidden()
+    // On a busy machine, the canvas shows nothing for a frame where it was moved to.
+    await player.waitForTimeout(500)
+    // Away from the other picture, the subtitles and the controls.
+    const clip = {
+      x: 150,
+      y: 220,
+      width: 400,
+      height: 170,
+    }
+    const before = await player.screenshot({ clip })
+    await driver.send({ type: 'remove', participantId: follower })
+    await expect.poll(() => onStage(player)).toBe(0)
+    await expect(player.locator('canvas[data-stage]')).toBeHidden()
+    // Enlarged a little differently by the browser than on the stage.
+    expect((await difference(player, before, await player.screenshot({ clip }))).block).toBeLessThan(4)
+  })
+
+  test(`pictures on the shared canvas have rounded corners, none of them missing over another one (${bitmaps ? 'bitmaps' : 'packed'})`, async ({ context, driver, extensionId }) => {
+    await pair(context, driver, 0)
+    await useLayout(driver, [
+      { x: 0.1, y: 0.1, w: 0.5, h: 0.5 },
+      { x: 0.4, y: 0.4, w: 0.5, h: 0.5 },
+    ])
+    // Of the first picture, of the second one, and the one of the first that the second covers.
+    const corners = async (player: Page) => {
+      await stillShot(player)
+      const shots: Buffer[] = []
+      for (const [x, y] of [
+        [128, 72],
+        [756, 72],
+        [128, 420],
+        [1140, 288],
+        [1140, 636],
+        [756, 420],
+      ] as const) {
+        shots.push(await player.screenshot({
+          clip: { x, y, width: 12, height: 12 },
+        }))
+      }
+      return shots
+    }
+    const own = await openWithoutStage(context, extensionId)
+    const expected = await corners(own)
+    const player = await openPlayer(context, extensionId, bitmaps)
+    await expect.poll(() => onStage(player), { timeout: 15_000 }).toBe(2)
+    const shared = await corners(player)
+    // The black outside of one corner makes a mean of 4.
+    for (const [i, corner] of expected.entries())
+      expect((await difference(player, corner, shared[i]!)).mean, `corner ${i}`).toBeLessThan(1.5)
+  })
+}
 
 test('clicks play and pause, except after a resize, and a click outside a popover only closes it', async ({ context, driver, extensionId }) => {
   await pair(context, driver)

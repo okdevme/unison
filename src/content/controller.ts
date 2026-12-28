@@ -1,5 +1,6 @@
 import type { ApplyCommand, PlaybackReport, UserEvent, UserEventKind } from '@/core/types'
 import { matchesDuration } from '@/core/candidates'
+import { PlaybackClock } from '@/core/playback-clock'
 import { Interruptions, inUnisonPlayer } from './interruptions'
 import { Media } from './media'
 import { ticks } from './ticks'
@@ -138,6 +139,7 @@ export class VideoController {
   private seekPlaying = false
 
   private expectedDuration: number
+  private readonly clock = new PlaybackClock()
   private readonly abort = new AbortController()
 
   constructor(
@@ -160,6 +162,9 @@ export class VideoController {
     on('seeked', () => this.onSeeked())
     on('ratechange', () => this.onRateChange())
     on('volumechange', () => this.sendReport())
+    // Also where they are over by the next report.
+    for (const type of ['pause', 'seeking', 'waiting'])
+      on(type, () => this.clock.reset())
     // Protected media tells of itself; its keys may be set only afterwards, which the next report shows.
     on('encrypted', () => {
       this.encrypted = true
@@ -234,14 +239,21 @@ export class VideoController {
     const seeking = media.seeking
     // While the player settles, its own pauses don't count: the video is where it is meant to be, waiting for data.
     const paused = this.settling?.paused ?? v.paused
+    const waiting = !paused && !this.pageMoving() && (this.waiting || v.readyState < 3 || (!!this.settling && seeking))
+    const at = Date.now()
+    let time = reloading?.time ?? media.time
+    if (reloading || v.paused || seeking || waiting)
+      this.clock.reset()
+    else
+      time = this.clock.read(time, at, v.playbackRate)
     return {
-      at: Date.now(),
-      time: reloading?.time ?? media.time,
+      at,
+      time,
       paused,
       rate: v.playbackRate,
       readyState: v.readyState,
       seeking,
-      waiting: !paused && !this.pageMoving() && (this.waiting || v.readyState < 3 || (!!this.settling && seeking)),
+      waiting,
       duration: Number.isFinite(duration)
         ? duration
         : duration === Infinity
@@ -453,13 +465,12 @@ export class VideoController {
    * timers fire once a second, which would carry the video too far.
    */
   private startRateFor(until: number): void {
-    const stop = ticks(RATE_FOR_TICK_MS, () => {
+    this.rateFor = ticks(RATE_FOR_TICK_MS, () => {
       if (Date.now() < until)
         return
       this.endRateFor()
       this.setRate(this.baseRate ?? 1)
     })
-    this.rateFor = { stop }
   }
 
   /** Stops waiting to go back to the base rate, keeping the rate as it is. */
@@ -652,6 +663,9 @@ export class VideoController {
       paused: v.paused || this.media.seeking,
       rate: v.playbackRate,
     }
+    // Firefox sends 'timeupdate' right after it moved the time on: the best readings.
+    if (!this.sample.paused && !this.reloading)
+      this.clock.read(this.sample.time, this.sample.at, this.sample.rate)
   }
 
   // ---------------------------------------------------------------- settling

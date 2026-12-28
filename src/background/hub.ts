@@ -282,7 +282,7 @@ export class Hub {
         const options: { frameId: number, candidate: Candidate }[] = []
         for (const [frameId, candidates] of this.frames.get(tabId) ?? []) {
           for (const candidate of candidates) {
-            if (candidate.readyState >= 1 && matchesDuration(candidate.duration, p.duration)) {
+            if (candidate.readyState >= 1 && !candidate.loadingFirstFrame && matchesDuration(candidate.duration, p.duration)) {
               options.push({ frameId, candidate })
             }
           }

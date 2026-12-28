@@ -122,7 +122,7 @@ function key(e: KeyboardEvent) {
     PageUp: 60,
   }
   if (e.key in steps) {
-    player.seek(player.playhead + steps[e.key])
+    player.seek(player.now() + steps[e.key])
   }
   else if (e.key === 'Home' || e.key === 'End') {
     player.seek(e.key === 'Home'

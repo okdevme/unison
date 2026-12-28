@@ -50,6 +50,43 @@ export function encodingFor(source: Size, view: Size | null, current?: Encoding 
   }
 }
 
+/** The smallest side sent. */
+const MIN_SIDE = 64
+
+/**
+ * The size a tab sends the frames of a picture of `source` size at (`RawSender`, Firefox) when it is shown at `view`
+ * device pixels: the size shown, at the source's aspect ratio, in even pixels (I420 halves both sides for
+ * colour), so that the player shows each pixel as sent instead of scaling the picture once more (a picture scaled by
+ * even 0.5 % blurs in wide bands). Never more than the source has. The player only tells settled views, so each new
+ * size is worth it; the `current` size is returned as it is when it doesn't change. A null view (not known yet) sends
+ * the full picture, an empty one pauses it (null). `maxPixels` caps the size below that (`rawMaxPixels`).
+ */
+export function rawSizeFor(source: Size, view: Size | null, current?: Size | null, maxPixels = Infinity): Size | null {
+  if (view && (view.width <= 0 || view.height <= 0))
+    return null
+  const fit = Math.max(
+    1,
+    view
+      ? Math.max(source.width / view.width, source.height / view.height)
+      : 1,
+    Math.sqrt(source.width * source.height / maxPixels),
+  )
+  const even = (side: number, max: number) => Math.min(max - max % 2, Math.max(MIN_SIDE, Math.ceil(side / 2 - 1e-6) * 2))
+  // The tile rounds both sides independently to even device pixels. Fitting it a second
+  // time can lose two pixels on one side, forcing the browser to stretch the whole image.
+  const exact = view && view.width * view.height <= maxPixels
+    && Math.abs(view.width * source.height - view.height * source.width) <= source.width + source.height
+  const width = even(exact
+    ? view.width
+    : source.width / fit, source.width)
+  const height = even(exact
+    ? view.height
+    : source.height / fit, source.height)
+  return current?.width === width && current.height === height
+    ? current
+    : { width, height }
+}
+
 /**
  * The scale closest to `scale` (preferably below it) that sends even sides: Chrome encodes odd-sized H.264 in software,
  * which can't keep up with large pictures. WebRTC sends `round(side / scale)` and never upscales.
@@ -142,4 +179,90 @@ export function rankCodecs<T extends { mimeType: string, sdpFmtpLine?: string }>
       : HARDWARE.length + i) + profileRank(codec)
   }
   return codecs.toSorted((a, b) => rank(a) - rank(b))
+}
+
+/**
+ * Bytes per second a tab may send as frames (`RawSender`, Firefox), per video: in blocks (`rgtc`) 3840 × 2160 at 30 fps
+ * and 2560 × 1440 at 60 fps fit, in I420 2560 × 1440 at 24 fps (133 MB/s) and 1920 × 1080 at 60 fps. The cost goes with
+ * the bytes (reading them back, passing them through the parent process, uploading them): 175 MB/s of I420 (2560 × 1440
+ * and 1494 × 784 at 24 fps) cost Firefox 10 % of a 12-thread CPU on top of playback, the same pictures in blocks 5 %.
+ */
+const RAW_BYTES_PER_SECOND = 200_000_000
+
+/**
+ * How a tab packs the frames it sends as they are (`RawSender`), both in BT.709 limited range with chroma at half the
+ * size each way:
+ * - `i420`: the Y, U and V planes, a byte a sample (1.5 bytes a pixel);
+ * - `rgtc`: luma in BC4 blocks (RGTC1) and chroma in BC5 blocks (RGTC2, U and V together), each block 4 × 4 samples
+ *   (0.75 bytes a pixel). The GPU decodes them as it samples the textures they are uploaded to, so they take half the
+ *   bytes to read back, pass on and upload for nothing on the CPU. Each block keeps two levels and six between them:
+ *   on frames of films and streams the samples were 52 to 68 dB from the originals, the largest difference on text
+ *   edges, which looked the same at four times the size.
+ */
+export type RawFormat = 'i420' | 'rgtc'
+
+/** A plane of a frame: where its bytes are, and the size of the texture they fill (whole blocks for `rgtc`). */
+export interface RawPlane {
+  offset: number
+  bytes: number
+  width: number
+  height: number
+}
+
+/** Where the planes of a frame of `size` (even sides) are, and the bytes they take. */
+export function rawLayout(format: RawFormat, { width, height }: Size): { planes: RawPlane[], bytes: number } {
+  const planes: RawPlane[] = []
+  let offset = 0
+  const add = (w: number, h: number, bytesPerSample: number) => {
+    const bytes = w * h * bytesPerSample
+    planes.push({ offset, bytes, width: w, height: h })
+    offset += bytes
+  }
+  if (format === 'rgtc') {
+    const block = (side: number) => Math.ceil(side / 4) * 4
+    // BC4: 8 bytes a block of 16 samples; BC5: two of them.
+    add(block(width), block(height), 0.5)
+    add(block(width / 2), block(height / 2), 1)
+  }
+  else {
+    add(width, height, 1)
+    add(width / 2, height / 2, 1)
+    add(width / 2, height / 2, 1)
+  }
+  return { planes, bytes: offset }
+}
+
+/** The most pixels a picture is sent with as frames in `format` at `fps` (null: not known yet, taken for 30). */
+export function rawMaxPixels(fps: number | null, format: RawFormat = 'i420'): number {
+  const bytesPerPixel = format === 'rgtc'
+    ? 0.75
+    : 1.5
+  return RAW_BYTES_PER_SECOND / bytesPerPixel / Math.max(1, fps ?? 30)
+}
+
+/** Longer gaps between frames are pauses or stalls, not the frame rate. */
+const RATE_MAX_INTERVAL = 250
+/** Weight of the latest interval in the average. */
+const RATE_WEIGHT = 0.1
+
+/** The frame rate of a video, from the times between the frames it shows. */
+export class FrameRate {
+  private interval: number | null = null
+
+  /** The video showed `frames` more frames over `ms`. */
+  frames(frames: number, ms: number): void {
+    const each = ms / Math.max(1, frames)
+    if (each <= 0 || each > RATE_MAX_INTERVAL)
+      return
+    this.interval = this.interval === null
+      ? each
+      : this.interval + (each - this.interval) * RATE_WEIGHT
+  }
+
+  /** Frames per second, in steps of 6 so that it doesn't change the size sent all the time; null until known. */
+  get fps(): number | null {
+    return this.interval === null
+      ? null
+      : Math.max(6, Math.round(1000 / this.interval / 6) * 6)
+  }
 }

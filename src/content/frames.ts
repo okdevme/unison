@@ -1,3 +1,4 @@
+import type { Ticks } from './ticks'
 import { FrameStamps } from '@/core/stamps'
 import { ticks } from './ticks'
 
@@ -16,6 +17,12 @@ const POLL_MS = 4
 const REPEAT_MS = 250
 /** Frames waiting to be taken by the track: no more are picked up until it takes them. */
 const MAX_PENDING = 2
+
+/** Whether this browser can make a track of polled frames (Chrome): `pollFrames` returns null elsewhere. */
+export function pollsFrames(): boolean {
+  return typeof (globalThis as { MediaStreamTrackGenerator?: GeneratorClass }).MediaStreamTrackGenerator === 'function'
+    && typeof VideoFrame !== 'undefined'
+}
 
 /**
  * Copies of frames, for sending a frame again. Chrome may pass a frame of the same decoded picture as the last one on
@@ -82,13 +89,13 @@ export function pollFrames(
   /** When a frame was last sent (ms). */
   let sentAt = Number.NEGATIVE_INFINITY
   let stopped = false
-  let stopTicks: (() => void) | undefined
+  let clock: Ticks | undefined
 
   const stop = () => {
     if (stopped)
       return
     stopped = true
-    stopTicks?.()
+    clock?.stop()
     writer.close().catch(() => {})
     track.stop()
   }
@@ -138,6 +145,6 @@ export function pollFrames(
   }
 
   // Not the page's own timer: a hidden tab that plays no sound runs it once a second.
-  stopTicks = ticks(POLL_MS, poll)
+  clock = ticks(POLL_MS, poll)
   return { track, stop }
 }

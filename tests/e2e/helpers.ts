@@ -2,6 +2,7 @@ import type { BrowserContext, Page } from '@playwright/test'
 import type { Browser, browser as ExtensionApi } from 'wxt/browser'
 import type { ViewState } from '../../src/core/protocol'
 import path from 'node:path'
+import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { test as base, chromium, expect } from '@playwright/test'
 
@@ -22,6 +23,9 @@ export const test = base.extend<{ context: BrowserContext, extensionId: string, 
         '--autoplay-policy=no-user-gesture-required',
       ],
     })
+    // All tests with bitmaps or with packed frames, whatever the machine has: `BITMAPS=0 pnpm exec playwright test`.
+    if (process.env.BITMAPS)
+      await takeBitmaps(context, process.env.BITMAPS !== '0')
     await use(context)
     await context.close()
   },
@@ -38,6 +42,21 @@ export const test = base.extend<{ context: BrowserContext, extensionId: string, 
 })
 
 export { expect }
+
+/**
+ * Players opened from now on take their pictures as bitmaps, as they do with a GPU, or never (`showsBitmaps`). What they
+ * do otherwise depends on the machine: whether its WebGL is said to be fast enough.
+ */
+export function takeBitmaps(target: BrowserContext | Page, on: boolean) {
+  return target.addInitScript((on) => {
+    const { getContext } = OffscreenCanvas.prototype
+    OffscreenCanvas.prototype.getContext = function (this: OffscreenCanvas, type: 'webgl2', options?: WebGLContextAttributes) {
+      return options?.failIfMajorPerformanceCaveat && !on
+        ? null
+        : getContext.call(this, type, { ...options, failIfMajorPerformanceCaveat: false })
+    } as typeof getContext
+  }, on)
+}
 
 /** Talks to the background like the UI does. */
 export class Driver {
