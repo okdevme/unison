@@ -107,7 +107,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
   treats the video as past its range (status "Finished").
 - Content time, seeks, plays and pauses go through `Media` (`src/content/video/media.ts`): the element, or a page-world
   adapter (`src/content/page-world/page-media.ts`, MAIN-world content script, synchronous DOM-event protocol in
-  `src/core/page/media-protocol.ts`). Adapters: Netflix (setting `currentTime` breaks it, M7375; its element plays a
+  `src/core/page/media-protocol.ts`). Adapters (`src/content/page-world/adapters/`): Netflix (setting `currentTime` breaks it, M7375; its element plays a
   "playgraph" with played ads stitched in, `PlaygraphClock`; API `netflix.appContext.state.playerApp.getAPI()
   .videoPlayer`, times from timers that hidden tabs throttle), Disney+ (`disney-web-player` ancestor's `mediaPlayer`
   and `stateStore`; element timeline rebuilt per seek, `AnchoredClock` anchors at store updates), Avia/Paramount+
