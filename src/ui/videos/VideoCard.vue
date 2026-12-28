@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Crown, Film, Shield } from '@lucide/vue'
 import { cn } from '@/lib/utils'
-import Tip from './Tip.vue'
+import Tip from '@/ui/Tip.vue'
 
 /** Shared layout of a video in Unison and of a candidate that can be added, so that adding one does not shift it. */
 defineProps<{

@@ -17,7 +17,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import ParticipantCard from './ParticipantCard.vue'
+import ParticipantCard from '@/ui/videos/ParticipantCard.vue'
 
 /**
  * Opens the Unison Player, or brings the open one to the front. With protected videos in the session it opens in the

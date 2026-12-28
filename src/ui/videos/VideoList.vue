@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { ParticipantView, UiMessage, ViewState } from '@/core/protocol'
 import { computed } from 'vue'
-import PlayToggle from './actions/PlayToggle.vue'
-import RemoveButton from './actions/RemoveButton.vue'
-import TabButton from './actions/TabButton.vue'
+import PlayToggle from '@/ui/actions/PlayToggle.vue'
+import RemoveButton from '@/ui/actions/RemoveButton.vue'
+import TabButton from '@/ui/actions/TabButton.vue'
 import ParticipantCard from './ParticipantCard.vue'
 
 /** The main video, then the synced videos, in one list with what can be done to them; commands are emitted, not sent. */

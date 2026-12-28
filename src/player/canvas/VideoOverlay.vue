@@ -8,8 +8,8 @@ import { Button } from '@/components/ui/button'
 import { isFull } from '@/core/layout/layout'
 import { usePlayer } from '@/player/store/player'
 import PlayToggle from '@/ui/actions/PlayToggle.vue'
-import ParticipantCard from '@/ui/ParticipantCard.vue'
 import Tip from '@/ui/Tip.vue'
+import ParticipantCard from '@/ui/videos/ParticipantCard.vue'
 
 /** The card of a hovered video with what can be done to it, kept clear of the player controls. */
 const props = defineProps<{

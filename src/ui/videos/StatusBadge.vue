@@ -5,7 +5,7 @@ import { Loader2 } from '@lucide/vue'
 import { computed, toValue } from 'vue'
 import { formatTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
-import Tip from './Tip.vue'
+import Tip from '@/ui/Tip.vue'
 
 const props = defineProps<{
   status: ParticipantStatus

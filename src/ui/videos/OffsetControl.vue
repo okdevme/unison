@@ -4,7 +4,7 @@ import { ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { formatTime, parseTime } from '@/lib/time'
-import Tip from './Tip.vue'
+import Tip from '@/ui/Tip.vue'
 
 const props = defineProps<{ offset: number | null, canCapture: boolean }>()
 const emit = defineEmits<{ set: [offset: number], clear: [], nudge: [delta: number], capture: [] }>()

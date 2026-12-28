@@ -8,8 +8,8 @@ import { MAX_SLOTS } from '@/core/layout/layout'
 import { cn } from '@/lib/utils'
 import { useEmbed } from '@/player/embed'
 import { usePlayer } from '@/player/store/player'
-import ParticipantCard from '@/ui/ParticipantCard.vue'
 import Tip from '@/ui/Tip.vue'
+import ParticipantCard from '@/ui/videos/ParticipantCard.vue'
 
 /**
  * A slot with its video, or a video without a slot. The number turns into the handle that moves the slot, the video

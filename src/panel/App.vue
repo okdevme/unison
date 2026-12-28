@@ -2,8 +2,8 @@
 import { usePreferredDark } from '@vueuse/core'
 import { watchEffect } from 'vue'
 import { browser } from 'wxt/browser'
+import { useUnison } from '@/ui/useUnison'
 import UnisonPanel from './UnisonPanel.vue'
-import { useUnison } from './useUnison'
 
 const props = defineProps<{ mode: 'popup' | 'sidepanel' }>()
 

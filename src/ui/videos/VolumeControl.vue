@@ -5,7 +5,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import Tip from './Tip.vue'
+import Tip from '@/ui/Tip.vue'
 
 /** Sound of a video in its tab: a mute toggle and a volume slider. */
 const props = defineProps<{

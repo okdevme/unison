@@ -4,8 +4,8 @@ import { PlayOff, Plus, ShieldOff } from '@lucide/vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { formatTime } from '@/lib/time'
-import Tip from './Tip.vue'
-import VideoCard from './VideoCard.vue'
+import Tip from '@/ui/Tip.vue'
+import VideoCard from '@/ui/videos/VideoCard.vue'
 
 /** Videos of the active tab that can be added, or a hint when there are none. */
 const props = withDefaults(

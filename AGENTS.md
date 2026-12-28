@@ -6,7 +6,7 @@ too: it holds notes for the local machine and user.
 
 ## Guidelines
 - Sound stays in the tabs: the player shows pictures only, and cards set the volume of the tab's `<video>`
-  (`src/ui/VolumeControl.vue`, `set-volume`). Keyboard shortcuts exist in the Unison Player only; keys pressed on a
+  (`src/ui/videos/VolumeControl.vue`, `set-volume`). Keyboard shortcuts exist in the Unison Player only; keys pressed on a
   card's volume slider stop there.
 - Prefer generic sync logic over per-site adapters. Supported targets: YouTube, Netflix, Prime Video, HBO Max,
   Disney+, Paramount+ and Apple TV (Hulu has an adapter but isn't advertised), plus any site with a plain `<video>`.
@@ -68,7 +68,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
 
 ## Architecture notes
 - Entrypoints are in `src/entrypoints/`: background, content script (all frames), popup, sidepanel, player. Popup
-  and side panel both mount `src/ui/App.vue`; the player tab mounts `src/player/PlayerApp.vue`.
+  and side panel both mount `src/panel/App.vue`; the player tab mounts `src/player/PlayerApp.vue`.
 - `src/core/sync/engine.ts` (`SyncEngine`) is pure: time and side effects come only through its `io`
   (`now`/`apply`/`changed`). Unit tests drive it by mutating the module-level `now` in `tests/unit/engine.test.ts`.
   Engine changes need unit tests.
@@ -788,7 +788,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
 
 ## Store images
 Chrome Web Store promo tiles (440×280, 1400×560) and screenshots (1280×800) are Vue scenes in `promo/` that render
-the real UI (`src/ui/UnisonPanel.vue`) with mock state. The README shows transparent renders of both themes
+the real UI (`src/panel/UnisonPanel.vue`) with mock state. The README shows transparent renders of both themes
 from `docs/images/{dark,light}/` (`<picture>` by `prefers-color-scheme`), and its service pills under the description
 come from `docs/images/{dark,light}/services/`. `--docs` copies renders there, as mapped by `docsFolders` in
 `promo/scenes.ts`; `--docs` alone renders all of them in both themes.

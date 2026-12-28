@@ -5,7 +5,7 @@ import { ref } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { usePlayer } from '@/player/store/player'
-import VideoList from '@/ui/VideoList.vue'
+import VideoList from '@/ui/videos/VideoList.vue'
 
 /** The main video in the controls, opening the videos as the Unison popup shows them. */
 const emit = defineEmits<{ menu: [open: boolean] }>()

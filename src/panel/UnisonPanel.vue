@@ -19,10 +19,10 @@ import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { CHROME_WEB_STORE_URL, FIREFOX_ADDONS_URL, GITHUB_URL } from '@/lib/constants.ts'
 import { cn } from '@/lib/utils'
+import Tip from '@/ui/Tip.vue'
+import VideoList from '@/ui/videos/VideoList.vue'
 import CurrentTab from './CurrentTab.vue'
 import OpenPlayerButton from './OpenPlayerButton.vue'
-import Tip from './Tip.vue'
-import VideoList from './VideoList.vue'
 
 /** The Unison UI for a given view state; commands are emitted, not sent. */
 const props = defineProps<{ mode: 'popup' | 'sidepanel', state: ViewState | null }>()

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { UiMessage, ViewState } from '@/core/protocol'
-import UnisonPanel from '@/ui/UnisonPanel.vue'
+import UnisonPanel from '@/panel/UnisonPanel.vue'
 
 /** Enlarge the real UI independently of the browser fragments around it. */
 withDefaults(defineProps<{ state: ViewState, mode?: 'popup' | 'sidepanel', scale?: number }>(), {
