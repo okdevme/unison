@@ -83,6 +83,9 @@ content script (every frame) ── runtime messages ──► background (SyncE
   `timeline − offset`, and `offset === null` means "awaiting offset". In the UI, always say "Main video" /
   "Synced videos", never use reaction/movie wording. "Offset" is internal only: never show it in the UI. Use
   "Starts at" (or variants such as "Starts 1s later", "Start time", "Awaiting start").
+- `Hub` (`src/background/hub.ts`) routes messages and tab events, and owns what its parts read: `Bindings` finds the
+  participants' videos again, `Players` opens, closes and hands over players, `Highlights` outlines videos in their
+  pages, `viewState` (pure, `view.ts`) builds what the UI shows.
 - New UI actions go through four places: the `UiMessage` union in `src/core/protocol.ts`, `Hub.onUiMessage` in
   `src/background/hub.ts`, `send(...)` in `App.vue`, and the component emits
   (`VideoList.vue` → `ParticipantCard.vue` → `OffsetControl.vue`). Card buttons live in `src/ui/actions/`; each
@@ -107,9 +110,9 @@ content script (every frame) ── runtime messages ──► background (SyncE
   treats the video as past its range (status "Finished").
 - Content time, seeks, plays and pauses go through `Media` (`src/content/video/media.ts`): the element, or a page-world
   adapter (`src/content/page-world/page-media.ts`, MAIN-world content script, synchronous DOM-event protocol in
-  `src/core/page/media-protocol.ts`). Adapters (`src/content/page-world/adapters/`): Netflix (setting `currentTime` breaks it, M7375; its element plays a
-  "playgraph" with played ads stitched in, `PlaygraphClock`; API `netflix.appContext.state.playerApp.getAPI()
-  .videoPlayer`, times from timers that hidden tabs throttle), Disney+ (`disney-web-player` ancestor's `mediaPlayer`
+  `src/core/page/media-protocol.ts`). Adapters (`src/content/page-world/adapters/`): Netflix (setting `currentTime`
+  breaks it, M7375; its element plays a "playgraph" with played ads stitched in, `PlaygraphClock`; API
+  `netflix.appContext.state.playerApp.getAPI().videoPlayer`, times from timers that hidden tabs throttle), Disney+ (`disney-web-player` ancestor's `mediaPlayer`
   and `stateStore`; element timeline rebuilt per seek, `AnchoredClock` anchors at store updates), Avia/Paramount+
   (`video.player`: `contentTime`/`streamTime`/`isAd`, `PlaygraphClock`), Hulu (`DashPlayer.getSitePlayer()`,
   `getContentPlayerRef()` is a div around the video; element time is the content's) and `patched` (pages whose
