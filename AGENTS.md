@@ -72,10 +72,10 @@ content script (every frame) ── runtime messages ──► background (SyncE
   and side panel both mount `src/panel/App.vue`; the player tab mounts `src/player/PlayerApp.vue`.
 - Directories in `src/` follow where code runs, and group files by feature inside. `src/core` holds the shared contracts
   (`protocol.ts`, `types.ts`) and logic without extension APIs, by topic: it imports from nothing outside it.
-  `src/content/page-world` is installed in the pages' own (MAIN) world, `src/player/pictures/worker` runs in the player's
-  workers (the page uses `painter.ts` as well), `src/panel` is only for popup and side panel, `src/ui` is shared with the
-  player. Import with `./` from the same directory or below, otherwise with `@/`. Keep `components`, `composables`,
-  `hooks` and `utils` directories out of the top of `src/` for own code: WXT auto-imports from them.
+  `src/content/page-world` is installed in the pages' own (MAIN) world, `src/player/pictures/worker` runs in the
+  player's workers (the page uses `painter.ts` as well), `src/panel` is only for popup and side panel, `src/ui` is
+  shared with the player. Import with `./` from the same directory or below, otherwise with `@/`. Keep `components`,
+  `composables`, `hooks` and `utils` directories out of the top of `src/` for own code: WXT auto-imports from them.
 - `src/core/sync/engine.ts` (`SyncEngine`) is pure: time and side effects come only through its `io`
   (`now`/`apply`/`changed`). Unit tests drive it by mutating the module-level `now` in
   `tests/unit/core/sync/engine.test.ts`. Engine changes need unit tests.
@@ -106,21 +106,21 @@ content script (every frame) ── runtime messages ──► background (SyncE
 - Videos ending before the timeline does never reach their end (streaming players close or go on to the next episode
   then): the engine sends them `holdAt` (`SyncEngine.holdPoint`, `SYNC.holdMargin` before the end; null for the
   videos the timeline ends with) with commands, and again from `tick` when the timeline's end moves. The controller
-  pauses itself there (timer, plus each `timeupdate`) as a command of its own. From the hold point on, the engine
-  treats the video as past its range (status "Finished").
+  pauses itself there (`HoldPoint`: timer, plus each `timeupdate`) as a command of its own. From the hold point on, the
+  engine treats the video as past its range (status "Finished").
 - Content time, seeks, plays and pauses go through `Media` (`src/content/video/media.ts`): the element, or a page-world
   adapter (`src/content/page-world/page-media.ts`, MAIN-world content script, synchronous DOM-event protocol in
   `src/core/page/media-protocol.ts`). Adapters (`src/content/page-world/adapters/`): Netflix (setting `currentTime`
   breaks it, M7375; its element plays a "playgraph" with played ads stitched in, `PlaygraphClock`; API
-  `netflix.appContext.state.playerApp.getAPI().videoPlayer`, times from timers that hidden tabs throttle), Disney+ (`disney-web-player` ancestor's `mediaPlayer`
-  and `stateStore`; element timeline rebuilt per seek, `AnchoredClock` anchors at store updates), Avia/Paramount+
-  (`video.player`: `contentTime`/`streamTime`/`isAd`, `PlaygraphClock`), Hulu (`DashPlayer.getSitePlayer()`,
-  `getContentPlayerRef()` is a div around the video; element time is the content's) and `patched` (pages whose
-  element has own `play`/`pause`/`currentTime`, Apple TV: called in the MAIN world, which the isolated world bypasses).
-  Adapters with `state: () => null` only route commands. Plays through adapters can't see autoplay refusals:
-  `checkBlocked` infers them. Endless durations (Hulu, Disney elements) fall back to the page's timeline slider
-  (`src/content/video/timeline.ts`); caption/slider searches enter shadow roots (`src/content/page/shadow.ts`,
-  `chrome.dom` for closed ones).
+  `netflix.appContext.state.playerApp.getAPI().videoPlayer`, times from timers that hidden tabs throttle), Disney+
+  (`disney-web-player` ancestor's `mediaPlayer` and `stateStore`; element timeline rebuilt per seek, `AnchoredClock`
+  anchors at store updates), Avia/Paramount+ (`video.player`: `contentTime`/`streamTime`/`isAd`, `PlaygraphClock`), Hulu
+  (`DashPlayer.getSitePlayer()`, `getContentPlayerRef()` is a div around the video; element time is the content's) and
+  `patched` (pages whose element has own `play`/`pause`/`currentTime`, Apple TV: called in the MAIN world, which the
+  isolated world bypasses). Adapters with `state: () => null` only route commands. Plays through adapters can't see
+  autoplay refusals: `checkBlocked` infers them. Endless durations (Hulu, Disney elements) fall back to the page's
+  timeline slider (`src/content/video/timeline.ts`); caption/slider searches enter shadow roots
+  (`src/content/page/shadow.ts`, `chrome.dom` for closed ones).
 - Ads: `src/content/video/interruptions.ts` (page adapters, YouTube's `ad-showing`, visible ad labels/countdowns from
   `src/core/page/ad-labels.ts`, shorter duration; not for adapters that tell the content). Labels count only if seen
   with ancestors' opacity (Paramount+ fades its badge's container and keeps it) and while some video in the player plays
@@ -144,38 +144,38 @@ content script (every frame) ── runtime messages ──► background (SyncE
 - The hub is exposed as `globalThis.unison` in the service worker, which is handy for driving state in tests.
 - Unison Player (`src/player/`): `store/player.ts` is the store shared by player and edit mode (provided once, returned
   as `reactive`, so no `.value` through `usePlayer()`), put together from `arrangement.ts` (the shown layout and which
-  video is in which slot), `layout-actions.ts`, `memory.ts` (per main video, handover), `saved.ts` and `playback.ts`. Pictures: `src/player/pictures/mirror.ts` opens `MIRROR_PORT`
-  straight to the bound frame, `src/content/mirror/source.ts` answers with size and subtitles
-  (`src/content/page/subtitles.ts`) and the picture: as frames packed on the GPU (`RawSender`, Firefox and Chrome, see
-  below) where it can, otherwise as a WebRTC offer (`RtcSender`), which the rest of this paragraph is about. Its track comes from
-  `src/content/mirror/poll-frames.ts`: it polls `new VideoFrame(video)` every 4 ms (`src/content/ticks.ts`: a blob
-  worker's timer, as Chrome throttles a hidden silent page's own timers to one wake-up a second, which mirrored at 1 fps
-  until the tab was heard; where the page's CSP blocks the worker, even for content scripts (YouTube), the page's timer
-  plus ticks from the background over `TICKS_PORT`. Not from the player: drawing pictures delayed its timer by 16 ms or
-  more several times a second, which skipped frames at 60 fps) and
-  writes each frame once to a `MediaStreamTrackGenerator`, stamped by `FrameStamps` (`src/core/timing/stamps.ts`) from
-  its media time on the wall clock, and repeats it every 250 ms while paused, as copies drawn into a canvas (on some
-  machines Chrome passes a frame of the same decoded picture to the sender only once: a paused picture lost while the
-  connection came up, or its encoding was off, never came). Don't go back to `captureStream()` (now
-  only the fallback: Firefox, failed reads): it samples the element on a timer of its own (30 fps, or the rate it saw
-  at start), which repeated every 4th frame of a 24 fps film and repeated or skipped others near the film's rate. The
-  background is not involved in mirroring. Videos loaded from another origin without CORS (Streamable's CDN, in the
-  iframe Blind Wave embeds) can't be read (`SecurityError`, the `cross-origin` notice): `src/content/video/cors.ts`
-  probes the server with a CORS `fetch` (`credentials: 'omit'`) and, if it allows it, loads the element again as
-  `crossorigin="anonymous"` through `VideoController.reload`, which treats the reload as Unison's own (no user event,
-  no next episode, commands meanwhile applied once loaded) and puts back time, play state, rate and `preload`; once
-  per element and URL, back as it was if the load fails. Hidden tabs get no `requestAnimationFrame`, which froze page-drawn
-  subtitles (YouTube when muted, Vidstack players): while a mirror is open, the MAIN-world content script
-  `src/content/page-world/animation.ts` runs a hidden page's frame callbacks from a timer and on `timeupdate`. Each
-  `VideoTile` reports its device-pixel size (`Mirror.show`), the sink sends the largest as a `view`, and the source
-  sizes, prices and pauses its encoding with `encodingFor` (`src/core/pictures/encoding.ts`). Codecs are ranked
-  hardware-first via `mediaCapabilities.encodingInfo({ type: 'webrtc' })`. The player draws pictures into canvases
-  (`src/player/pictures/picture.ts`: `MediaStreamTrackProcessor` → `FrameSchedule` in `src/core/timing/pacing.ts` →
-  `drawImage` in the first `requestAnimationFrame` from when a frame is due), with `<video>` only as a fallback
-  (Firefox's `mozCaptureStream`). The processor's frames and the canvas (`transferControlToOffscreen`) go to a worker of
-  their own (`src/player/pictures/worker/track-worker.ts`), whose animation frames come on time whatever the player's
-  page does: painted by the page, 20 ms of other work every 100 ms put 31 % of the frames of a 24 fps film off its
-  6/7-refresh cadence, in the worker none, at the same CPU.
+  video is in which slot), `layout-actions.ts`, `memory.ts` (per main video, handover), `saved.ts` and `playback.ts`.
+  Pictures: `src/player/pictures/mirror.ts` opens `MIRROR_PORT` straight to the bound frame,
+  `src/content/mirror/source.ts` answers with size and subtitles (`src/content/page/subtitles.ts`) and the picture: as
+  frames packed on the GPU (`RawSender`, Firefox and Chrome, see below) where it can, otherwise as a WebRTC offer
+  (`RtcSender`), which the rest of this paragraph is about. Its track comes from `src/content/mirror/poll-frames.ts`: it
+  polls `new VideoFrame(video)` every 4 ms (`src/content/ticks.ts`: a blob worker's timer, as Chrome throttles a hidden
+  silent page's own timers to one wake-up a second, which mirrored at 1 fps until the tab was heard; where the page's
+  CSP blocks the worker, even for content scripts (YouTube), the page's timer plus ticks from the background over
+  `TICKS_PORT`. Not from the player: drawing pictures delayed its timer by 16 ms or more several times a second, which
+  skipped frames at 60 fps) and writes each frame once to a `MediaStreamTrackGenerator`, stamped by `FrameStamps`
+  (`src/core/timing/stamps.ts`) from its media time on the wall clock, and repeats it every 250 ms while paused, as
+  copies drawn into a canvas (on some machines Chrome passes a frame of the same decoded picture to the sender only
+  once: a paused picture lost while the connection came up, or its encoding was off, never came). Don't go back to
+  `captureStream()` (now only the fallback: Firefox, failed reads): it samples the element on a timer of its own (30
+  fps, or the rate it saw at start), which repeated every 4th frame of a 24 fps film and repeated or skipped others near
+  the film's rate. The background is not involved in mirroring. Videos loaded from another origin without CORS
+  (Streamable's CDN, in the iframe Blind Wave embeds) can't be read (`SecurityError`, the `cross-origin` notice):
+  `src/content/video/cors.ts` probes the server with a CORS `fetch` (`credentials: 'omit'`) and, if it allows it, loads
+  the element again as `crossorigin="anonymous"` through `VideoController.reload`, which treats the reload as Unison's
+  own (no user event, no next episode, commands meanwhile applied once loaded) and puts back time, play state, rate and
+  `preload`; once per element and URL, back as it was if the load fails. Hidden tabs get no `requestAnimationFrame`,
+  which froze page-drawn subtitles (YouTube when muted, Vidstack players): while a mirror is open, the MAIN-world
+  content script `src/content/page-world/animation.ts` runs a hidden page's frame callbacks from a timer and on
+  `timeupdate`. Each `VideoTile` reports its device-pixel size (`Mirror.show`), the sink sends the largest as a `view`,
+  and the source sizes, prices and pauses its encoding with `encodingFor` (`src/core/pictures/encoding.ts`). Codecs are
+  ranked hardware-first via `mediaCapabilities.encodingInfo({ type: 'webrtc' })`. The player draws pictures into
+  canvases (`src/player/pictures/picture.ts`: `MediaStreamTrackProcessor` → `FrameSchedule` in
+  `src/core/timing/pacing.ts` → `drawImage` in the first `requestAnimationFrame` from when a frame is due), with
+  `<video>` only as a fallback (Firefox's `mozCaptureStream`). The processor's frames and the canvas
+  (`transferControlToOffscreen`) go to a worker of their own (`src/player/pictures/worker/track-worker.ts`), whose
+  animation frames come on time whatever the player's page does: painted by the page, 20 ms of other work every 100 ms
+  put 31 % of the frames of a 24 fps film off its 6/7-refresh cadence, in the worker none, at the same CPU.
   `FrameSchedule` paces by the frames' RTP timestamps (`VideoFrame.metadata()`), not their arrivals, and holds them
   back by a lag covering the arrivals' spread (about 25 ms). Don't show pictures with `<video>` or a
   `MediaStreamTrackGenerator` in the player: with two or more WebRTC video sinks on screen, Chrome's viz

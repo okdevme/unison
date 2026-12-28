@@ -1,9 +1,12 @@
+import type { Resume } from './reload'
 import type { ApplyCommand, PlaybackReport, UserEvent, UserEventKind } from '@/core/types'
-import { ticks } from '@/content/ticks'
 import { matchesDuration } from '@/core/sync/candidates'
 import { PlaybackClock } from '@/core/timing/playback-clock'
+import { HoldPoint } from './hold'
 import { Interruptions, inUnisonPlayer } from './interruptions'
 import { Media } from './media'
+import { RateControl } from './rate-control'
+import { loadAgain, redirect } from './reload'
 
 /** How long an expected media event caused by Unison is waited for, ms. */
 const EXPECT_MS = 2000
@@ -42,10 +45,6 @@ const AD_MAX_DURATION = 180
 const PAGE_MOVE_MS = 1500
 /** A seek of Unison's under way that lands this close to a new command's target is not made again, s. */
 const RESEEK_MARGIN = 1
-/** How often a rate held for a time (`ApplyCommand.rateFor`) checks whether that time is over, ms. */
-const RATE_FOR_TICK_MS = 10
-/** How long the element may take to load its video again (`reload`), ms. */
-const RELOAD_MS = 10_000
 
 export interface ControllerHost {
   report: (report: PlaybackReport) => void
@@ -86,9 +85,9 @@ interface Settling {
 export class VideoController {
   readonly media: Media
   private readonly interruptions: Interruptions
-  private expect = { play: 0, pause: 0, seek: 0, rate: 0 }
-  private expectedRate = 1
-  private baseRate: number | null = null
+  private expect = { play: 0, pause: 0, seek: 0 }
+  private readonly rate: RateControl
+  private readonly hold: HoldPoint
   /** Between 'seeking' and 'seeked'; timeupdate fires in between with the new position. */
   private inSeek = false
   /** Where the element's seek handled last ('seeking') goes; null once it is there. */
@@ -96,10 +95,8 @@ export class VideoController {
   private waiting = false
   private blocked = false
   private awaitingStart = false
-  private rateLocked = false
   /** The element met encrypted media. */
   private encrypted = false
-  private lastRateSetAt = 0
   private lastReportAt = 0
   /** Last key or pointer press of the user in the page. */
   private lastPressAt = 0
@@ -114,16 +111,11 @@ export class VideoController {
   private settleTimer: ReturnType<typeof setTimeout> | null = null
   /** The element dropped its media: what it loads next may be another video. */
   private reloaded = false
-  /** Where the video is paused before it reaches its end (`ApplyCommand.holdAt`). */
-  private holdAt: number | null = null
-  private holdTimer: ReturnType<typeof setTimeout> | null = null
-  /** A rate held for a time (`ApplyCommand.rateFor`). */
-  private rateFor: { stop: () => void } | null = null
   /**
    * The element loads its video again for Unison (`reload`): where it is meant to be once it has, as of `at`, which
    * commands meanwhile move.
    */
-  private reloading: { time: number, at: number, paused: boolean, rate: number } | null = null
+  private reloading: Resume | null = null
   private sample = {
     time: 0,
     at: 0,
@@ -148,6 +140,8 @@ export class VideoController {
   ) {
     this.media = Media.of(video, true)
     this.interruptions = new Interruptions(this.media)
+    this.rate = new RateControl(video)
+    this.hold = new HoldPoint(this.media, () => this.playsOn(), () => this.pauseAtHold())
     const duration = this.media.duration
     this.expectedDuration = Number.isFinite(duration)
       ? duration
@@ -182,7 +176,7 @@ export class VideoController {
         return
       if (!this.inSeek)
         this.takeSample()
-      this.checkHold()
+      this.hold.check()
       if (Date.now() - this.lastReportAt >= REPORT_INTERVAL_MS)
         this.sendReport()
     })
@@ -219,13 +213,9 @@ export class VideoController {
 
   dispose(): void {
     this.abort.abort()
-    this.endRateFor()
     this.endSettling()
-    this.clearHoldTimer()
-    if (!this.rateLocked && this.baseRate !== null && Math.abs(this.video.playbackRate - this.baseRate) > 1e-3) {
-      // Drop drift correction, keep the base rate.
-      this.video.playbackRate = this.baseRate
-    }
+    this.hold.clear()
+    this.rate.dispose()
   }
 
   snapshot(): PlaybackReport {
@@ -262,7 +252,7 @@ export class VideoController {
       interrupted: this.interrupted(),
       blocked: this.blocked,
       ended: v.ended,
-      rateLocked: this.rateLocked,
+      rateLocked: this.rate.locked,
       volume: v.volume,
       muted: v.muted,
       protected: this.encrypted || !!v.mediaKeys,
@@ -288,22 +278,22 @@ export class VideoController {
   apply(cmd: ApplyCommand): void {
     const v = this.video
     if (cmd.holdAt !== undefined)
-      this.holdAt = cmd.holdAt
-    if (this.reloading)
-      return this.applyOnceLoaded(cmd)
+      this.hold.at = cmd.holdAt
+    if (this.reloading) {
+      // Applied once it has loaded.
+      if (cmd.baseRate !== undefined)
+        this.rate.base = cmd.baseRate
+      if (cmd.paused !== undefined && this.settling)
+        this.settling.paused = cmd.paused
+      return redirect(this.reloading, cmd)
+    }
     if (this.interrupted())
       return
     const now = Date.now()
     if (cmd.baseRate !== undefined)
-      this.baseRate = cmd.baseRate
-
-    if (cmd.rate !== undefined) {
-      // A new rate replaces a timed one.
-      this.endRateFor()
-      this.setRate(cmd.rate)
-      if (cmd.rateFor !== undefined && cmd.rateFor > 0 && !this.rateLocked)
-        this.startRateFor(now + cmd.rateFor)
-    }
+      this.rate.base = cmd.baseRate
+    if (cmd.rate !== undefined)
+      this.rate.command(cmd.rate, cmd.rateFor)
 
     let acted = false
     // Paused first: players resume a seek made while playing once they have the position (Hulu).
@@ -362,30 +352,7 @@ export class VideoController {
       this.startSettling(paused, true)
     else if (this.settling?.ours && cmd.paused !== undefined)
       this.settling.paused = cmd.paused
-    this.checkHold()
-  }
-
-  /** A command while the element loads its video again: applied once it has. */
-  private applyOnceLoaded(cmd: ApplyCommand): void {
-    const r = this.reloading!
-    const now = Date.now()
-    if (cmd.baseRate !== undefined)
-      this.baseRate = cmd.baseRate
-    if (cmd.rate !== undefined)
-      r.rate = cmd.rate
-    if (cmd.time !== undefined) {
-      r.time = cmd.time
-      r.at = cmd.at
-    }
-    else if (!r.paused) {
-      r.time += ((now - r.at) / 1000) * r.rate
-      r.at = now
-    }
-    if (cmd.paused !== undefined) {
-      r.paused = cmd.paused
-      if (this.settling)
-        this.settling.paused = cmd.paused
-    }
+    this.hold.check()
   }
 
   /**
@@ -406,34 +373,12 @@ export class VideoController {
     }
     this.expect.pause = now + EXPECT_MS
     this.startSettling(this.reloading.paused, true)
-    const preload = v.getAttribute('preload')
-    change(v)
-    // Loaded whether it plays or not: a paused video would show no picture of `preload="none"`.
-    v.preload = 'auto'
-    v.load()
-    const loaded = await new Promise<boolean>((resolve) => {
-      const done = new AbortController()
-      const signal = AbortSignal.any([
-        done.signal,
-        this.abort.signal,
-        AbortSignal.timeout(RELOAD_MS),
-      ])
-      const finish = (ok: boolean) => {
-        resolve(ok)
-        done.abort()
-      }
-      v.addEventListener('loadedmetadata', () => finish(true), { signal })
-      v.addEventListener('error', () => finish(false), { signal })
-      signal.addEventListener('abort', () => finish(false))
-    })
-    if (preload === null)
-      v.removeAttribute('preload')
-    else v.setAttribute('preload', preload)
+    const loaded = await loadAgain(v, change, this.abort.signal)
     const r = this.reloading
     this.reloading = null
     if (this.abort.signal.aborted)
       return loaded
-    this.setRate(r.rate)
+    this.rate.set(r.rate)
     this.apply({
       at: r.at,
       time: r.time,
@@ -444,71 +389,14 @@ export class VideoController {
     return loaded
   }
 
-  private setRate(rate: number): void {
+  private playsOn(): boolean {
     const v = this.video
-    if (!this.rateLocked && Math.abs(v.playbackRate - rate) > 1e-3) {
-      const now = Date.now()
-      this.expect.rate = now + EXPECT_MS
-      this.expectedRate = rate
-      this.lastRateSetAt = now
-      v.playbackRate = rate
-    }
-    else {
-      this.expectedRate = rate
-    }
+    return !this.abort.signal.aborted && !v.paused && !v.seeking && !this.media.seeking
+      && !this.intendedPaused() && !this.interrupted()
   }
 
-  // ---------------------------------------------------------------- rate for
-
-  /**
-   * Goes back to the base rate at `until` (`ApplyCommand.rateFor`). Ticks keep time in hidden tabs too, whose own
-   * timers fire once a second, which would carry the video too far.
-   */
-  private startRateFor(until: number): void {
-    this.rateFor = ticks(RATE_FOR_TICK_MS, () => {
-      if (Date.now() < until)
-        return
-      this.endRateFor()
-      this.setRate(this.baseRate ?? 1)
-    })
-  }
-
-  /** Stops waiting to go back to the base rate, keeping the rate as it is. */
-  private endRateFor(): void {
-    this.rateFor?.stop()
-    this.rateFor = null
-  }
-
-  // -------------------------------------------------------------------- hold
-
-  private clearHoldTimer(): void {
-    if (this.holdTimer !== null)
-      clearTimeout(this.holdTimer)
-    this.holdTimer = null
-  }
-
-  /**
-   * Pauses a playing video at its hold point, before it reaches its end: players close, or go on to the next episode,
-   * once their video ended. Timed to the point, and checked on each 'timeupdate' too, as hidden tabs' timers may run
-   * late. A pause of Unison's, which the player settles in.
-   */
-  private checkHold(): void {
-    this.clearHoldTimer()
-    const at = this.holdAt
-    const v = this.video
-    if (at === null || this.abort.signal.aborted || v.paused || v.seeking || this.media.seeking
-      || this.intendedPaused() || this.interrupted()) {
-      return
-    }
-    const remaining = at - this.media.time
-    if (remaining > 0) {
-      const rate = Math.max(0.1, v.playbackRate)
-      this.holdTimer = setTimeout(() => {
-        this.holdTimer = null
-        this.checkHold()
-      }, (remaining / rate) * 1000)
-      return
-    }
+  /** Pauses at the hold point: a pause of Unison's, which the player settles in. */
+  private pauseAtHold(): void {
     this.expect.pause = Date.now() + EXPECT_MS
     this.awaitingStart = false
     this.media.pause()
@@ -850,7 +738,7 @@ export class VideoController {
     else {
       this.sendReport()
     }
-    this.checkHold()
+    this.hold.check()
   }
 
   private onPause(): void {
@@ -964,29 +852,16 @@ export class VideoController {
       this.checkSettling()
     }
     this.sendReport()
-    this.checkHold()
+    this.hold.check()
   }
 
   private onRateChange(): void {
     // Loading again puts the default rate back: the rate is set again once loaded.
     if (this.reloading)
       return
-    const rate = this.video.playbackRate
-    const now = Date.now()
-    this.checkHold()
-    // Several commands may change the rate at once: each of their events shows the last rate.
-    if (this.expect.rate > now && Math.abs(rate - this.expectedRate) < 1e-3)
+    this.hold.check()
+    if (!this.rate.changed())
       return this.sendReport()
-    if (now - this.lastRateSetAt < EXPECT_MS && Math.abs(rate - this.expectedRate) > 1e-3) {
-      // The site reverted our rate change: stop touching playbackRate on this element.
-      this.rateLocked = true
-      this.expect.rate = 0
-      return this.sendReport()
-    }
-    // The user's rate: kept.
-    this.endRateFor()
-    this.expectedRate = rate
-    this.baseRate = rate
     this.emit('rate')
   }
 }
