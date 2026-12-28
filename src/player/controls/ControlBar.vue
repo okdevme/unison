@@ -3,13 +3,13 @@ import { Captions, CaptionsOff, Maximize, Minimize, Pause, Play, RotateCcw } fro
 import { computed } from 'vue'
 import { Button } from '@/components/ui/button'
 import { formatTime } from '@/lib/time'
+import { useShortcut } from '@/player/composables/useShortcut'
+import { usePlayerFullscreen } from '@/player/embed'
+import { usePlayer } from '@/player/store/player'
 import Tip from '@/ui/Tip.vue'
-import { usePlayerFullscreen } from './embed'
 import LayoutSelect from './LayoutSelect.vue'
-import { usePlayer } from './player'
 import SpeedMenu from './SpeedMenu.vue'
 import Timeline from './Timeline.vue'
-import { useShortcut } from './useShortcut'
 import VideoMenu from './VideoMenu.vue'
 
 /** Player controls: playback on the left, the view and layouts on the right. */

@@ -1,6 +1,6 @@
 import type { CopyClock, CopyOp } from '@/core/copy/protocol'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CopyPicture } from '@/player/copy'
+import { CopyPicture } from '@/player/pictures/copy-picture'
 
 /** A video element that plays, seeks and shows pictures by the test's clock. */
 class FakeVideo extends EventTarget {

@@ -2,8 +2,8 @@
 import type { TipProps } from '@/ui/Tip.vue'
 import { computed, ref } from 'vue'
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card'
+import { AUTO, usePlayer } from '@/player/store/player'
 import Tip from '@/ui/Tip.vue'
-import { AUTO, usePlayer } from './player'
 import SaveActions from './SaveActions.vue'
 
 /** Hovering what shows an unsaved layout tells what is unsaved and offers to save it. */

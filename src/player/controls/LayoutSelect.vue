@@ -6,13 +6,13 @@ import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/compon
 import { Separator } from '@/components/ui/separator'
 import { aspectLabel } from '@/core/layout/layout'
 import { cn } from '@/lib/utils'
+import { useShortcut } from '@/player/composables/useShortcut'
+import LayoutPreview from '@/player/layouts/LayoutPreview.vue'
+import PendingHover from '@/player/layouts/PendingHover.vue'
+import SlotList from '@/player/layouts/SlotList.vue'
+import { AUTO, usePlayer } from '@/player/store/player'
 import PlayToggle from '@/ui/actions/PlayToggle.vue'
 import Tip from '@/ui/Tip.vue'
-import LayoutPreview from './LayoutPreview.vue'
-import PendingHover from './PendingHover.vue'
-import { AUTO, usePlayer } from './player'
-import SlotList from './SlotList.vue'
-import { useShortcut } from './useShortcut'
 
 /** The shown layout, a popover to pick another one and arrange its slots, and the way into the editor. */
 const emit = defineEmits<{ menu: [open: boolean] }>()

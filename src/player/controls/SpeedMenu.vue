@@ -9,9 +9,9 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { useShortcut } from '@/player/composables/useShortcut'
+import { SPEEDS, usePlayer } from '@/player/store/player'
 import Tip from '@/ui/Tip.vue'
-import { SPEEDS, usePlayer } from './player'
-import { useShortcut } from './useShortcut'
 
 const emit = defineEmits<{ menu: [open: boolean] }>()
 

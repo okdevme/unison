@@ -9,7 +9,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Kbd } from '@/components/ui/kbd'
-import { useEmbed } from './embed'
+import { useEmbed } from '@/player/embed'
 
 const emit = defineEmits<{ close: [] }>()
 

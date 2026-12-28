@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AspectRequest } from './dialogs'
+import type { AspectRequest } from '@/player/store/dialogs'
 import { computed, ref } from 'vue'
 import { Button } from '@/components/ui/button'
 import {

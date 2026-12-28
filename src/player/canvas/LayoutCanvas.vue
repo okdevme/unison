@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import type { SlotView } from './player'
 import type { Guide, Handle, LayoutData, Rect, Size } from '@/core/layout/layout'
+import type { SlotView } from '@/player/store/player'
 import { useElementSize } from '@vueuse/core'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { fit, isFull, ratio, snapMove, snapResize, snapTargets, toPx, toUnit } from '@/core/layout/layout'
 import { onPixels } from '@/core/layout/stage'
 import { cn } from '@/lib/utils'
-import { useStage } from './stage'
+import { useStage } from '@/player/pictures/useStage'
 
 /**
  * A layout fitted into the available space, with its slots moved and resized by dragging. Edges and centers snap to

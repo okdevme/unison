@@ -1,6 +1,6 @@
 import { useMutationObserver } from '@vueuse/core'
 import { ref } from 'vue'
-import { useEmbed } from './embed'
+import { useEmbed } from '@/player/embed'
 
 /**
  * Whether a menu or popover is open. Menus render into the body and handle their keys (Escape, Space, typing) on the window,

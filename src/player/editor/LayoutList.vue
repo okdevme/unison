@@ -3,10 +3,10 @@ import { Plus, Search } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useSortable } from '@/player/composables/useSortable'
+import { AUTO, usePlayer } from '@/player/store/player'
 import Tip from '@/ui/Tip.vue'
 import LayoutCard from './LayoutCard.vue'
-import { AUTO, usePlayer } from './player'
-import { useSortable } from './useSortable'
 
 /** Every layout, Auto first. The user's layouts can be filtered and reordered by dragging. */
 const player = usePlayer()

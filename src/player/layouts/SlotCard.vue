@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import type { CSSProperties } from 'vue'
-import type { SlotRow } from './player'
+import type { SlotRow } from '@/player/store/player'
 import { GripVertical, Plus } from '@lucide/vue'
 import { computed } from 'vue'
 import { Button } from '@/components/ui/button'
 import { MAX_SLOTS } from '@/core/layout/layout'
 import { cn } from '@/lib/utils'
+import { useEmbed } from '@/player/embed'
+import { usePlayer } from '@/player/store/player'
 import ParticipantCard from '@/ui/ParticipantCard.vue'
 import Tip from '@/ui/Tip.vue'
-import { useEmbed } from './embed'
-import { usePlayer } from './player'
 
 /**
  * A slot with its video, or a video without a slot. The number turns into the handle that moves the slot, the video

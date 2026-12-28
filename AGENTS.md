@@ -133,7 +133,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
   feature: the "own controls" tests cover it for each player kind.
 - The hub is exposed as `globalThis.unison` in the service worker, which is handy for driving state in tests.
 - Unison Player (`src/player/`): `player.ts` is the store shared by player and edit mode (provided once, returned as
-  `reactive`, so no `.value` through `usePlayer()`). Pictures: `src/player/mirror.ts` opens `MIRROR_PORT` straight to
+  `reactive`, so no `.value` through `usePlayer()`). Pictures: `src/player/pictures/mirror.ts` opens `MIRROR_PORT` straight to
   the bound frame, `src/content/mirror/source.ts` answers with size and subtitles (`src/content/page/subtitles.ts`) and the
   picture: as frames packed on the GPU (`RawSender`, Firefox and Chrome, see below) where it can, otherwise as a
   WebRTC offer, which the rest of this paragraph is about. Its track comes from `src/content/mirror/poll-frames.ts`: it polls
@@ -159,10 +159,10 @@ content script (every frame) ── runtime messages ──► background (SyncE
   reports its device-pixel size (`Mirror.show`), the sink sends the largest as a `view`, and the source sizes, prices
   and pauses its encoding with `encodingFor` (`src/core/pictures/encoding.ts`). Codecs are ranked hardware-first via
   `mediaCapabilities.encodingInfo({ type: 'webrtc' })`. The player draws pictures into canvases
-  (`src/player/picture.ts`: `MediaStreamTrackProcessor` → `FrameSchedule` in `src/core/timing/pacing.ts` → `drawImage` in the
+  (`src/player/pictures/picture.ts`: `MediaStreamTrackProcessor` → `FrameSchedule` in `src/core/timing/pacing.ts` → `drawImage` in the
   first `requestAnimationFrame` from when a frame is due), with `<video>` only as a fallback (Firefox's
   `mozCaptureStream`). The processor's frames and the canvas (`transferControlToOffscreen`) go to a worker of their
-  own (`src/player/track-worker.ts`), whose animation frames come on time whatever the player's page does: painted by
+  own (`src/player/pictures/worker/track-worker.ts`), whose animation frames come on time whatever the player's page does: painted by
   the page, 20 ms of other work every 100 ms put 31 % of the frames of a 24 fps film off its 6/7-refresh cadence, in
   the worker none, at the same CPU.
   `FrameSchedule` paces by the frames' RTP timestamps (`VideoFrame.metadata()`), not their arrivals, and holds them
@@ -173,7 +173,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
   back to software, and recreating hardware encoders often can kill the page's own decoder (`PIPELINE_ERROR_DECODE`,
   keyed mutex).
 - **Copies of videos (Firefox).** Where it can, the player shows a video of 1440p or more by playing it once more, muted and
-  in step with the tab's (`CopyPicture`, `src/player/copy.ts`), instead of having its pictures sent. Firefox shows that like
+  in step with the tab's (`CopyPicture`, `src/player/pictures/copy-picture.ts`), instead of having its pictures sent. Firefox shows that like
   any other video, and stops decoding the tab's after 10 s in the background (`media.suspend-background-video`): what is
   written below about its decoder doesn't apply then.
   - Videos fed through Media Source Extensions (YouTube and most other sites) get the same data as the page's:
@@ -215,7 +215,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
     installed, files in private windows, and all in the page player, which can't reach the hub the port comes through.
 - Otherwise Firefox (no `MediaStreamTrackGenerator`/`MediaStreamTrackProcessor`) sends no WebRTC and runs no video encoder:
   `RawSender` (`src/content/mirror/raw-sender.ts`) sends each frame once, at the size shown, in a `RawFormat` (`src/core/pictures/encoding.ts`,
-  BT.709 limited, laid out by `rawLayout`) the player named in `start` (`rawFormats()` in `src/player/picture.ts`):
+  BT.709 limited, laid out by `rawLayout`) the player named in `start` (`rawFormats()` in `src/player/pictures/picture.ts`):
   `rgtc` (luma in BC4 blocks, chroma in BC5, 0.75 bytes a pixel) where the player's WebGL 2 has
   `EXT_texture_compression_rgtc`, else `i420` (1.5 bytes). Each tick it checks `totalVideoFrames` (a hidden tab's own
   timers are throttled: same `ticks()` as Chrome) and takes a frame when it moved. `FrameGrabber`
@@ -263,7 +263,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
   page's process, on its main thread, and posting a frame to another process copies it there (3 to 4 ms a 1440p I420
   frame): a worker of the relay (`src/entrypoints/relay/worker.ts`) owns the port, the frames are moved to it for
   nothing. The player (`relayPort` in
-  `src/player/frames.ts`) offers that port to a shared worker (`public/frames-hub.js`, plain JS at a fixed URL) under
+  `src/player/pictures/relay-port.ts`) offers that port to a shared worker (`public/frames-hub.js`, plain JS at a fixed URL) under
   a token it sends in `start`; the relay claims it with the token in its address. Extension frames in web pages get
   no `getBackgroundPage`/`getViews`, hence the hub. The tab announces the relay (`relay` event) with its first frame;
   frames go over the port until the relay loaded, and for good if 3 frames sent through it in 2 s got no
@@ -367,7 +367,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
     other, and now and then pictures fall due right at a refresh. Going by that alone, they slipped back and forth for a
     moment, losing one each time (simulated with 0.15 ms of noise: 11.7 a minute at 60 Hz, 2.9 can't be avoided). So `Painter`
     keeps to its step until they are due clearly past it (`IN_STEP`, `SLIP_MS`): 2.8 a minute.
-  - The stage (`showOnStage`, `src/player/stage.ts`, `src/player/stage-screen.ts`): with two or more
+  - The stage (`showOnStage`, `src/player/pictures/useStage.ts`, `src/player/pictures/worker/stage-screen.ts`): with two or more
     pictures, one canvas under the tiles shows them all, drawn by the pictures' worker. In canvases of their own, two
     pictures drawn at once still reached the screen a refresh apart now and then (0 to 24 times in 40 s, 40 in 12,134
     pictures; none in 12,128 on the stage), as Chrome's compositor takes each canvas for a source of its own. Details
@@ -396,7 +396,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
   canvases invisible. A picture that leaves the stage goes back to its canvas the same way, and the stage keeps showing
   it until the page switched. The own canvases stay for a single picture (handing a bitmap over costs no drawing),
   WebRTC and the page player.
-  - `BitmapStage` draws bitmaps, `PackedStage` (`src/player/packed.ts`) packed frames (Firefox, Chrome without a GPU):
+  - `BitmapStage` draws bitmaps, `PackedStage` (`src/player/pictures/worker/packed.ts`) packed frames (Firefox, Chrome without a GPU):
     these are uploaded to the stage's own WebGL context while it shows them. Contexts share no textures, so the latest
     frame's bytes are kept, to be uploaded again when its picture moves to the stage or back.
   - As the stage is below all tiles, slots are cut out (`cutOut`, a `clip-path`) where a picture on the stage covers
@@ -541,7 +541,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
     with the one before staying up for two refreshes, more and more often for 8 s until both videos slipped by a picture,
     twice. A player with 3 sets left does just that in a simulation, but 44 logged runs of that build never had fewer than 5.
     Since then, 45 runs of 40 s lost 0.03 % more pictures than can't be avoided (plain pages 0.05), always of both videos.
-  - `SteadyFrames` (`src/player/steady-frames.ts`): a worker gets its animation frames through the parent's background
+  - `SteadyFrames` (`src/player/pictures/worker/steady-frames.ts`): a worker gets its animation frames through the parent's background
     thread, which passes the frames' messages too, so a fifth of them came 3 to 6 ms late. A timer runs those. Its ticks
     follow the times the browser tells: Firefox's clock slips by 2 ms every other second in one of five runs or so.
     Timers going on from the ticks they ran themselves stayed off the screen's ticks from then on, and the shortest time
@@ -562,7 +562,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
   - The bytes of packed frames are freed as soon as they are done with (`PackedFrame.close`): left to garbage collection, 200
     MB a second had Firefox stop the worker for that three times a second, for up to 7 ms. With the pictures due then,
     30 of 4,800 were lost at 144 Hz (logged), 4 without.
-  - The pulse (`setPulse`, `src/player/pulse.ts`): while a video of 40 fps or more leaves refreshes of the screen without a
+  - The pulse (`setPulse`, `src/player/pictures/pulse.ts`): while a video of 40 fps or more leaves refreshes of the screen without a
     change, a dot of 2 × 2 pixels changes at every refresh. Changes of a page take one or two refreshes to the screen, by
     whether Windows' compositor was at work just before. Next to a program capturing the screen every 33 ms (GDI's `BitBlt`,
     as programs for ambient light do), every other picture came a refresh sooner in stretches of 1.6 s: a jitter of 2.9 ms at 120
@@ -586,14 +586,14 @@ content script (every frame) ── runtime messages ──► background (SyncE
   and a 2560 × 1440 player, screen sampling missed 1 number in 18 s on Chrome and 3–19 in 20 s on Firefox.
   The worker can draw pictures that screen sampling misses. Check for an overlapping window even if the browser
   reports focus. With both real Firefox tabs hidden, moving areas of both pictures measured 24 changes/s.
-- The player shows the frames with `RawPicture` (`src/player/picture.ts`) and its worker (`raw-worker.ts`),
+- The player shows the frames with `RawPicture` (`src/player/pictures/picture.ts`) and its worker (`raw-worker.ts`),
   which gets the relay's port itself: each frame is uploaded to WebGL textures before it is due (one set of planes per
   frame waiting, so showing one is only a draw), converted on the GPU and paced by the shared `Painter`
-  (`src/player/painter.ts`) in the worker's own animation frames. Nothing is read back. All pictures of a page share the
+  (`src/player/pictures/worker/painter.ts`) in the worker's own animation frames. Nothing is read back. All pictures of a page share the
   worker (`showInWorker`).
-- A hidden player (`document.hidden`) reports empty views (`useMirrors` in `src/player/mirror.ts`): tabs stop sending
+- A hidden player (`document.hidden`) reports empty views (`useMirrors` in `src/player/pictures/mirror.ts`): tabs stop sending
   (Chrome: encoding) once the shrink delay passed, and start again at once when it shows.
-- The player's playhead (`usePlayhead` in `src/player/player.ts`) moves in steps on a timer: by a device pixel of a
+- The player's playhead (`usePlayhead` in `src/player/store/player.ts`) moves in steps on a timer: by a device pixel of a
   timeline as wide as the window, or a second, and at most 4 times a second, and rests while the controls are hidden
   (see above; `aria-valuenow` rests with it). Moved in every animation frame, it repainted the whole player at the
   screen's rate (165 Hz), which cost Firefox about 2 % of a 12-thread CPU. Seek from `player.now()`, the exact position,
@@ -616,7 +616,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
   accessibility snapshot.
 - The page player's pictures: in Chrome and Firefox each mirrored picture sent as frames uses an extension iframe
   (`frames.html`, web-accessible; `FramesHost`
-  in `src/player/frames-host.ts`), which runs `raw-worker.ts` on a canvas of its own and takes the frames from the hub
+  in `src/player/pictures/frames-host.ts`), which runs `raw-worker.ts` on a canvas of its own and takes the frames from the hub
   under the picture's token itself: content scripts can't start the extension's workers (a worker URL resolves against
   the page) nor reach its shared worker. Don't hand the page player's canvas to such a frame's worker instead
   (`transferControlToOffscreen` and `postMessage`): Firefox drew it, but showed the new pictures only while the page
@@ -637,7 +637,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
   `state` (`restore`, via `storage.session`). Protected videos: `PlaybackReport.protected` (`mediaKeys` or
   `encrypted`), kept as `ParticipantRecord.protected`. e2e: `?drm=1` sets Clear Key media keys on the fixture.
 - Layout geometry, snapping and slot bookkeeping are pure in `src/core/layout/layout.ts`; saved layouts, drafts and undo
-  live in `src/player/library.ts`. Both are unit-tested. `order[i]` is the video of slot i (null = empty slot):
+  live in `src/player/store/library.ts`. Both are unit-tested. `order[i]` is the video of slot i (null = empty slot):
   edits of the shown layout remap it by slot id (`remapOrder`), switching layouts keeps the indexes. Auto slots
   have ids `auto:<participantId>`; changing Auto first clones it into a new unsaved layout.
 
@@ -693,7 +693,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
   `title` attributes. Wrap disabled buttons in a `<span>`, otherwise the tooltip never fires.
 - Never put a `DropdownMenuTrigger` inside a `Tip` or `HoverCardTrigger`: the menu injects their popper and opens
   off-screen. Put the `Tip`/hover card around a `<span>` holding the whole `DropdownMenu`.
-- Player shortcuts are declared with TanStack `defineAppHotkeys` in `src/player/hotkeys.ts`; show them with
+- Player shortcuts are declared with TanStack `defineAppHotkeys` in `src/player/composables/hotkeys.ts`; show them with
   `useShortcut()` (`<Tip :shortcut>`, `DropdownMenuShortcut`). Reka menus handle keys on `window`, after the
   document listeners, so player shortcuts pause while a menu is open (`useMenuOpen`); dialogs get an exclusive
   `HotkeysProvider` scope in `PlayerRoot.vue`.
@@ -805,7 +805,7 @@ pnpm promo:render --docs           # every README image (docsFolders), both them
 - Texts, titles, times, offsets and the player's saved layout: `promo/content.ts`. UI states per step and the
   player's storage: `promo/states.ts`.
 - The player scene shows the real `PlayerApp` in an iframe (`promo/player.html`). `promo/vite.config.ts` swaps
-  `wxt/browser`, `src/player/mirror.ts` and `src/player/picture.ts` for `promo/mocks/` (fixed state, in-memory
+  `wxt/browser`, `src/player/pictures/mirror.ts` and `src/player/pictures/picture.ts` for `promo/mocks/` (fixed state, in-memory
   storage, stills as pictures): keep the mocks in step with those modules' exports. The page is laid out at
   `playerStage` (`promo/content.ts`, 16:9) and scaled down, and `promo/player.ts` hides the control bar's video menu,
   too wide for it. The page sets `data-ready` once its pictures show; the renderer waits for it. Code shown in the

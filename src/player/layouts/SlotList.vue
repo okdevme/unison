@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import type { SlotRow } from './player'
+import type { SlotRow } from '@/player/store/player'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { cn } from '@/lib/utils'
-import { usePlayer } from './player'
+import { useDropDrag } from '@/player/composables/useDropDrag'
+import { useSortable } from '@/player/composables/useSortable'
+import { usePlayer } from '@/player/store/player'
 import SlotCard from './SlotCard.vue'
-import { useDropDrag } from './useDropDrag'
-import { useSortable } from './useSortable'
 
 /**
  * The slots of the shown layout and the videos without one. A slot is moved by its number between the others, which

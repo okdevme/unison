@@ -2,8 +2,8 @@
 import { HotkeysProvider } from '@tanstack/vue-hotkeys'
 import { ConfigProvider } from 'reka-ui'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { playerHotkeys } from './composables/hotkeys'
 import { useEmbed } from './embed'
-import { playerHotkeys } from './hotkeys'
 import PlayerRoot from './PlayerRoot.vue'
 
 // In a page (page player), keys are taken where the player is: the page has its own shortcuts on the document, and

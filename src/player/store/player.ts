@@ -1,9 +1,9 @@
 import type { InjectionKey } from 'vue'
-import type { Mirror } from './mirror'
 import type { PlayerPrefs } from './storage'
 import type { Aspect, Layout, LayoutData, Order, Rect, Size, Slot } from '@/core/layout/layout'
 import type { MirrorIssue, ParticipantView, PlayerHandoff, UiMessage, ViewState } from '@/core/protocol'
 import type { ParticipantStatus } from '@/core/types'
+import type { Mirror } from '@/player/pictures/mirror'
 import { useDebounceFn, useWindowSize } from '@vueuse/core'
 import { computed, inject, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue'
 import {
@@ -22,11 +22,11 @@ import {
   toUnit,
   untitledName,
 } from '@/core/layout/layout'
+import { useEmbed } from '@/player/embed'
+import { useMirrors } from '@/player/pictures/mirror'
 import { useUnison } from '@/ui/useUnison'
 import { createDialogs } from './dialogs'
-import { useEmbed } from './embed'
 import { LayoutLibrary } from './library'
-import { useMirrors } from './mirror'
 import { loadLayouts, loadPrefs, saveLayouts, savePrefs, watchLayouts } from './storage'
 
 /** Id of the automatic layout. */

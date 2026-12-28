@@ -1,15 +1,15 @@
 <script setup lang="ts">
-import type { SlotView } from './player'
 import type { Rect } from '@/core/layout/layout'
+import type { SlotView } from '@/player/store/player'
 import { Eye, EyeOff, Maximize2 } from '@lucide/vue'
 import { useElementSize } from '@vueuse/core'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { Button } from '@/components/ui/button'
 import { isFull } from '@/core/layout/layout'
+import { usePlayer } from '@/player/store/player'
 import PlayToggle from '@/ui/actions/PlayToggle.vue'
 import ParticipantCard from '@/ui/ParticipantCard.vue'
 import Tip from '@/ui/Tip.vue'
-import { usePlayer } from './player'
 
 /** The card of a hovered video with what can be done to it, kept clear of the player controls. */
 const props = defineProps<{

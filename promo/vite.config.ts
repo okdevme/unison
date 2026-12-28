@@ -14,11 +14,11 @@ const mock = (name: string) => fileURLToPath(new URL(`./mocks/${name}.ts`, impor
 function mocks(): Plugin {
   const players = new Map([
     [
-      `${src}player/mirror.ts`,
+      `${src}player/pictures/mirror.ts`,
       mock('mirror'),
     ],
     [
-      `${src}player/picture.ts`,
+      `${src}player/pictures/picture.ts`,
       mock('picture'),
     ],
   ])
@@ -28,7 +28,8 @@ function mocks(): Plugin {
     async resolveId(id, importer, options) {
       if (id === 'wxt/browser' && importer !== mock('browser'))
         return mock('browser')
-      if (!id.startsWith('.') && !id.startsWith('@/'))
+      // Vite has already turned `@/` into the path of `src/`.
+      if (!id.startsWith('.') && !id.startsWith(src))
         return null
       const resolved = await this.resolve(id, importer, { ...options, skipSelf: true })
       return (resolved && players.get(resolved.id)) ?? null

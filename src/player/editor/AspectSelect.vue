@@ -12,8 +12,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { ASPECT_PRESETS, aspectLabel, sameAspect } from '@/core/layout/layout'
+import { usePlayer } from '@/player/store/player'
 import Tip from '@/ui/Tip.vue'
-import { usePlayer } from './player'
 
 /** Shape of the layout canvas: popular ratios, the screen's, or any. */
 const player = usePlayer()

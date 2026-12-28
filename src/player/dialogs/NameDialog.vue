@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { NameRequest } from './dialogs'
+import type { NameRequest } from '@/player/store/dialogs'
 import { ref } from 'vue'
 import { Button } from '@/components/ui/button'
 import {

@@ -1,17 +1,17 @@
 <script setup lang="ts">
-import type { PlayerHotkey } from './hotkeys'
+import type { PlayerHotkey } from './composables/hotkeys'
 import { HotkeysProvider, useAppHotkeys, useHotkeys } from '@tanstack/vue-hotkeys'
 import { useEventListener } from '@vueuse/core'
 import { ref } from 'vue'
-import AspectDialog from './AspectDialog.vue'
-import ConfirmDialog from './ConfirmDialog.vue'
-import EditMode from './EditMode.vue'
+import { useMenuOpen } from './composables/useMenuOpen'
+import AspectDialog from './dialogs/AspectDialog.vue'
+import ConfirmDialog from './dialogs/ConfirmDialog.vue'
+import NameDialog from './dialogs/NameDialog.vue'
+import ShortcutsDialog from './dialogs/ShortcutsDialog.vue'
+import EditMode from './editor/EditMode.vue'
 import { usePlayerFullscreen } from './embed'
-import NameDialog from './NameDialog.vue'
-import { providePlayer } from './player'
 import PlayerMode from './PlayerMode.vue'
-import ShortcutsDialog from './ShortcutsDialog.vue'
-import { useMenuOpen } from './useMenuOpen'
+import { providePlayer } from './store/player'
 
 const player = providePlayer()
 const hotkeys = useAppHotkeys()

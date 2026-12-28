@@ -2,9 +2,9 @@
 import { Plus, X } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { MAX_SLOTS } from '@/core/layout/layout'
+import SlotList from '@/player/layouts/SlotList.vue'
+import { usePlayer } from '@/player/store/player'
 import Tip from '@/ui/Tip.vue'
-import { usePlayer } from './player'
-import SlotList from './SlotList.vue'
 
 /** The slots of the edited layout from the bottom-most to the top-most, and a way to add one. */
 const player = usePlayer()

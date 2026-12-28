@@ -1,6 +1,6 @@
 import type { Layout, LayoutData } from '@/core/layout/layout'
 import { describe, expect, it } from 'vitest'
-import { LayoutLibrary } from '@/player/library'
+import { LayoutLibrary } from '@/player/store/library'
 
 const full = { x: 0, y: 0, w: 1, h: 1 }
 const corner = { x: 0.6, y: 0.6, w: 0.3, h: 0.3 }

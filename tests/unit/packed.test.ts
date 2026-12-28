@@ -1,8 +1,8 @@
 import type { RawFrame } from '@/content/mirror/frame-relay'
-import type { PackedCanvas } from '@/player/packed'
+import type { PackedCanvas } from '@/player/pictures/worker/packed'
 import { describe, expect, it } from 'vitest'
 import { rawLayout } from '@/core/pictures/encoding'
-import { PackedFrame, Uploads } from '@/player/packed'
+import { PackedFrame, Uploads } from '@/player/pictures/worker/packed'
 
 /** A canvas whose WebGL only counts its textures. */
 function fakeCanvas() {

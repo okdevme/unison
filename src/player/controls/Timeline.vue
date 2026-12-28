@@ -3,8 +3,8 @@ import { useElementSize } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
 import { formatTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
+import { usePlayer } from '@/player/store/player'
 import { laneColor } from './colors'
-import { usePlayer } from './player'
 
 /** The shared timeline with a lane per video showing where it plays. Hovering tells every video's position. */
 const player = usePlayer()

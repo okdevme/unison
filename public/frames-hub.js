@@ -1,5 +1,5 @@
 // Introduces each Unison Player picture (`offer`, with the port its frames go to) to the frame relaying them from the
-// video's tab (`claim`), by a token only those two know. See `src/player/frames.ts`.
+// video's tab (`claim`), by a token only those two know. See `src/player/pictures/relay-port.ts`.
 const offers = new Map()
 const claims = new Map()
 

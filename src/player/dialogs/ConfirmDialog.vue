@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ConfirmRequest } from './dialogs'
+import type { ConfirmRequest } from '@/player/store/dialogs'
 import {
   AlertDialog,
   AlertDialogAction,

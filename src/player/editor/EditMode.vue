@@ -3,14 +3,14 @@ import { ArrowLeft, Maximize2, X } from '@lucide/vue'
 import { formatForDisplay, useHotkey } from '@tanstack/vue-hotkeys'
 import { Button } from '@/components/ui/button'
 import { isFull } from '@/core/layout/layout'
+import LayoutCanvas from '@/player/canvas/LayoutCanvas.vue'
+import VideoTile from '@/player/canvas/VideoTile.vue'
+import { useMenuOpen } from '@/player/composables/useMenuOpen'
+import { usePlayer } from '@/player/store/player'
 import Tip from '@/ui/Tip.vue'
 import EditorBar from './EditorBar.vue'
-import LayoutCanvas from './LayoutCanvas.vue'
 import LayoutList from './LayoutList.vue'
-import { usePlayer } from './player'
 import SlotStrip from './SlotStrip.vue'
-import { useMenuOpen } from './useMenuOpen'
-import VideoTile from './VideoTile.vue'
 
 /** Editing layouts. The videos keep playing in their slots. */
 const player = usePlayer()

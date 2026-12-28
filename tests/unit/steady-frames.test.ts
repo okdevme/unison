@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { SteadyFrames } from '@/player/steady-frames'
+import { SteadyFrames } from '@/player/pictures/worker/steady-frames'
 
 const TICK = 1000 / 165
 

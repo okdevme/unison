@@ -1,4 +1,4 @@
-/** Where the pictures sit that one canvas under the tiles shows (`src/player/stage.ts`). Pure, no DOM. */
+/** Where the pictures sit that one canvas under the tiles shows (`src/player/pictures/useStage.ts`). Pure, no DOM. */
 import type { Rect } from './layout'
 
 /** A picture on the stage, in device pixels of its canvas. */

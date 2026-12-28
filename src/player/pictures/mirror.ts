@@ -1,15 +1,15 @@
 import type { Browser } from 'wxt/browser'
-import type { Embed } from './embed'
 import type { RawFrame } from '@/content/mirror/frame-relay'
 import type { Size } from '@/core/pictures/encoding'
 import type { MirrorEvent, MirrorIssue, MirrorRelayTarget, MirrorRequest, ParticipantView } from '@/core/protocol'
+import type { Embed } from '@/player/embed'
 import { onScopeDispose, shallowReactive, watch, watchEffect } from 'vue'
 import { browser } from 'wxt/browser'
 import { MIRROR_PORT, MIRROR_RELAY_PORT } from '@/core/protocol'
-import { CopyPicture, showsCopies } from './copy'
-import { relayPort } from './frames'
+import { CopyPicture, showsCopies } from './copy-picture'
 import { FramesHost } from './frames-host'
 import { rawFormats, RawPicture, showsBitmaps } from './picture'
+import { relayPort } from './relay-port'
 
 /** The picture of a video in Unison, received from its tab. */
 export interface Mirror {

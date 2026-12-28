@@ -10,12 +10,12 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { useShortcut } from '@/player/composables/useShortcut'
+import PendingHover from '@/player/layouts/PendingHover.vue'
+import SaveActions from '@/player/layouts/SaveActions.vue'
+import { usePlayer } from '@/player/store/player'
 import Tip from '@/ui/Tip.vue'
 import AspectSelect from './AspectSelect.vue'
-import PendingHover from './PendingHover.vue'
-import { usePlayer } from './player'
-import SaveActions from './SaveActions.vue'
-import { useShortcut } from './useShortcut'
 
 /** Name, shape and history of the layout in the editor, and saving it. */
 const player = usePlayer()

@@ -1,6 +1,6 @@
 import type { FrameSchedule } from '@/core/timing/pacing'
 import { expect, it, vi } from 'vitest'
-import { Painter } from '@/player/painter'
+import { Painter } from '@/player/pictures/worker/painter'
 
 /** A painter whose pictures (every `period` ms) are due when they say, and a screen that refreshes when told (ms). */
 function setup(spare: boolean, period: number | null = null, refresh = 6) {

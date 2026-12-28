@@ -1,15 +1,15 @@
 import type { FramesHost, Parkable } from './frames-host'
-import type { RawCommand, RawInput, RawOutput } from './raw-worker'
-import type { TrackInput, TrackOutput } from './track-worker'
+import type { RawCommand, RawInput, RawOutput } from './worker/raw-worker'
+import type { TrackInput, TrackOutput } from './worker/track-worker'
 import type { RawFrame } from '@/content/mirror/frame-relay'
 import type { StageLayout } from '@/core/layout/stage'
 import type { RawFormat } from '@/core/pictures/encoding'
 import type { MirrorRequest } from '@/core/protocol'
 import { shallowReadonly, shallowRef } from 'vue'
 import { browser } from 'wxt/browser'
-import { CopyPicture } from './copy'
-import { frameDrawer, Painter } from './painter'
+import { CopyPicture } from './copy-picture'
 import { setPulse } from './pulse'
+import { frameDrawer, Painter } from './worker/painter'
 
 /** Chrome's breakout box, exposed to windows there only. */
 interface BreakoutBox {
@@ -92,7 +92,7 @@ function paintInWorker(frames: ReadableStream<VideoFrame>): PictureCanvas | null
   let worker: Worker | null = null
   try {
     const offscreen = canvas.transferControlToOffscreen()
-    worker = new Worker(new URL('./track-worker.ts', import.meta.url), { type: 'module' })
+    worker = new Worker(new URL('./worker/track-worker.ts', import.meta.url), { type: 'module' })
     worker.postMessage({ type: 'init', canvas: offscreen, frames } satisfies TrackInput, [offscreen, frames])
   }
   catch {
@@ -201,7 +201,7 @@ export const staged = shallowReadonly(stagedPictures)
 export function showInWorker(canvas: HTMLCanvasElement, onOutput: (output: RawOutput) => void) {
   if (!shared) {
     const outputs = new Map<number, (output: RawOutput) => void>()
-    const worker = new Worker(new URL('./raw-worker.ts', import.meta.url), { type: 'module' })
+    const worker = new Worker(new URL('./worker/raw-worker.ts', import.meta.url), { type: 'module' })
     worker.addEventListener('message', ({ data }: MessageEvent<RawOutput>) => {
       if (data.type === 'staged')
         stagedPictures.value = new Set(data.ids)

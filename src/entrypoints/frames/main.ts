@@ -1,6 +1,6 @@
-import type { RawCommand } from '@/player/raw-worker'
-import { relayPort } from '@/player/frames'
-import { showInWorker } from '@/player/picture'
+import type { RawCommand } from '@/player/pictures/worker/raw-worker'
+import { showInWorker } from '@/player/pictures/picture'
+import { relayPort } from '@/player/pictures/relay-port'
 
 /**
  * A picture of the page player that a tab sends as frames (`FramesHost`): the worker the player tab uses

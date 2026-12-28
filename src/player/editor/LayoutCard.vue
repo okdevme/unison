@@ -11,10 +11,10 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { aspectLabel } from '@/core/layout/layout'
 import { cn } from '@/lib/utils'
-import LayoutPreview from './LayoutPreview.vue'
-import PendingHover from './PendingHover.vue'
-import { AUTO, usePlayer } from './player'
-import { useShortcut } from './useShortcut'
+import { useShortcut } from '@/player/composables/useShortcut'
+import LayoutPreview from '@/player/layouts/LayoutPreview.vue'
+import PendingHover from '@/player/layouts/PendingHover.vue'
+import { AUTO, usePlayer } from '@/player/store/player'
 
 /** A layout in the editor's list: its picture, name and shape. Clicking shows it. */
 const props = defineProps<{ id: string }>()

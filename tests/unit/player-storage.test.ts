@@ -2,7 +2,7 @@ import type { Layout } from '@/core/layout/layout'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { browser } from 'wxt/browser'
 import { fakeBrowser } from 'wxt/testing/fake-browser'
-import { loadLayouts, watchLayouts } from '@/player/storage'
+import { loadLayouts, watchLayouts } from '@/player/store/storage'
 
 function oversized(): Layout {
   return {
