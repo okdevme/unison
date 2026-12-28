@@ -14,7 +14,8 @@ import { cn } from '@/lib/utils'
 import { useShortcut } from '@/player/composables/useShortcut'
 import LayoutPreview from '@/player/layouts/LayoutPreview.vue'
 import PendingHover from '@/player/layouts/PendingHover.vue'
-import { AUTO, usePlayer } from '@/player/store/player'
+import { AUTO } from '@/player/store/arrangement'
+import { usePlayer } from '@/player/store/player'
 
 /** A layout in the editor's list: its picture, name and shape. Clicking shows it. */
 const props = defineProps<{ id: string }>()

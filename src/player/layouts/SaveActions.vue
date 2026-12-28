@@ -11,7 +11,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useShortcut } from '@/player/composables/useShortcut'
-import { AUTO, usePlayer } from '@/player/store/player'
+import { AUTO } from '@/player/store/arrangement'
+import { usePlayer } from '@/player/store/player'
 import Tip from '@/ui/Tip.vue'
 
 /** Save, save as and discard for a layout. A layout that was never saved can only be saved under a name. */

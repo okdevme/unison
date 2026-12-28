@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { SlotRow } from '@/player/store/player'
+import type { SlotRow } from '@/player/store/arrangement'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { cn } from '@/lib/utils'
 import { useDropDrag } from '@/player/composables/useDropDrag'

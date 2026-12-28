@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { CSSProperties } from 'vue'
-import type { SlotRow } from '@/player/store/player'
+import type { SlotRow } from '@/player/store/arrangement'
 import { GripVertical, Plus } from '@lucide/vue'
 import { computed } from 'vue'
 import { Button } from '@/components/ui/button'

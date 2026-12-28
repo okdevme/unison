@@ -10,7 +10,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useShortcut } from '@/player/composables/useShortcut'
-import { SPEEDS, usePlayer } from '@/player/store/player'
+import { SPEEDS } from '@/player/store/playback'
+import { usePlayer } from '@/player/store/player'
 import Tip from '@/ui/Tip.vue'
 
 const emit = defineEmits<{ menu: [open: boolean] }>()

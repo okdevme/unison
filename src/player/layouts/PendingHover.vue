@@ -2,7 +2,8 @@
 import type { TipProps } from '@/ui/Tip.vue'
 import { computed, ref } from 'vue'
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card'
-import { AUTO, usePlayer } from '@/player/store/player'
+import { AUTO } from '@/player/store/arrangement'
+import { usePlayer } from '@/player/store/player'
 import Tip from '@/ui/Tip.vue'
 import SaveActions from './SaveActions.vue'
 

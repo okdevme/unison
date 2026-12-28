@@ -2,7 +2,7 @@
 import type { Rect, Size } from '@/core/layout/geometry'
 import type { Guide, Handle } from '@/core/layout/snap'
 import type { LayoutData } from '@/core/layout/types'
-import type { SlotView } from '@/player/store/player'
+import type { SlotView } from '@/player/store/arrangement'
 import { useElementSize } from '@vueuse/core'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { fit, isFull, ratio, toPx, toUnit } from '@/core/layout/geometry'

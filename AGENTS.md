@@ -142,8 +142,9 @@ content script (every frame) ── runtime messages ──► background (SyncE
   CORS allowed), `?preload=none` (set once loaded); see `tests/e2e/players.spec.ts`. User control through a page's own player is a required
   feature: the "own controls" tests cover it for each player kind.
 - The hub is exposed as `globalThis.unison` in the service worker, which is handy for driving state in tests.
-- Unison Player (`src/player/`): `player.ts` is the store shared by player and edit mode (provided once, returned as
-  `reactive`, so no `.value` through `usePlayer()`). Pictures: `src/player/pictures/mirror.ts` opens `MIRROR_PORT`
+- Unison Player (`src/player/`): `store/player.ts` is the store shared by player and edit mode (provided once, returned
+  as `reactive`, so no `.value` through `usePlayer()`), put together from `arrangement.ts` (the shown layout and which
+  video is in which slot), `layout-actions.ts`, `memory.ts` (per main video, handover), `saved.ts` and `playback.ts`. Pictures: `src/player/pictures/mirror.ts` opens `MIRROR_PORT`
   straight to the bound frame, `src/content/mirror/source.ts` answers with size and subtitles
   (`src/content/page/subtitles.ts`) and the picture: as frames packed on the GPU (`RawSender`, Firefox and Chrome, see
   below) where it can, otherwise as a WebRTC offer, which the rest of this paragraph is about. Its track comes from

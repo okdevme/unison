@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Rect } from '@/core/layout/geometry'
-import type { SlotView } from '@/player/store/player'
+import type { SlotView } from '@/player/store/arrangement'
 import { Eye, EyeOff, Maximize2 } from '@lucide/vue'
 import { useElementSize } from '@vueuse/core'
 import { computed, onBeforeUnmount, ref } from 'vue'
