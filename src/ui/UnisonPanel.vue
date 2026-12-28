@@ -2,6 +2,7 @@
 import type { CandidateView, UiMessage, ViewState } from '@/core/protocol'
 import { Loader2, MonitorPlay, PanelRight, Pause, Play, RotateCcw, Square } from '@lucide/vue'
 import { computed } from 'vue'
+import { ChromeWebStoreIcon, FirefoxBrowserIcon, GitHubIcon } from 'vue3-simple-icons'
 import icon from '@/assets/icon.svg'
 import {
   AlertDialog,
@@ -16,6 +17,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { CHROME_WEB_STORE_URL, FIREFOX_ADDONS_URL, GITHUB_URL } from '@/lib/constants.ts'
 import { cn } from '@/lib/utils'
 import CurrentTab from './CurrentTab.vue'
 import OpenPlayerButton from './OpenPlayerButton.vue'
@@ -153,33 +155,74 @@ function highlight(c: CandidateView | null) {
         </div>
       </header>
 
-      <main v-if="state" class="overflow-y-auto overflow-x-hidden scrollbar-thin">
-        <VideoList class="p-4" :state="state" @send="send">
-          <template #add>
-            <CurrentTab
-              v-if="(tab && !tab.participantId) || hint"
-              :tab="tab"
-              :action-label="anchor ? 'Add to sync' : 'Use as main video'"
-              :hint="hint"
-              @add="add"
-              @highlight="highlight"
+      <div class="flex-1 flex flex-col overflow-y-auto overflow-x-hidden scrollbar-thin">
+        <main v-if="state" class="-mb-2">
+          <VideoList class="p-4" :state="state" @send="send">
+            <template #add>
+              <CurrentTab
+                v-if="(tab && !tab.participantId) || hint"
+                :tab="tab"
+                :action-label="anchor ? 'Add to sync' : 'Use as main video'"
+                :hint="hint"
+                @add="add"
+                @highlight="highlight"
+              />
+            </template>
+          </VideoList>
+          <div
+            v-if="anchor && followers.length && !inPlayer"
+            class="p-4 pt-0 sticky bottom-0 bg-background z-10
+              before:absolute before:bottom-full before:left-0 before:w-full before:h-4 before:pointer-events-none
+              before:bg-linear-to-t before:from-background before:to-transparent"
+          >
+            <OpenPlayerButton
+              :state="state"
+              @open="emit('openPlayer', $event)"
             />
-          </template>
-        </VideoList>
-        <div
-          v-if="anchor && followers.length && !inPlayer"
-          class="p-4 pt-0 sticky bottom-0 bg-background z-10
-            before:absolute before:bottom-full before:left-0 before:w-full before:h-4 before:pointer-events-none
-            before:bg-linear-to-t before:from-background before:to-transparent"
-        >
-          <OpenPlayerButton
-            :state="state"
-            @open="emit('openPlayer', $event)"
-          />
+          </div>
+        </main>
+        <div v-else class="text-muted-foreground flex items-center justify-center gap-2 p-8 text-sm">
+          <Loader2 class="size-4 animate-spin" /> Connecting…
         </div>
-      </main>
-      <div v-else class="text-muted-foreground flex items-center justify-center gap-2 p-8 text-sm">
-        <Loader2 class="size-4 animate-spin" /> Connecting…
+
+        <footer class="relative z-12 px-4 pb-2 mt-auto flex items-center justify-end">
+          <Tip text="Chrome Web Store">
+            <Button
+              as="a"
+              :href="CHROME_WEB_STORE_URL"
+              target="_blank"
+              size="icon-xs"
+              variant="ghost"
+              class="text-muted-foreground"
+            >
+              <ChromeWebStoreIcon />
+            </Button>
+          </Tip>
+          <Tip v-if="FIREFOX_ADDONS_URL" text="Firefox Add-ons">
+            <Button
+              as="a"
+              :href="FIREFOX_ADDONS_URL"
+              target="_blank"
+              size="icon-xs"
+              variant="ghost"
+              class="text-muted-foreground"
+            >
+              <FirefoxBrowserIcon />
+            </Button>
+          </Tip>
+          <Tip text="GitHub">
+            <Button
+              as="a"
+              :href="GITHUB_URL"
+              target="_blank"
+              size="icon-xs"
+              variant="ghost"
+              class="text-muted-foreground"
+            >
+              <GitHubIcon />
+            </Button>
+          </Tip>
+        </footer>
       </div>
     </div>
   </TooltipProvider>
