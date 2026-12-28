@@ -1,4 +1,4 @@
-import type { RawCommand, RawOutput } from './worker/raw-worker'
+import type { RawCommand, RawOutput } from './worker/messages'
 import { browser } from 'wxt/browser'
 
 /** A picture's element that can be put aside instead of taken out of the page, which would reload it. */

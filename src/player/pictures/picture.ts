@@ -1,5 +1,5 @@
 import type { FramesHost, Parkable } from './frames-host'
-import type { RawCommand, RawInput, RawOutput } from './worker/raw-worker'
+import type { RawCommand, RawInput, RawOutput } from './worker/messages'
 import type { TrackInput, TrackOutput } from './worker/track-worker'
 import type { StageLayout } from '@/core/layout/stage'
 import type { RawFormat } from '@/core/pictures/encoding'

@@ -301,7 +301,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
   document has the extension's own origin, which `postMessage` must name.
 - With a GPU, Chrome's frames aren't read back at all (`BitmapFrame`): `FrameGrabber.bitmap` scales the picture as above
   into its canvas and takes it with `transferToImageBitmap()`, and posting that bitmap to the player's worker passes only
-  a handle of its texture between the processes. A `bitmaprenderer` canvas shows it (`BitmapScreen` in `raw-worker.ts`),
+  a handle of its texture between the processes. A `bitmaprenderer` canvas shows it (`BitmapScreen`),
   with nothing drawn. No packing, readback, copies, uploads or byte budget. The player asks for bitmaps in `start`
   (`showsBitmaps`: Chrome, WebGL 2 without a major performance caveat; a software bitmap would be copied, 7 to 9 ms for
   1280 × 720 against 0.5 to 0.8). Firefox has no such transfer and keeps `rgtc`. Frames are packed before the relay is

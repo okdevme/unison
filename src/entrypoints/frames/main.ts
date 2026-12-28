@@ -1,4 +1,4 @@
-import type { RawCommand } from '@/player/pictures/worker/raw-worker'
+import type { RawCommand } from '@/player/pictures/worker/messages'
 import { showInWorker } from '@/player/pictures/picture'
 import { relayPort } from '@/player/pictures/relay-port'
 
