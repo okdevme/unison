@@ -1,5 +1,5 @@
 import type { RelayInput } from './worker'
-import type { RawFrame } from '@/content/relay'
+import type { RawFrame } from '@/content/mirror/frame-relay'
 
 /**
  * Passes the frames the content script of this page posts (`FrameRelay`) on to the Unison Player's picture, through

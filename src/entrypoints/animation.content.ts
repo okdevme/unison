@@ -1,4 +1,4 @@
-import { installAnimationPump } from '@/content/animation'
+import { installAnimationPump } from '@/content/page-world/animation'
 
 export default defineContentScript({
   matches: ['<all_urls>'],

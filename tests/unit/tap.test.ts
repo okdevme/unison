@@ -1,6 +1,6 @@
 import type { CopyOp } from '@/core/copy/protocol'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { installTap, tapVideo } from '@/content/tap'
+import { installTap, tapVideo } from '@/content/page-world/tap'
 import { box, bytes, FRAGMENT, INIT } from './media'
 
 const TYPE = 'video/webm; codecs="vp9"'

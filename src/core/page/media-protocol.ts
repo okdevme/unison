@@ -1,6 +1,6 @@
 /**
- * Talking to a page's own player, in the page's main world (`src/content/page-media.ts`), from the content script
- * (`src/content/media.ts`). Requests and answers are DOM events with JSON text: they reach both worlds, and dispatching
+ * Talking to a page's own player, in the page's main world (`src/content/page-world/page-media.ts`), from the content script
+ * (`src/content/video/media.ts`). Requests and answers are DOM events with JSON text: they reach both worlds, and dispatching
  * them is synchronous, so an answer is there as soon as the request returns.
  */
 

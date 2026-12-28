@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { RawSender } from '@/content/raw'
+import { RawSender } from '@/content/mirror/raw-sender'
 
 const { grab, bitmap, clock, ticks } = vi.hoisted(() => {
   const clock = {
@@ -17,7 +17,7 @@ const { grab, bitmap, clock, ticks } = vi.hoisted(() => {
 })
 
 vi.mock('@/content/ticks', () => ({ ticks }))
-vi.mock('@/content/grabber', () => ({
+vi.mock('@/content/mirror/grabber', () => ({
   FrameGrabber: class {
     grab = grab
     bitmap = bitmap

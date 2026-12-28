@@ -1,9 +1,9 @@
 import type { ApplyCommand, PlaybackReport, UserEvent, UserEventKind } from '@/core/types'
+import { ticks } from '@/content/ticks'
 import { matchesDuration } from '@/core/sync/candidates'
 import { PlaybackClock } from '@/core/timing/playback-clock'
 import { Interruptions, inUnisonPlayer } from './interruptions'
 import { Media } from './media'
-import { ticks } from './ticks'
 
 /** How long an expected media event caused by Unison is waited for, ms. */
 const EXPECT_MS = 2000

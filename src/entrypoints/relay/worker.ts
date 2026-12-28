@@ -1,4 +1,4 @@
-import type { BitmapFrame, Hello, RawFrame } from '@/content/relay'
+import type { BitmapFrame, Hello, RawFrame } from '@/content/mirror/frame-relay'
 
 /**
  * Messages to the relay's worker: the port to the player once the hub handed it over, and the frames, or the port the

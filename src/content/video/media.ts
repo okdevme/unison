@@ -41,7 +41,7 @@ let nextId = 1
 /**
  * The content a video element plays. Usually the element itself; for players whose element doesn't show the content
  * as it is (Netflix: ads stitched in, seeks that break the player), the page's own player answers instead, through an
- * adapter in the page's world (`src/content/page-media.ts`). Times are in seconds, durations as the element's are
+ * adapter in the page's world (`src/content/page-world/page-media.ts`). Times are in seconds, durations as the element's are
  * (NaN unknown, Infinity live).
  */
 export class Media {

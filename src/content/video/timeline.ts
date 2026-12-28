@@ -1,5 +1,5 @@
+import { deepQueryAll } from '@/content/page/shadow'
 import { playerRoot } from './interruptions'
-import { deepQueryAll } from './shadow'
 
 /** Looked for again after this while none was found, ms. */
 const RETRY_MS = 2000

@@ -80,7 +80,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
   `src/background/hub.ts`, `send(...)` in `App.vue`, and the component emits
   (`VideoList.vue` → `ParticipantCard.vue` → `OffsetControl.vue`). Card buttons live in `src/ui/actions/`; each
   place passes the ones it needs into the card's `#actions` slot.
-- `src/content/controller.ts` tells user actions apart from its own commands. A user seek emits on `seeking`,
+- `src/content/video/controller.ts` tells user actions apart from its own commands. A user seek emits on `seeking`,
   not `seeked`: switching back caused seeks into unbuffered ranges to be reverted.
   Players with a play state of their own (Prime Video) pause the element during seeks and undo plays/pauses made
   while busy: after a seek or a command, the controller "settles" (`Settling`): it reports the intended state, swallows
@@ -98,8 +98,8 @@ content script (every frame) ── runtime messages ──► background (SyncE
   videos the timeline ends with) with commands, and again from `tick` when the timeline's end moves. The controller
   pauses itself there (timer, plus each `timeupdate`) as a command of its own. From the hold point on, the engine
   treats the video as past its range (status "Finished").
-- Content time, seeks, plays and pauses go through `Media` (`src/content/media.ts`): the element, or a page-world
-  adapter (`src/content/page-media.ts`, MAIN-world content script, synchronous DOM-event protocol in
+- Content time, seeks, plays and pauses go through `Media` (`src/content/video/media.ts`): the element, or a page-world
+  adapter (`src/content/page-world/page-media.ts`, MAIN-world content script, synchronous DOM-event protocol in
   `src/core/page/media-protocol.ts`). Adapters: Netflix (setting `currentTime` breaks it, M7375; its element plays a
   "playgraph" with played ads stitched in, `PlaygraphClock`; API `netflix.appContext.state.playerApp.getAPI()
   .videoPlayer`, times from timers that hidden tabs throttle), Disney+ (`disney-web-player` ancestor's `mediaPlayer`
@@ -109,13 +109,13 @@ content script (every frame) ── runtime messages ──► background (SyncE
   element has own `play`/`pause`/`currentTime`, Apple TV: called in the MAIN world, which the isolated world bypasses).
   Adapters with `state: () => null` only route commands. Plays through adapters can't see autoplay refusals:
   `checkBlocked` infers them. Endless durations (Hulu, Disney elements) fall back to the page's timeline slider
-  (`src/content/timeline.ts`); caption/slider searches enter shadow roots (`src/content/shadow.ts`, `chrome.dom` for
+  (`src/content/video/timeline.ts`); caption/slider searches enter shadow roots (`src/content/page/shadow.ts`, `chrome.dom` for
   closed ones).
-- Ads: `src/content/interruptions.ts` (page adapters, YouTube's `ad-showing`, visible ad labels/countdowns from
+- Ads: `src/content/video/interruptions.ts` (page adapters, YouTube's `ad-showing`, visible ad labels/countdowns from
   `src/core/page/ad-labels.ts`, shorter duration; not for adapters that tell the content). Labels count only if seen with
   ancestors' opacity (Paramount+ fades its badge's container and keeps it) and while some video in the player plays
   (pause ads); not at all for adapters that tell the content (`tellsContent`). Captions in the page
-  (`src/content/subtitles.ts`) need a caption word of their own in a name (`src/core/page/caption-names.ts`; titles are
+  (`src/content/page/subtitles.ts`) need a caption word of their own in a name (`src/core/page/caption-names.ts`; titles are
   named "subTitle"/"subtitle" too) and no episode label; their text leaves out transparent copies and style sheets
   (`visibleText`). Native cue rendering of a moved video is hidden in the page player (`NATIVE_CUES`); CDP doesn't
   report `::cue` matches, so it is checked by eye. Next episode: URL change (hub) or a reload of the element with another
@@ -134,9 +134,9 @@ content script (every frame) ── runtime messages ──► background (SyncE
 - The hub is exposed as `globalThis.unison` in the service worker, which is handy for driving state in tests.
 - Unison Player (`src/player/`): `player.ts` is the store shared by player and edit mode (provided once, returned as
   `reactive`, so no `.value` through `usePlayer()`). Pictures: `src/player/mirror.ts` opens `MIRROR_PORT` straight to
-  the bound frame, `src/content/mirror.ts` answers with size and subtitles (`src/content/subtitles.ts`) and the
+  the bound frame, `src/content/mirror/source.ts` answers with size and subtitles (`src/content/page/subtitles.ts`) and the
   picture: as frames packed on the GPU (`RawSender`, Firefox and Chrome, see below) where it can, otherwise as a
-  WebRTC offer, which the rest of this paragraph is about. Its track comes from `src/content/frames.ts`: it polls
+  WebRTC offer, which the rest of this paragraph is about. Its track comes from `src/content/mirror/poll-frames.ts`: it polls
   `new VideoFrame(video)` every 4 ms (`src/content/ticks.ts`: a blob worker's timer, as Chrome throttles a hidden
   silent page's own timers to one wake-up a second, which mirrored at 1 fps until the tab was heard; where the page's
   CSP blocks the worker, even for content scripts (YouTube), the page's timer plus ticks from the background over
@@ -149,13 +149,13 @@ content script (every frame) ── runtime messages ──► background (SyncE
   only the fallback: Firefox, failed reads): it samples the element on a timer of its own (30 fps, or the rate it saw
   at start), which repeated every 4th frame of a 24 fps film and repeated or skipped others near the film's rate. The
   background is not involved in mirroring. Videos loaded from another origin without CORS (Streamable's CDN, in the
-  iframe Blind Wave embeds) can't be read (`SecurityError`, the `cross-origin` notice): `src/content/cors.ts` probes
+  iframe Blind Wave embeds) can't be read (`SecurityError`, the `cross-origin` notice): `src/content/video/cors.ts` probes
   the server with a CORS `fetch` (`credentials: 'omit'`) and, if it allows it, loads the element again as
   `crossorigin="anonymous"` through `VideoController.reload`, which treats the reload as Unison's own (no user event,
   no next episode, commands meanwhile applied once loaded) and puts back time, play state, rate and `preload`; once
   per element and URL, back as it was if the load fails. Hidden tabs get no `requestAnimationFrame`, which froze page-drawn
   subtitles (YouTube when muted, Vidstack players): while a mirror is open, the MAIN-world content script
-  `src/content/animation.ts` runs a hidden page's frame callbacks from a timer and on `timeupdate`. Each `VideoTile`
+  `src/content/page-world/animation.ts` runs a hidden page's frame callbacks from a timer and on `timeupdate`. Each `VideoTile`
   reports its device-pixel size (`Mirror.show`), the sink sends the largest as a `view`, and the source sizes, prices
   and pauses its encoding with `encodingFor` (`src/core/pictures/encoding.ts`). Codecs are ranked hardware-first via
   `mediaCapabilities.encodingInfo({ type: 'webrtc' })`. The player draws pictures into canvases
@@ -177,7 +177,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
   any other video, and stops decoding the tab's after 10 s in the background (`media.suspend-background-video`): what is
   written below about its decoder doesn't apply then.
   - Videos fed through Media Source Extensions (YouTube and most other sites) get the same data as the page's:
-    `installTap` (`src/content/tap.ts`, in the page's world from `document_start` on, Firefox only) passes on what the
+    `installTap` (`src/content/page-world/tap.ts`, in the page's world from `document_start` on, Firefox only) passes on what the
     page appends to the `SourceBuffer` of the pictures, and what else it does to it (`CopyOp`), through a port the relay's
     frame hands to the player (`handToPlayer`). Files of 1440p and more are loaded once more by their URL.
   - What is buffered can't be read back, and the player is opened later. So the tap keeps what was appended (`Retainer`,
@@ -188,9 +188,9 @@ content script (every frame) ── runtime messages ──► background (SyncE
   - Never read a picture of a video whose copy is shown: once one was read, Firefox decodes that element's video for good,
     also in a hidden tab (`HTMLVideoElement::MarkAsTainted`), so everything is decoded twice, and two AV1 videos of 4K 60
     fps lost 7.6 % of the pictures. So the tab sends none until the player asks for them (`pictures`), which it does once
-    the copy had nothing to show for 4 s although its video played. Videos read before (`read` in `src/content/mirror.ts`)
+    the copy had nothing to show for 4 s although its video played. Videos read before (`read` in `src/content/mirror/source.ts`)
     get no copy until their page is loaded again.
-  - The tab tells where its video is every 500 ms, and at once when that changes (`tellClock`, `src/content/copy.ts`; times
+  - The tab tells where its video is every 500 ms, and at once when that changes (`tellClock`, `src/content/mirror/copy-clock.ts`; times
     of day by `WallClock`). Told to play, a video only moves once its sound does, up to 200 ms later: until then it counts
     as standing still. The copy compares 30 of its pictures with that every 3 s (`requestVideoFrameCallback`): the soonest
     ones count (`lateness`), as Firefox tells up to 40 ms late about those of films, even with animation frames running
@@ -214,12 +214,12 @@ content script (every frame) ── runtime messages ──► background (SyncE
   - Not copied: protected videos, those fed from a worker or in `sequence` mode, tabs opened before the extension was
     installed, files in private windows, and all in the page player, which can't reach the hub the port comes through.
 - Otherwise Firefox (no `MediaStreamTrackGenerator`/`MediaStreamTrackProcessor`) sends no WebRTC and runs no video encoder:
-  `RawSender` (`src/content/raw.ts`) sends each frame once, at the size shown, in a `RawFormat` (`src/core/pictures/encoding.ts`,
+  `RawSender` (`src/content/mirror/raw-sender.ts`) sends each frame once, at the size shown, in a `RawFormat` (`src/core/pictures/encoding.ts`,
   BT.709 limited, laid out by `rawLayout`) the player named in `start` (`rawFormats()` in `src/player/picture.ts`):
   `rgtc` (luma in BC4 blocks, chroma in BC5, 0.75 bytes a pixel) where the player's WebGL 2 has
   `EXT_texture_compression_rgtc`, else `i420` (1.5 bytes). Each tick it checks `totalVideoFrames` (a hidden tab's own
   timers are throttled: same `ticks()` as Chrome) and takes a frame when it moved. `FrameGrabber`
-  (`src/content/grabber.ts`) uploads the video to WebGL 2 (a GPU copy, also of 4K frames), scales it with a box filter
+  (`src/content/mirror/grabber.ts`) uploads the video to WebGL 2 (a GPU copy, also of 4K frames), scales it with a box filter
   (each pixel the mean of the source pixels it covers, as libyuv scales for WebRTC; mipmaps were visibly softer),
   packs it into the format in a fragment shader (a pixel of a 1024-wide RGBA texture per 4 bytes of the frame; for
   `rgtc` each block takes its lowest and highest sample as its ends and each sample the nearest of the 8 levels) and
@@ -257,7 +257,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
 - Frames don't go over the extension port: Firefox keeps every port message in a `StructuredCloneHolder` in the
   sending process until a garbage collection, which a quiet tab rarely has (the tab grew by 130 MB/s, up to 7 GB).
   The content script posts them (`window.postMessage`, freed once sent, 1 ms a frame instead of 10) to a hidden
-  extension frame in the page (`FrameRelay`, `src/content/relay.ts`, in a closed shadow root; `relay.html`,
+  extension frame in the page (`FrameRelay`, `src/content/mirror/frame-relay.ts`, in a closed shadow root; `relay.html`,
   web-accessible in Firefox), moving their bytes (copied, they took each tab's main thread 1.3 % more of a core), which
   passes them to the player through a `MessagePort`. Firefox runs that frame in the
   page's process, on its main thread, and posting a frame to another process copies it there (3 to 4 ms a 1440p I420
@@ -625,7 +625,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
   of the page reloads, and its relay is gone then. A keyed handshake transfers a private port for worker messages.
   Replying directly to the page would reveal Chrome's stable extension id in the message origin.
 - While a page player is subscribed, the hub decorates its tab through the top frame's agent (`decorate-tab`,
-  `src/content/tab-look.ts`): title "Unison Player in {page title}", favicon composed as an SVG (`src/core/page/tab-icon.ts`)
+  `src/content/page/tab-look.ts`): title "Unison Player in {page title}", favicon composed as an SVG (`src/core/page/tab-icon.ts`)
   from Unison's icon and the page's favicon, fetched by the background into a `data:` URL. Undone on the player port's
   disconnect. The hub strips the prefix and keeps the old favicon of decorated tabs, so cards show the page's own.
 - The page player's entry is a content script with `registration: 'runtime'` that nothing registers (the hub injects
@@ -784,7 +784,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
   with about a second of starved frames (QP up to 40, near-zero bitrate). Outbound `qpSum`/`bytesSent` sampled every
   200 ms shows it.
 - Not reachable through DevTools: `chrome://` pages (`chrome://gpu`) and content scripts' isolated world, so outbound
-  encoder stats need logging from `src/content/mirror.ts`.
+  encoder stats need logging from `src/content/mirror/source.ts`.
 
 ## Store images
 Chrome Web Store promo tiles (440×280, 1400×560) and screenshots (1280×800) are Vue scenes in `promo/` that render

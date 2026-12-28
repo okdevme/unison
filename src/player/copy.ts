@@ -49,7 +49,7 @@ function refreshOf(times: readonly number[]): number {
 
 /**
  * A copy of a tab's video, played in step with it, without its sound: fed with what the page appends to its own
- * (`src/content/tap.ts`), and kept at the same time as the video by small changes of its speed.
+ * (`src/content/page-world/tap.ts`), and kept at the same time as the video by small changes of its speed.
  */
 export class CopyPicture {
   readonly element = document.createElement('video')

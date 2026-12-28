@@ -1,6 +1,6 @@
-import type { Ticks } from './ticks'
+import type { Ticks } from '@/content/ticks'
+import { ticks } from '@/content/ticks'
 import { FrameStamps } from '@/core/timing/stamps'
-import { ticks } from './ticks'
 
 /** Chrome's breakout box, exposed to windows there only. */
 interface Generator extends MediaStreamTrack {

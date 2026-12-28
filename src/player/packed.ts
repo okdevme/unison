@@ -1,4 +1,4 @@
-import type { RawFrame } from '@/content/relay'
+import type { RawFrame } from '@/content/mirror/frame-relay'
 import type { Rect, Size } from '@/core/layout/layout'
 import type { Place } from '@/core/layout/stage'
 import type { RawFormat } from '@/core/pictures/encoding'

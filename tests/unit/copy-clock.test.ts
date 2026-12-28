@@ -1,6 +1,6 @@
 import type { CopyClock } from '@/core/copy/protocol'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { tellClock } from '@/content/copy'
+import { tellClock } from '@/content/mirror/copy-clock'
 
 vi.mock('@/content/ticks', () => ({
   ticks: (ms: number, run: () => void) => {

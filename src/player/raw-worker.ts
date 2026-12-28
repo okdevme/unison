@@ -1,6 +1,6 @@
 import type { TextureSet } from './packed'
 import type { StageSource } from './stage-screen'
-import type { BitmapFrame, Drawn, Hello, RawFrame } from '@/content/relay'
+import type { BitmapFrame, Drawn, Hello, RawFrame } from '@/content/mirror/frame-relay'
 import type { Size } from '@/core/layout/layout'
 import type { Place, StageLayout } from '@/core/layout/stage'
 import type { RawFormat } from '@/core/pictures/encoding'

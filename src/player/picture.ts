@@ -1,7 +1,7 @@
 import type { FramesHost, Parkable } from './frames-host'
 import type { RawCommand, RawInput, RawOutput } from './raw-worker'
 import type { TrackInput, TrackOutput } from './track-worker'
-import type { RawFrame } from '@/content/relay'
+import type { RawFrame } from '@/content/mirror/frame-relay'
 import type { StageLayout } from '@/core/layout/stage'
 import type { RawFormat } from '@/core/pictures/encoding'
 import type { MirrorRequest } from '@/core/protocol'

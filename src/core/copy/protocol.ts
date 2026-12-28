@@ -1,6 +1,6 @@
 /**
  * What the page of a video fed through Media Source Extensions appended to its buffer, for the player to do the same
- * with a video of its own (`src/content/tap.ts` → `src/player/copy.ts`). Comes from the page's own world: not to be
+ * with a video of its own (`src/content/page-world/tap.ts` → `src/player/copy.ts`). Comes from the page's own world: not to be
  * trusted.
  */
 export type CopyOp

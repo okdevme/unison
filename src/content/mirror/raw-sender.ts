@@ -1,13 +1,13 @@
-import type { BitmapFrame, RawFrame } from './relay'
-import type { Ticks } from './ticks'
+import type { BitmapFrame, RawFrame } from './frame-relay'
+import type { Ticks } from '@/content/ticks'
 import type { RawFormat, Size } from '@/core/pictures/encoding'
 import type { MirrorIssue } from '@/core/protocol'
+import { ticks } from '@/content/ticks'
 import { FrameRate, rawMaxPixels, rawSizeFor } from '@/core/pictures/encoding'
 import { CountedStamps, FrameStamps } from '@/core/timing/stamps'
 import { WallClock } from '@/core/timing/wall-clock'
-import { pollsFrames } from './frames'
 import { FrameGrabber } from './grabber'
-import { ticks } from './ticks'
+import { pollsFrames } from './poll-frames'
 
 /** How often the video is looked at for a new frame: well within a frame of 60 fps. */
 const POLL_MS = 4
