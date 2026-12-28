@@ -75,12 +75,10 @@
 ## Features
 
 - **Sync any videos.** Play, pause, seek and speed changes on any synced video apply to all of them.
-- **Line them up once.** Set when each video starts relative to the main video. Unison remembers it for that pair
-  of videos.
+- **Line them up once.** Set when each video starts relative to the main video. Unison remembers it for you.
 - **Wait for each other.** If a video buffers or shows an ad, the others pause, then everything resumes together.
 - **Control every tab's volume** from one place, without switching tabs.
 - **Unison Player.** See all videos side by side in one tab, with layouts you can arrange, save and reuse.
-  For a protected video, Unison opens the player in that video’s tab and shows the other videos alongside it.
 - **Works where you watch.** Use the toolbar popup, or the side panel that stays open while you use the page.
 
 ## Supported services
