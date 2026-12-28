@@ -41,7 +41,7 @@
 </p>
 
 <p align="center">
-  <a href="https://chromewebstore.google.com/detail/unison/gldhkhpdcagcgfjglipipfighjgjpdgk"><img src="docs/images/chrome-web-store.png" alt="Get Unison on the Chrome Web Store"></a>
+  <a href="https://chromewebstore.google.com/detail/gldhkhpdcagcgfjglipipfighjgjpdgk"><img src="docs/images/chrome-web-store.png" alt="Get Unison on the Chrome Web Store"></a>
 </p>
 
 <p align="center">
