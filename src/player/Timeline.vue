@@ -157,13 +157,13 @@ function key(e: KeyboardEvent) {
     @keydown="key"
   >
     <div class="mt-1.5 flex flex-col-reverse gap-0.5 transition-[gap] group-hover:gap-1">
-      <div v-for="lane in lanes" :key="lane.id" class="relative h-1 transition-[height] group-hover:h-1.5">
+      <div v-for="lane in lanes" :key="lane.id" :class="cn('relative h-1 transition-[height] not-group-hover:text-primary! group-hover:h-1.5', lane.color)">
         <div
-          :class="cn('absolute inset-y-0 rounded-full opacity-40', lane.color)"
+          :class="cn('absolute inset-y-0 rounded-full bg-current opacity-40 transition-colors')"
           :style="{ left: `${lane.start * 100}%`, width: `${lane.width * 100}%` }"
         />
         <div
-          :class="cn('absolute inset-y-0 rounded-full', lane.color)"
+          :class="cn('absolute inset-y-0 rounded-full bg-current transition-colors')"
           :style="{ left: `${lane.start * 100}%`, width: `${lane.scrubWidth * 100}%` }"
         />
         <div
@@ -172,9 +172,8 @@ function key(e: KeyboardEvent) {
           :style="{ left: `${hover.x}px` }"
         />
         <div
-          class="absolute top-1/2 size-2.5 -translate-1/2 rounded-full shadow transition-transform"
+          class="absolute top-1/2 size-2.5 -translate-1/2 rounded-full shadow bg-current transition"
           :class="cn(
-            lane.color,
             scrub === null && 'scale-0 group-hover:scale-100',
             (position < lane.start || position > lane.start + lane.width) && 'scale-0!',
           )"
@@ -193,7 +192,7 @@ function key(e: KeyboardEvent) {
         {{ formatTime(hover.time) }}
       </div>
       <div v-for="v in hover.videos" :key="v.id" class="mt-1 flex items-center gap-2">
-        <span :class="cn('size-2 shrink-0 rounded-full', v.color)" />
+        <span :class="cn('size-2 shrink-0 rounded-full bg-current', v.color)" />
         <span class="text-muted-foreground min-w-0 flex-1 truncate">{{ v.title }}</span>
         <span class="font-mono tabular-nums">{{ formatTime(v.local) }}</span>
       </div>

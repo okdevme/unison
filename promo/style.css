@@ -15,12 +15,12 @@ body {
 
 :root {
   --promo-copy: #51515d;
-  --promo-accent: #7443cd;
+  --promo-accent: #000;
 }
 
 .dark {
   --promo-copy: #c0beca;
-  --promo-accent: #bca1f5;
+  --promo-accent: #fafafa;
 }
 
 .store-surface {

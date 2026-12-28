@@ -39,7 +39,7 @@ const sortable = useSortable(list, {
         </Button>
       </Tip>
     </div>
-    <div class="-mr-2 min-h-0 flex-1 overflow-y-auto pr-2">
+    <div class="-mr-2 min-h-0 flex-1 overflow-y-auto scrollbar-thin pr-2">
       <div class="flex flex-col gap-2 pb-2">
         <LayoutCard v-if="matches('Auto')" :id="AUTO" />
         <div ref="list" class="flex flex-col gap-2">

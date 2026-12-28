@@ -35,7 +35,7 @@ function pick(aspect: Aspect) {
 
 <template>
   <!-- The tooltip wraps the whole menu: a menu trigger inside a tooltip trigger would anchor to the tooltip. -->
-  <Tip :text="player.isAuto ? 'Auto takes the shape of the window' : 'Aspect ratio'" :hint="player.isAuto ? 'Picking a ratio starts a new layout' : undefined">
+  <Tip text="Aspect ratio">
     <span class="inline-flex">
       <DropdownMenu>
         <DropdownMenuTrigger as-child>

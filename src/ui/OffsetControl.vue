@@ -94,7 +94,8 @@ function nudgeHint(step: number) {
               v-model="text"
               :aria-invalid="invalid || undefined"
               placeholder="e.g. 1:23.5"
-              class="relative h-8 font-mono text-sm text-center tabular-nums focus-visible:z-10 border-none!"
+              class="relative h-8 font-mono text-sm text-center tabular-nums border-none!
+                transition-all hover:bg-accent hover:text-accent-foreground dark:hover:bg-input/50 focus-visible:z-10"
               :class="offset !== null && 'rounded-none shadow-none'"
               @focus="editing = true"
               @blur="commit"
