@@ -1,4 +1,4 @@
-import type { Layout, LayoutData } from '@/core/layout/layout'
+import type { Layout, LayoutData } from '@/core/layout/types'
 import { describe, expect, it } from 'vitest'
 import { LayoutLibrary } from '@/player/store/library'
 

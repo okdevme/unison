@@ -2,7 +2,7 @@
 import { ArrowLeft, Maximize2, X } from '@lucide/vue'
 import { formatForDisplay, useHotkey } from '@tanstack/vue-hotkeys'
 import { Button } from '@/components/ui/button'
-import { isFull } from '@/core/layout/layout'
+import { isFull } from '@/core/layout/geometry'
 import LayoutCanvas from '@/player/canvas/LayoutCanvas.vue'
 import VideoTile from '@/player/canvas/VideoTile.vue'
 import { useMenuOpen } from '@/player/composables/useMenuOpen'

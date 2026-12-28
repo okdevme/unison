@@ -1,27 +1,17 @@
 import type { InjectionKey } from 'vue'
 import type { PlayerPrefs } from './storage'
-import type { Aspect, Layout, LayoutData, Order, Rect, Size, Slot } from '@/core/layout/layout'
+import type { Aspect, Rect, Size } from '@/core/layout/geometry'
+import type { Order } from '@/core/layout/slots'
+import type { Layout, LayoutData, Slot } from '@/core/layout/types'
 import type { MirrorIssue, ParticipantView, PlayerHandoff, UiMessage, ViewState } from '@/core/protocol'
 import type { ParticipantStatus } from '@/core/types'
 import type { Mirror } from '@/player/pictures/mirror'
 import { useDebounceFn, useWindowSize } from '@vueuse/core'
 import { computed, inject, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue'
-import {
-  aspectOf,
-  autoLayout,
-  copyName,
-  DEFAULT_RATIO,
-  expandSlot,
-  fillSlots,
-  MAX_SLOTS,
-  moveItem,
-  newSlotRect,
-  ratio,
-  remapOrder,
-  syncOrder,
-  toUnit,
-  untitledName,
-} from '@/core/layout/layout'
+import { autoLayout, newSlotRect } from '@/core/layout/auto'
+import { aspectOf, DEFAULT_RATIO, ratio, toUnit } from '@/core/layout/geometry'
+import { copyName, untitledName } from '@/core/layout/names'
+import { expandSlot, fillSlots, MAX_SLOTS, moveItem, remapOrder, syncOrder } from '@/core/layout/slots'
 import { useEmbed } from '@/player/embed'
 import { useMirrors } from '@/player/pictures/mirror'
 import { useUnison } from '@/ui/useUnison'

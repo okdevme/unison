@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Plus, X } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
-import { MAX_SLOTS } from '@/core/layout/layout'
+import { MAX_SLOTS } from '@/core/layout/slots'
 import SlotList from '@/player/layouts/SlotList.vue'
 import { usePlayer } from '@/player/store/player'
 import Tip from '@/ui/Tip.vue'

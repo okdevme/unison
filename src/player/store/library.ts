@@ -1,5 +1,5 @@
-import type { Layout, LayoutData, LayoutEntry } from '@/core/layout/layout'
-import { cloneLayout, copyName, sameLayout } from '@/core/layout/layout'
+import type { Layout, LayoutData, LayoutEntry } from '@/core/layout/types'
+import { cloneLayout, copyName, sameLayout } from '@/core/layout/names'
 
 export type { LayoutEntry }
 

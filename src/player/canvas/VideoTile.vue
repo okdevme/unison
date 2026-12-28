@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
-import type { Rect } from '@/core/layout/layout'
+import type { Rect } from '@/core/layout/geometry'
 import type { ParticipantView } from '@/core/protocol'
 import type { Mirror } from '@/player/pictures/mirror'
 import type { TileNotice } from '@/player/store/player'

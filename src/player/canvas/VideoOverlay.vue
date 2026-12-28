@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import type { Rect } from '@/core/layout/layout'
+import type { Rect } from '@/core/layout/geometry'
 import type { SlotView } from '@/player/store/player'
 import { Eye, EyeOff, Maximize2 } from '@lucide/vue'
 import { useElementSize } from '@vueuse/core'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { Button } from '@/components/ui/button'
-import { isFull } from '@/core/layout/layout'
+import { isFull } from '@/core/layout/geometry'
 import { usePlayer } from '@/player/store/player'
 import PlayToggle from '@/ui/actions/PlayToggle.vue'
 import Tip from '@/ui/Tip.vue'

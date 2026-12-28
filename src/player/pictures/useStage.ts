@@ -1,5 +1,5 @@
 import type { InjectionKey, MaybeRefOrGetter } from 'vue'
-import type { Rect } from '@/core/layout/layout'
+import type { Rect } from '@/core/layout/geometry'
 import type { Place, StageLayout } from '@/core/layout/stage'
 import { computed, inject, onBeforeUnmount, onWatcherCleanup, provide, shallowReactive, toValue, watchPostEffect } from 'vue'
 import { cutOut, onPixels, pictureOnPixels } from '@/core/layout/stage'

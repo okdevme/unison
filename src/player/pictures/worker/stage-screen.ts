@@ -1,6 +1,6 @@
-import type { Rect, Size } from '@/core/layout/layout'
+import type { Rect, Size } from '@/core/layout/geometry'
 import type { Place, StageLayout } from '@/core/layout/stage'
-import { fit } from '@/core/layout/layout'
+import { fit } from '@/core/layout/geometry'
 import { layerAlphas, overlap } from '@/core/layout/stage'
 
 /** What a picture shows right now, and its size. */

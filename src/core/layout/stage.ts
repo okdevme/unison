@@ -1,5 +1,5 @@
 /** Where the pictures sit that one canvas under the tiles shows (`src/player/pictures/useStage.ts`). Pure, no DOM. */
-import type { Rect } from './layout'
+import type { Rect } from './geometry'
 
 /** A picture on the stage, in device pixels of its canvas. */
 export interface Place extends Rect {

@@ -646,8 +646,8 @@ content script (every frame) ── runtime messages ──► background (SyncE
   `close-page-player`, no unload prompt since `handedOff`), and sends the state to the new one before its first
   `state` (`restore`, via `storage.session`). Protected videos: `PlaybackReport.protected` (`mediaKeys` or
   `encrypted`), kept as `ParticipantRecord.protected`. e2e: `?drm=1` sets Clear Key media keys on the fixture.
-- Layout geometry, snapping and slot bookkeeping are pure in `src/core/layout/layout.ts`; saved layouts, drafts and undo
-  live in `src/player/store/library.ts`. Both are unit-tested. `order[i]` is the video of slot i (null = empty slot):
+- Layout geometry, snapping and slot bookkeeping are pure in `src/core/layout/`; saved layouts, drafts and undo live in
+  `src/player/store/library.ts`. Both are unit-tested. `order[i]` is the video of slot i (null = empty slot):
   edits of the shown layout remap it by slot id (`remapOrder`), switching layouts keeps the indexes. Auto slots
   have ids `auto:<participantId>`; changing Auto first clones it into a new unsaved layout.
 

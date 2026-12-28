@@ -1,4 +1,4 @@
-import type { Rect } from '@/core/layout/layout'
+import type { Rect } from '@/core/layout/geometry'
 import { describe, expect, it } from 'vitest'
 import { cutOut, layerAlphas, onPixels, pictureOnPixels } from '@/core/layout/stage'
 

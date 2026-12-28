@@ -1,5 +1,6 @@
 import type { CopyClock } from './copy/protocol'
-import type { LayoutEntry, Order } from './layout/layout'
+import type { Order } from './layout/slots'
+import type { LayoutEntry } from './layout/types'
 import type { RawFormat } from './pictures/encoding'
 import type { ApplyCommand, Candidate, ParticipantStatus, Phase, PlaybackReport, Role, UserEvent } from './types'
 
