@@ -1,7 +1,7 @@
 /**
  * What the page of a video fed through Media Source Extensions appended to its buffer, for the player to do the same
- * with a video of its own (`src/content/page-world/tap.ts` → `src/player/pictures/copy-picture.ts`). Comes from the page's own world: not to be
- * trusted.
+ * with a video of its own (`src/content/page-world/tap.ts` → `src/player/pictures/copy-picture.ts`). Comes from the
+ * page's own world: not to be trusted.
  */
 export type CopyOp
   /** The video has another buffer, of this type: what follows is for a new one. */
@@ -29,5 +29,7 @@ export interface CopyClock {
 /** Sent by the content script to the video, in the page's world: `detail` is a `TapRequest` as JSON. */
 export const TAP_REQUEST = 'unison:tap'
 
-/** `id` names the answer: a message to the window, `{ unisonTap: id }`, with the port what is appended comes through. */
+/**
+ * `id` names the answer: a message to the window, `{ unisonTap: id }`, with the port what is appended comes through.
+ */
 export type TapRequest = { op: 'start', id: string } | { op: 'stop', id: string }

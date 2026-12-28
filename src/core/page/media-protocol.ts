@@ -1,10 +1,12 @@
 /**
- * Talking to a page's own player, in the page's main world (`src/content/page-world/page-media.ts`), from the content script
- * (`src/content/video/media.ts`). Requests and answers are DOM events with JSON text: they reach both worlds, and dispatching
- * them is synchronous, so an answer is there as soon as the request returns.
+ * Talking to a page's own player, in the page's main world (`src/content/page-world/page-media.ts`), from the content
+ * script (`src/content/video/media.ts`). Requests and answers are DOM events with JSON text: they reach both worlds,
+ * and dispatching them is synchronous, so an answer is there as soon as the request returns.
  */
 
-/** Sent by the content script: `detail` is a `MediaRequest` as JSON. Probes go to the video, the rest to the document. */
+/**
+ * Sent by the content script: `detail` is a `MediaRequest` as JSON. Probes go to the video, the rest to the document.
+ */
 export const MEDIA_REQUEST = 'unison:media-request'
 /** Sent back by the page's world, on the document: `detail` is the answer as JSON. */
 export const MEDIA_RESPONSE = 'unison:media-response'

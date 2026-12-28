@@ -1,7 +1,7 @@
 import type { ParticipantView } from '@/core/protocol'
 /**
- * Stand-in for `src/player/pictures/mirror.ts` in the store images: every video shows a still at once (see `mocks/picture.ts`),
- * the main video the reaction, synced videos the movie.
+ * Stand-in for `src/player/pictures/mirror.ts` in the store images: every video shows a still at once (see
+ * `mocks/picture.ts`), the main video the reaction, synced videos the movie.
  */
 import type { Mirror } from '@/player/pictures/mirror'
 import { shallowReactive, watch } from 'vue'

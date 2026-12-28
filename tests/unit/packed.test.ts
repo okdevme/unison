@@ -1,4 +1,4 @@
-import type { RawFrame } from '@/content/mirror/frame-relay'
+import type { RawFrame } from '@/core/pictures/frames'
 import type { PackedCanvas } from '@/player/pictures/worker/packed'
 import { describe, expect, it } from 'vitest'
 import { rawLayout } from '@/core/pictures/encoding'

@@ -1,7 +1,7 @@
 import type { Browser } from 'wxt/browser'
-import type { BitmapFrame, RawFrame } from './frame-relay'
 import type { VideoController } from '@/content/video/controller'
 import type { Encoding, RawFormat, Size } from '@/core/pictures/encoding'
+import type { BitmapFrame, RawFrame } from '@/core/pictures/frames'
 import type { MirrorEvent, MirrorIssue, MirrorRequest } from '@/core/protocol'
 import { keepAnimating } from '@/content/page-world/animation'
 import { tapVideo } from '@/content/page-world/tap'

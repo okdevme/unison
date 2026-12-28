@@ -1,6 +1,6 @@
-import type { BitmapFrame, RawFrame } from './frame-relay'
 import type { Ticks } from '@/content/ticks'
 import type { RawFormat, Size } from '@/core/pictures/encoding'
+import type { BitmapFrame, RawFrame } from '@/core/pictures/frames'
 import type { MirrorIssue } from '@/core/protocol'
 import { ticks } from '@/content/ticks'
 import { FrameRate, rawMaxPixels, rawSizeFor } from '@/core/pictures/encoding'
