@@ -1,4 +1,4 @@
-import { PLAYER_TITLE_PREFIX, playerTitle } from '@/core/tab-icon'
+import { PLAYER_TITLE_PREFIX, playerTitle } from '@/core/page/tab-icon'
 
 const ICON_LINKS = 'link[rel~="icon" i]'
 

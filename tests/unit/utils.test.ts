@@ -1,7 +1,7 @@
 import type { Candidate } from '@/core/types'
 import { describe, expect, it } from 'vitest'
-import { matchesDuration, sortCandidates } from '@/core/candidates'
-import { urlKey } from '@/core/url-key'
+import { matchesDuration, sortCandidates } from '@/core/sync/candidates'
+import { urlKey } from '@/core/sync/url-key'
 import { formatTime, parseTime } from '@/lib/time'
 
 describe('time', () => {

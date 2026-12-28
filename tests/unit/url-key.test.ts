@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { urlKey } from '@/core/url-key'
+import { urlKey } from '@/core/sync/url-key'
 
 describe('urlKey', () => {
   it('reduces YouTube urls to the video id', () => {

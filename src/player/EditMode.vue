@@ -2,7 +2,7 @@
 import { ArrowLeft, Maximize2, X } from '@lucide/vue'
 import { formatForDisplay, useHotkey } from '@tanstack/vue-hotkeys'
 import { Button } from '@/components/ui/button'
-import { isFull } from '@/core/layout'
+import { isFull } from '@/core/layout/layout'
 import Tip from '@/ui/Tip.vue'
 import EditorBar from './EditorBar.vue'
 import LayoutCanvas from './LayoutCanvas.vue'

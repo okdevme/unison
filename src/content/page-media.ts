@@ -1,7 +1,7 @@
-import type { MediaRequest, MediaState, ProbeResponse, StateResponse } from '@/core/page-media'
-import { AnchoredClock } from '@/core/anchored-clock'
-import { MEDIA_REQUEST, MEDIA_RESPONSE } from '@/core/page-media'
-import { PlaygraphClock } from '@/core/playgraph'
+import type { MediaRequest, MediaState, ProbeResponse, StateResponse } from '@/core/page/media-protocol'
+import { AnchoredClock } from '@/core/page/anchored-clock'
+import { MEDIA_REQUEST, MEDIA_RESPONSE } from '@/core/page/media-protocol'
+import { PlaygraphClock } from '@/core/page/playgraph'
 
 const INSTALLED = Symbol.for('unison.page-media')
 /** A pause this close to an ad break that hasn't played is the ad's, s. */
@@ -543,7 +543,7 @@ const FACTORIES: AdapterFactory[] = [netflix, bamtech, avia, hulu, patched]
 
 /**
  * Runs in the page's main world, where players keep their APIs. Answers the content script about the videos it asks
- * for (see `src/core/page-media.ts`).
+ * for (see `src/core/page/media-protocol.ts`).
  */
 export function installPageMedia(): void {
   const w = window as Window & { [INSTALLED]?: true }

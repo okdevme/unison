@@ -1,7 +1,7 @@
 import type { Browser } from 'wxt/browser'
 import type { Embed } from './embed'
 import type { RawFrame } from '@/content/relay'
-import type { Size } from '@/core/encoding'
+import type { Size } from '@/core/pictures/encoding'
 import type { MirrorEvent, MirrorIssue, MirrorRelayTarget, MirrorRequest, ParticipantView } from '@/core/protocol'
 import { onScopeDispose, shallowReactive, watch, watchEffect } from 'vue'
 import { browser } from 'wxt/browser'

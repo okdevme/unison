@@ -7,7 +7,7 @@ import type {
   PlaybackReport,
   SessionRecord,
   UserEvent,
-} from './types'
+} from '@/core/types'
 
 export interface EngineIO {
   now: () => number

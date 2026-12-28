@@ -1,7 +1,7 @@
-import type { CopyOp } from '@/core/copy'
-import type { Ranges } from '@/core/retainer'
+import type { CopyOp } from '@/core/copy/protocol'
+import type { Ranges } from '@/core/copy/retainer'
 import { describe, expect, it } from 'vitest'
-import { Retainer } from '@/core/retainer'
+import { Retainer } from '@/core/copy/retainer'
 import { box, bytes, FRAGMENT, INIT } from './media'
 
 const TYPE = 'video/mp4; codecs="av01.0.13M.08"'

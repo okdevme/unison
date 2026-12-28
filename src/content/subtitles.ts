@@ -1,4 +1,4 @@
-import { isEpisodeLabel, namesCaptions } from '@/core/caption-names'
+import { isEpisodeLabel, namesCaptions } from '@/core/page/caption-names'
 import { Shadows } from './shadow'
 
 /** Caption containers of popular players. */

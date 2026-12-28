@@ -1,7 +1,7 @@
 import type { InjectionKey } from 'vue'
 import type { Mirror } from './mirror'
 import type { PlayerPrefs } from './storage'
-import type { Aspect, Layout, LayoutData, Order, Rect, Size, Slot } from '@/core/layout'
+import type { Aspect, Layout, LayoutData, Order, Rect, Size, Slot } from '@/core/layout/layout'
 import type { MirrorIssue, ParticipantView, PlayerHandoff, UiMessage, ViewState } from '@/core/protocol'
 import type { ParticipantStatus } from '@/core/types'
 import { useDebounceFn, useWindowSize } from '@vueuse/core'
@@ -21,7 +21,7 @@ import {
   syncOrder,
   toUnit,
   untitledName,
-} from '@/core/layout'
+} from '@/core/layout/layout'
 import { useUnison } from '@/ui/useUnison'
 import { createDialogs } from './dialogs'
 import { useEmbed } from './embed'

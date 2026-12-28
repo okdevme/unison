@@ -1,8 +1,8 @@
 import type { Browser } from 'wxt/browser'
-import type { Pace } from '@/core/pace'
+import type { Pace } from '@/core/timing/pace'
 import { browser } from 'wxt/browser'
-import { PaceKeeper } from '@/core/pace'
 import { TICKS_PORT } from '@/core/protocol'
+import { PaceKeeper } from '@/core/timing/pace'
 
 /** Share of the period ticks of two clocks must be apart to count both. */
 const EITHER_SPACING = 0.75

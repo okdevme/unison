@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { WallClock } from '@/core/wall-clock'
+import { WallClock } from '@/core/timing/wall-clock'
 
 /** The clock of a process that started at `origin`, after sampling 60 times a second for `seconds`, from clocks of whole ms. */
 function run(origin: number, seconds: number, phase: number): WallClock {

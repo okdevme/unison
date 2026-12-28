@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { SlotView } from './player'
-import type { Rect } from '@/core/layout'
+import type { Rect } from '@/core/layout/layout'
 import { Eye, EyeOff, Maximize2 } from '@lucide/vue'
 import { useElementSize } from '@vueuse/core'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { Button } from '@/components/ui/button'
-import { isFull } from '@/core/layout'
+import { isFull } from '@/core/layout/layout'
 import PlayToggle from '@/ui/actions/PlayToggle.vue'
 import ParticipantCard from '@/ui/ParticipantCard.vue'
 import Tip from '@/ui/Tip.vue'

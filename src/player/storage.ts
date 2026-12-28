@@ -1,6 +1,6 @@
-import type { Layout, Rect } from '@/core/layout'
+import type { Layout, Rect } from '@/core/layout/layout'
 import { browser } from 'wxt/browser'
-import { MAX_SLOTS } from '@/core/layout'
+import { MAX_SLOTS } from '@/core/layout/layout'
 
 const LAYOUTS_KEY = 'unison:layouts'
 const PREFS_KEY = 'unison:player'

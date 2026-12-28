@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { LayoutData, Slot } from '@/core/layout'
+import type { LayoutData, Slot } from '@/core/layout/layout'
 import { computed } from 'vue'
-import { fit, ratio } from '@/core/layout'
+import { fit, ratio } from '@/core/layout/layout'
 
 /** Schematic picture of a layout: its canvas shape with the slots in stacking order. */
 const props = defineProps<{

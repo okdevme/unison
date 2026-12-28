@@ -1,5 +1,5 @@
 import type { Media } from './media'
-import { isAdLabel, isAdText, namesAd } from '@/core/ad-labels'
+import { isAdLabel, isAdText, namesAd } from '@/core/page/ad-labels'
 
 const AD_NAMED = '[class*="ad" i], [id*="ad" i], [data-uia*="ad" i], [data-testid*="ad" i], [data-test-id*="ad" i]'
 /** How far up from the video the player's own element is looked for. */

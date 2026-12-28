@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { fit } from '@/core/layout'
+import { fit } from '@/core/layout/layout'
 
 const props = defineProps<{ request: AspectRequest }>()
 const width = ref(String(props.request.value.w))

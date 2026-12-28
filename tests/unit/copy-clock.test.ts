@@ -1,4 +1,4 @@
-import type { CopyClock } from '@/core/copy'
+import type { CopyClock } from '@/core/copy/protocol'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { tellClock } from '@/content/copy'
 

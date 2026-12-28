@@ -1,7 +1,7 @@
-import type { Rect, Size } from '@/core/layout'
-import type { Place, StageLayout } from '@/core/stage'
-import { fit } from '@/core/layout'
-import { layerAlphas, overlap } from '@/core/stage'
+import type { Rect, Size } from '@/core/layout/layout'
+import type { Place, StageLayout } from '@/core/layout/stage'
+import { fit } from '@/core/layout/layout'
+import { layerAlphas, overlap } from '@/core/layout/stage'
 
 /** What a picture shows right now, and its size. */
 export type StageSource = Size & { image: ImageBitmap | OffscreenCanvas }

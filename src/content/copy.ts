@@ -1,6 +1,6 @@
-import type { CopyClock } from '@/core/copy'
-import { PlaybackClock } from '@/core/playback-clock'
-import { WallClock } from '@/core/wall-clock'
+import type { CopyClock } from '@/core/copy/protocol'
+import { PlaybackClock } from '@/core/timing/playback-clock'
+import { WallClock } from '@/core/timing/wall-clock'
 import { ticks } from './ticks'
 
 /** Firefox moves `currentTime` on every 40 ms: looked at this often, the furthest reading is close. */

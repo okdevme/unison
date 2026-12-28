@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isEpisodeLabel, namesCaptions } from '@/core/caption-names'
+import { isEpisodeLabel, namesCaptions } from '@/core/page/caption-names'
 
 describe('caption names', () => {
   it('recognises caption parts of players', () => {

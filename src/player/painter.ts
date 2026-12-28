@@ -1,6 +1,6 @@
 import type { Frames } from './steady-frames'
-import type { Held } from '@/core/pacing'
-import { FrameSchedule } from '@/core/pacing'
+import type { Held } from '@/core/timing/pacing'
+import { FrameSchedule } from '@/core/timing/pacing'
 import { ownFrames } from './steady-frames'
 
 /** Frames waiting to be shown beyond this many are dropped: the page stopped drawing. */

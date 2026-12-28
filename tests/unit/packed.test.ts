@@ -1,7 +1,7 @@
 import type { RawFrame } from '@/content/relay'
 import type { PackedCanvas } from '@/player/packed'
 import { describe, expect, it } from 'vitest'
-import { rawLayout } from '@/core/encoding'
+import { rawLayout } from '@/core/pictures/encoding'
 import { PackedFrame, Uploads } from '@/player/packed'
 
 /** A canvas whose WebGL only counts its textures. */

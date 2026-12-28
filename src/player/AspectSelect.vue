@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Aspect } from '@/core/layout'
+import type { Aspect } from '@/core/layout/layout'
 import { Check, Ratio } from '@lucide/vue'
 import { computed } from 'vue'
 import { Button } from '@/components/ui/button'
@@ -11,7 +11,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { ASPECT_PRESETS, aspectLabel, sameAspect } from '@/core/layout'
+import { ASPECT_PRESETS, aspectLabel, sameAspect } from '@/core/layout/layout'
 import Tip from '@/ui/Tip.vue'
 import { usePlayer } from './player'
 

@@ -1,4 +1,4 @@
-import type { CopyClock, CopyOp } from '@/core/copy'
+import type { CopyClock, CopyOp } from '@/core/copy/protocol'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CopyPicture } from '@/player/copy'
 

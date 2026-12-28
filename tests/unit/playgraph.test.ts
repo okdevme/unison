@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PlaygraphClock } from '@/core/playgraph'
+import { PlaygraphClock } from '@/core/page/playgraph'
 
 /** Readings of a player whose content lags its playgraph by `shift` (ads played so far), read `staleBy` s ago. */
 function reading(element: number, shift: number, opts: { staleBy?: number, now?: number, paused?: boolean } = {}) {

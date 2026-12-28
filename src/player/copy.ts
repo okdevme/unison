@@ -1,7 +1,7 @@
-import type { CopyClock, CopyOp } from '@/core/copy'
-import type { Beat, Look } from '@/core/follow'
-import { correction, covers, IN_BEAT, lateInBeat, lateness, MAX_FIX, MAX_OFF, periodOf } from '@/core/follow'
-import { WallClock } from '@/core/wall-clock'
+import type { Beat, Look } from '@/core/copy/follow'
+import type { CopyClock, CopyOp } from '@/core/copy/protocol'
+import { correction, covers, IN_BEAT, lateInBeat, lateness, MAX_FIX, MAX_OFF, periodOf } from '@/core/copy/follow'
+import { WallClock } from '@/core/timing/wall-clock'
 
 /** A copy begins to play once it has at least this much (s) after where its video is. */
 const AHEAD = 0.5

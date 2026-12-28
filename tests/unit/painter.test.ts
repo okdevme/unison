@@ -1,4 +1,4 @@
-import type { FrameSchedule } from '@/core/pacing'
+import type { FrameSchedule } from '@/core/timing/pacing'
 import { expect, it, vi } from 'vitest'
 import { Painter } from '@/player/painter'
 

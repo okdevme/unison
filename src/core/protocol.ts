@@ -1,6 +1,6 @@
-import type { CopyClock } from './copy'
-import type { RawFormat } from './encoding'
-import type { LayoutEntry, Order } from './layout'
+import type { CopyClock } from './copy/protocol'
+import type { LayoutEntry, Order } from './layout/layout'
+import type { RawFormat } from './pictures/encoding'
 import type { ApplyCommand, Candidate, ParticipantStatus, Phase, PlaybackReport, Role, UserEvent } from './types'
 
 // ------------------------------------------------------ content -> background

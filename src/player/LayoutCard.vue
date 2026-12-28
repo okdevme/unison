@@ -9,7 +9,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { aspectLabel } from '@/core/layout'
+import { aspectLabel } from '@/core/layout/layout'
 import { cn } from '@/lib/utils'
 import LayoutPreview from './LayoutPreview.vue'
 import PendingHover from './PendingHover.vue'

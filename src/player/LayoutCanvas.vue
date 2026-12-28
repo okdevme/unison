@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import type { SlotView } from './player'
-import type { Guide, Handle, LayoutData, Rect, Size } from '@/core/layout'
+import type { Guide, Handle, LayoutData, Rect, Size } from '@/core/layout/layout'
 import { useElementSize } from '@vueuse/core'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { fit, isFull, ratio, snapMove, snapResize, snapTargets, toPx, toUnit } from '@/core/layout'
-import { onPixels } from '@/core/stage'
+import { fit, isFull, ratio, snapMove, snapResize, snapTargets, toPx, toUnit } from '@/core/layout/layout'
+import { onPixels } from '@/core/layout/stage'
 import { cn } from '@/lib/utils'
 import { useStage } from './stage'
 

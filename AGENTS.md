@@ -42,12 +42,12 @@ content script (every frame) ── runtime messages ──► background (SyncE
 - **Background** (`src/background`, the hub) owns the session, persists it to `storage.local`, polls bound videos,
   and rebinds videos after reloads or navigation. A video is recognised as "the same" by its tab URL (`urlKey`:
   YouTube video id; elsewhere origin + path + identifying query params) plus its duration.
-- **SyncEngine** (`src/core/engine.ts`) keeps a single timeline in main-video time; each synced video maps to it as
+- **SyncEngine** (`src/core/sync/engine.ts`) keeps a single timeline in main-video time; each synced video maps to it as
   `local = timeline − offset`.
   - User actions on any video move the timeline; everyone else is aligned to it.
   - The main video drives the timeline clock; the others are drift-corrected by nudging `playbackRate` (±5 %), or by
     seeking when off by more than 1 s (0.25 s for players that reset the rate).
-    Tabs report their time through `PlaybackClock` (`src/core/playback-clock.ts`): Firefox moves `currentTime` on only
+    Tabs report their time through `PlaybackClock` (`src/core/timing/playback-clock.ts`): Firefox moves `currentTime` on only
     every 40 ms, as much as the drift that starts a correction, so videos 33 ms apart were sped up and slowed down by up
     to 4 % now and then (heard, and pictures uneven for seconds). The furthest of the latest readings is within 3 ms.
   - A video waiting for data for more than 400 ms, or playing an ad, triggers a barrier: all pause at the same
@@ -69,7 +69,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
 ## Architecture notes
 - Entrypoints are in `src/entrypoints/`: background, content script (all frames), popup, sidepanel, player. Popup
   and side panel both mount `src/ui/App.vue`; the player tab mounts `src/player/PlayerApp.vue`.
-- `src/core/engine.ts` (`SyncEngine`) is pure: time and side effects come only through its `io`
+- `src/core/sync/engine.ts` (`SyncEngine`) is pure: time and side effects come only through its `io`
   (`now`/`apply`/`changed`). Unit tests drive it by mutating the module-level `now` in `tests/unit/engine.test.ts`.
   Engine changes need unit tests.
 - Naming: in code the main video is `anchor` and synced videos are `follower`s. Follower time =
@@ -100,7 +100,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
   treats the video as past its range (status "Finished").
 - Content time, seeks, plays and pauses go through `Media` (`src/content/media.ts`): the element, or a page-world
   adapter (`src/content/page-media.ts`, MAIN-world content script, synchronous DOM-event protocol in
-  `src/core/page-media.ts`). Adapters: Netflix (setting `currentTime` breaks it, M7375; its element plays a
+  `src/core/page/media-protocol.ts`). Adapters: Netflix (setting `currentTime` breaks it, M7375; its element plays a
   "playgraph" with played ads stitched in, `PlaygraphClock`; API `netflix.appContext.state.playerApp.getAPI()
   .videoPlayer`, times from timers that hidden tabs throttle), Disney+ (`disney-web-player` ancestor's `mediaPlayer`
   and `stateStore`; element timeline rebuilt per seek, `AnchoredClock` anchors at store updates), Avia/Paramount+
@@ -112,10 +112,10 @@ content script (every frame) ── runtime messages ──► background (SyncE
   (`src/content/timeline.ts`); caption/slider searches enter shadow roots (`src/content/shadow.ts`, `chrome.dom` for
   closed ones).
 - Ads: `src/content/interruptions.ts` (page adapters, YouTube's `ad-showing`, visible ad labels/countdowns from
-  `src/core/ad-labels.ts`, shorter duration; not for adapters that tell the content). Labels count only if seen with
+  `src/core/page/ad-labels.ts`, shorter duration; not for adapters that tell the content). Labels count only if seen with
   ancestors' opacity (Paramount+ fades its badge's container and keeps it) and while some video in the player plays
   (pause ads); not at all for adapters that tell the content (`tellsContent`). Captions in the page
-  (`src/content/subtitles.ts`) need a caption word of their own in a name (`src/core/caption-names.ts`; titles are
+  (`src/content/subtitles.ts`) need a caption word of their own in a name (`src/core/page/caption-names.ts`; titles are
   named "subTitle"/"subtitle" too) and no episode label; their text leaves out transparent copies and style sheets
   (`visibleText`). Native cue rendering of a moved video is hidden in the page player (`NATIVE_CUES`); CDP doesn't
   report `::cue` matches, so it is checked by eye. Next episode: URL change (hub) or a reload of the element with another
@@ -142,7 +142,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
   CSP blocks the worker, even for content scripts (YouTube), the page's timer plus ticks from the background over
   `TICKS_PORT`. Not from the player: drawing pictures delayed its timer by 16 ms or more several times a second, which
   skipped frames at 60 fps) and
-  writes each frame once to a `MediaStreamTrackGenerator`, stamped by `FrameStamps` (`src/core/stamps.ts`) from
+  writes each frame once to a `MediaStreamTrackGenerator`, stamped by `FrameStamps` (`src/core/timing/stamps.ts`) from
   its media time on the wall clock, and repeats it every 250 ms while paused, as copies drawn into a canvas (on some
   machines Chrome passes a frame of the same decoded picture to the sender only once: a paused picture lost while the
   connection came up, or its encoding was off, never came). Don't go back to `captureStream()` (now
@@ -157,9 +157,9 @@ content script (every frame) ── runtime messages ──► background (SyncE
   subtitles (YouTube when muted, Vidstack players): while a mirror is open, the MAIN-world content script
   `src/content/animation.ts` runs a hidden page's frame callbacks from a timer and on `timeupdate`. Each `VideoTile`
   reports its device-pixel size (`Mirror.show`), the sink sends the largest as a `view`, and the source sizes, prices
-  and pauses its encoding with `encodingFor` (`src/core/encoding.ts`). Codecs are ranked hardware-first via
+  and pauses its encoding with `encodingFor` (`src/core/pictures/encoding.ts`). Codecs are ranked hardware-first via
   `mediaCapabilities.encodingInfo({ type: 'webrtc' })`. The player draws pictures into canvases
-  (`src/player/picture.ts`: `MediaStreamTrackProcessor` → `FrameSchedule` in `src/core/pacing.ts` → `drawImage` in the
+  (`src/player/picture.ts`: `MediaStreamTrackProcessor` → `FrameSchedule` in `src/core/timing/pacing.ts` → `drawImage` in the
   first `requestAnimationFrame` from when a frame is due), with `<video>` only as a fallback (Firefox's
   `mozCaptureStream`). The processor's frames and the canvas (`transferControlToOffscreen`) go to a worker of their
   own (`src/player/track-worker.ts`), whose animation frames come on time whatever the player's page does: painted by
@@ -181,9 +181,9 @@ content script (every frame) ── runtime messages ──► background (SyncE
     page appends to the `SourceBuffer` of the pictures, and what else it does to it (`CopyOp`), through a port the relay's
     frame hands to the player (`handToPlayer`). Files of 1440p and more are loaded once more by their URL.
   - What is buffered can't be read back, and the player is opened later. So the tap keeps what was appended (`Retainer`,
-    `src/core/retainer.ts`): from 10 s behind the video on, up to 128 MB for videos of 1440p and more, 8 MB for smaller
+    `src/core/copy/retainer.ts`): from 10 s behind the video on, up to 128 MB for videos of 1440p and more, 8 MB for smaller
     ones. The former only are sure to be copied: with smaller ones, sending the pictures loses hardly any. `SegmentScanner`
-    (`src/core/segments.ts`) finds where in the stream (MP4, WebM), cut into pieces anywhere, a copy can begin. Nothing
+    (`src/core/copy/segments.ts`) finds where in the stream (MP4, WebM), cut into pieces anywhere, a copy can begin. Nothing
     is kept of protected videos.
   - Never read a picture of a video whose copy is shown: once one was read, Firefox decodes that element's video for good,
     also in a hidden tab (`HTMLVideoElement::MarkAsTainted`), so everything is decoded twice, and two AV1 videos of 4K 60
@@ -214,7 +214,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
   - Not copied: protected videos, those fed from a worker or in `sequence` mode, tabs opened before the extension was
     installed, files in private windows, and all in the page player, which can't reach the hub the port comes through.
 - Otherwise Firefox (no `MediaStreamTrackGenerator`/`MediaStreamTrackProcessor`) sends no WebRTC and runs no video encoder:
-  `RawSender` (`src/content/raw.ts`) sends each frame once, at the size shown, in a `RawFormat` (`src/core/encoding.ts`,
+  `RawSender` (`src/content/raw.ts`) sends each frame once, at the size shown, in a `RawFormat` (`src/core/pictures/encoding.ts`,
   BT.709 limited, laid out by `rawLayout`) the player named in `start` (`rawFormats()` in `src/player/picture.ts`):
   `rgtc` (luma in BC4 blocks, chroma in BC5, 0.75 bytes a pixel) where the player's WebGL 2 has
   `EXT_texture_compression_rgtc`, else `i420` (1.5 bytes). Each tick it checks `totalVideoFrames` (a hidden tab's own
@@ -305,7 +305,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
   relay's worker for pages that block workers (1 point of a core), animation frames only when a picture is nearly due
   (1 point), resting between the frames of a playing video (skipped some). `createImageBitmap` with a resize and a 2D
   canvas took 2 to 3 times the GPU time of the WebGL filter.
-- `RawSender`'s clock (`ticks`, at a `Pace`, `src/core/pace.ts`) looks for a new picture every 8 ms up to 30 fps and
+- `RawSender`'s clock (`ticks`, at a `Pace`, `src/core/timing/pace.ts`) looks for a new picture every 8 ms up to 30 fps and
   every 4 ms above. While the video is paused or its picture isn't shown it rests for 200 ms at a time, and events and
   views wake it: that is what paused videos save, also in Firefox (18 → 8 % of a core).
 - Chrome's `RawSender` polls `VideoFrame(video).timestamp` during playback and uses `FrameStamps`. On a hidden
@@ -352,7 +352,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
   165 Hz, unless they name a rate: take them for comparisons between builds only.
 - **All pictures of the player are drawn together.** Each change of the page has the browser put it together once more, on
   the thread of the GPU process that also handles video decoding and the tabs' WebGL. So:
-  - `Beats` (`src/core/beat.ts`): all pictures of the player are drawn by one worker (`showInWorker`), those of the same
+  - `Beats` (`src/core/timing/beat.ts`): all pictures of the player are drawn by one worker (`showInWorker`), those of the same
     rate, or a whole fraction of the fastest one's, in the same animation frame.
     Wrap-arounds are what loses pictures there: moved past the edge of the time they may be shown at, all pictures of a
     video slip by one, for good, and one gets lost. The beat of the leading video goes on by an estimated period, and
@@ -391,7 +391,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
   - The page player shows each mirrored picture in a frame with a worker of its own, next to the page's video: those
     aren't drawn together.
 - The stage: tiles describe their picture (`useStaged` in `VideoTile.vue`: id, opacity, corners), `useStage` in
-  `LayoutCanvas.vue` adds their places (whole device pixels, `src/core/stage.ts`) and sends the arrangement to the
+  `LayoutCanvas.vue` adds their places (whole device pixels, `src/core/layout/stage.ts`) and sends the arrangement to the
   worker, which answers with the pictures it shows (`staged`). Only then do their tiles turn transparent and their own
   canvases invisible. A picture that leaves the stage goes back to its canvas the same way, and the stage keeps showing
   it until the page switched. The own canvases stay for a single picture (handing a bitmap over costs no drawing),
@@ -532,7 +532,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
     distance from the former, glides to better moments close by (`GLIDE`), and moves to others once the savings summed up
     are worth it (`WORTH`), at once while the videos start. Before, the share of late pages was up to 25 % for seconds.
     `performance.timeOrigin` of two processes was up to 1.3 ms apart, differently each time, so these times go by
-    `WallClock` (`src/core/wall-clock.ts`), steady to 0.1 ms.
+    `WallClock` (`src/core/timing/wall-clock.ts`), steady to 0.1 ms.
   - Packed frames are uploaded 4 ms after a draw (`uploadLater` in `raw-worker.ts`): as they came they held up draws,
     right after a draw they got to the GPU before it.
     There are textures for all frames that wait (`Uploads`; 2 to 4 sets at 60 fps), and a frame that can't be drawn is closed.
@@ -625,7 +625,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
   of the page reloads, and its relay is gone then. A keyed handshake transfers a private port for worker messages.
   Replying directly to the page would reveal Chrome's stable extension id in the message origin.
 - While a page player is subscribed, the hub decorates its tab through the top frame's agent (`decorate-tab`,
-  `src/content/tab-look.ts`): title "Unison Player in {page title}", favicon composed as an SVG (`src/core/tab-icon.ts`)
+  `src/content/tab-look.ts`): title "Unison Player in {page title}", favicon composed as an SVG (`src/core/page/tab-icon.ts`)
   from Unison's icon and the page's favicon, fetched by the background into a `data:` URL. Undone on the player port's
   disconnect. The hub strips the prefix and keeps the old favicon of decorated tabs, so cards show the page's own.
 - The page player's entry is a content script with `registration: 'runtime'` that nothing registers (the hub injects
@@ -636,7 +636,7 @@ content script (every frame) ── runtime messages ──► background (SyncE
   `close-page-player`, no unload prompt since `handedOff`), and sends the state to the new one before its first
   `state` (`restore`, via `storage.session`). Protected videos: `PlaybackReport.protected` (`mediaKeys` or
   `encrypted`), kept as `ParticipantRecord.protected`. e2e: `?drm=1` sets Clear Key media keys on the fixture.
-- Layout geometry, snapping and slot bookkeeping are pure in `src/core/layout.ts`; saved layouts, drafts and undo
+- Layout geometry, snapping and slot bookkeeping are pure in `src/core/layout/layout.ts`; saved layouts, drafts and undo
   live in `src/player/library.ts`. Both are unit-tested. `order[i]` is the video of slot i (null = empty slot):
   edits of the shown layout remap it by slot id (`remapOrder`), switching layouts keeps the indexes. Auto slots
   have ids `auto:<participantId>`; changing Auto first clones it into a new unsaved layout.

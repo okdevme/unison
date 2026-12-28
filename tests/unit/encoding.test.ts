@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { encodingFor, FrameRate, rankCodecs, rawLayout, rawMaxPixels, rawSizeFor } from '@/core/encoding'
+import { encodingFor, FrameRate, rankCodecs, rawLayout, rawMaxPixels, rawSizeFor } from '@/core/pictures/encoding'
 
 const uhd = { width: 3840, height: 2160 }
 

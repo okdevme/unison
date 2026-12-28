@@ -1,4 +1,4 @@
-import type { Rect, Slot } from '@/core/layout'
+import type { Rect, Slot } from '@/core/layout/layout'
 import { describe, expect, it } from 'vitest'
 import {
   aspectLabel,
@@ -14,7 +14,7 @@ import {
   snapTargets,
   syncOrder,
   untitledName,
-} from '@/core/layout'
+} from '@/core/layout/layout'
 
 const box = { w: 1600, h: 900 }
 const slot = (id: string, rect: Rect): Slot => ({ id, rect })

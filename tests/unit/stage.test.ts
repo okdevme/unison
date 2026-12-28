@@ -1,6 +1,6 @@
-import type { Rect } from '@/core/layout'
+import type { Rect } from '@/core/layout/layout'
 import { describe, expect, it } from 'vitest'
-import { cutOut, layerAlphas, onPixels, pictureOnPixels } from '@/core/stage'
+import { cutOut, layerAlphas, onPixels, pictureOnPixels } from '@/core/layout/stage'
 
 /** Whether the point is inside of the path by the even-odd rule (corners are taken as square). */
 function shows(clip: string, px: number, py: number): boolean {

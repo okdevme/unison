@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isAdLabel, isAdText, namesAd } from '@/core/ad-labels'
+import { isAdLabel, isAdText, namesAd } from '@/core/page/ad-labels'
 
 describe('ad labels', () => {
   it('recognises the labels players show on ads', () => {

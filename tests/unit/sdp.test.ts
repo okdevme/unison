@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { highBitrate } from '@/core/sdp'
+import { highBitrate } from '@/core/pictures/sdp'
 
 const answer = [
   'v=0',

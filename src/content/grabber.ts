@@ -1,5 +1,5 @@
-import type { RawFormat, Size } from '@/core/encoding'
-import { rawLayout } from '@/core/encoding'
+import type { RawFormat, Size } from '@/core/pictures/encoding'
+import { rawLayout } from '@/core/pictures/encoding'
 
 /**
  * A picture read back from the GPU, in `format` (BT.709 in limited range): its planes one after the other

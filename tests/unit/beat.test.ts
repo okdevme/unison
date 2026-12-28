@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { Beats } from '@/core/beat'
+import { Beats } from '@/core/timing/beat'
 
 let beats: Beats
 

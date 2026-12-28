@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { Beats } from '@/core/beat'
-import { FramePacer, FrameSchedule, RtpClock } from '@/core/pacing'
-import { FrameStamps } from '@/core/stamps'
+import { Beats } from '@/core/timing/beat'
+import { FramePacer, FrameSchedule, RtpClock } from '@/core/timing/pacing'
+import { FrameStamps } from '@/core/timing/stamps'
 import recording from '../fixtures/arrivals-30fps.json'
 import captured from '../fixtures/arrivals-capture.json'
 

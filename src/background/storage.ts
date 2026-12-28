@@ -1,6 +1,6 @@
 import type { SessionRecord } from '@/core/types'
 import { browser } from 'wxt/browser'
-import { emptySession } from '@/core/engine'
+import { emptySession } from '@/core/sync/engine'
 
 const KEY = 'unison:session'
 

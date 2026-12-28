@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CountedStamps, FrameStamps } from '@/core/stamps'
+import { CountedStamps, FrameStamps } from '@/core/timing/stamps'
 
 /** 24 fps in microseconds. */
 const FRAME = 1_000_000 / 24

@@ -1,10 +1,10 @@
 import type { RawFrame } from '@/content/relay'
-import type { RawFormat } from '@/core/encoding'
-import type { Rect, Size } from '@/core/layout'
-import type { Place } from '@/core/stage'
-import { rawLayout } from '@/core/encoding'
-import { fit } from '@/core/layout'
-import { layerAlphas } from '@/core/stage'
+import type { Rect, Size } from '@/core/layout/layout'
+import type { Place } from '@/core/layout/stage'
+import type { RawFormat } from '@/core/pictures/encoding'
+import { fit } from '@/core/layout/layout'
+import { layerAlphas } from '@/core/layout/stage'
+import { rawLayout } from '@/core/pictures/encoding'
 import { Stage } from './stage-screen'
 
 const VERTEX = `#version 300 es

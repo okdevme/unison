@@ -1,5 +1,5 @@
 import type { Ticks } from './ticks'
-import { FrameStamps } from '@/core/stamps'
+import { FrameStamps } from '@/core/timing/stamps'
 import { ticks } from './ticks'
 
 /** Chrome's breakout box, exposed to windows there only. */

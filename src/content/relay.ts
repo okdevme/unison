@@ -1,4 +1,4 @@
-import type { RawFormat } from '@/core/encoding'
+import type { RawFormat } from '@/core/pictures/encoding'
 import { browser } from 'wxt/browser'
 
 /** A frame of the picture, as `RawSender` takes it (`MirrorEvent` `frame` without its type). */

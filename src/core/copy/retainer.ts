@@ -1,4 +1,4 @@
-import type { CopyOp } from './copy'
+import type { CopyOp } from './protocol'
 import { describeInit, SegmentScanner } from './segments'
 
 /** Pictures begin up to this much (s) after a video: it shows the first one then. */

@@ -1,6 +1,6 @@
 import type { ApplyCommand, PlaybackReport, UserEvent, UserEventKind } from '@/core/types'
-import { matchesDuration } from '@/core/candidates'
-import { PlaybackClock } from '@/core/playback-clock'
+import { matchesDuration } from '@/core/sync/candidates'
+import { PlaybackClock } from '@/core/timing/playback-clock'
 import { Interruptions, inUnisonPlayer } from './interruptions'
 import { Media } from './media'
 import { ticks } from './ticks'

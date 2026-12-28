@@ -1,8 +1,8 @@
 import type { InjectionKey, MaybeRefOrGetter } from 'vue'
-import type { Rect } from '@/core/layout'
-import type { Place, StageLayout } from '@/core/stage'
+import type { Rect } from '@/core/layout/layout'
+import type { Place, StageLayout } from '@/core/layout/stage'
 import { computed, inject, onBeforeUnmount, onWatcherCleanup, provide, shallowReactive, toValue, watchPostEffect } from 'vue'
-import { cutOut, onPixels, pictureOnPixels } from '@/core/stage'
+import { cutOut, onPixels, pictureOnPixels } from '@/core/layout/stage'
 import { showOnStage, stage, staged } from './picture'
 
 /** What the stage needs to know of a tile beyond its place. */

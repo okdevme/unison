@@ -1,4 +1,4 @@
-import type { Candidate } from './types'
+import type { Candidate } from '@/core/types'
 
 /** Videos smaller than this are previews, thumbnails or tracking pixels. */
 const MIN_AREA = 160 * 90

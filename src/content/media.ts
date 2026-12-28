@@ -1,5 +1,5 @@
-import type { MediaRequest, MediaState, ProbeResponse, StateResponse } from '@/core/page-media'
-import { MEDIA_REQUEST, MEDIA_RESPONSE } from '@/core/page-media'
+import type { MediaRequest, MediaState, ProbeResponse, StateResponse } from '@/core/page/media-protocol'
+import { MEDIA_REQUEST, MEDIA_RESPONSE } from '@/core/page/media-protocol'
 import { timelineDuration } from './timeline'
 
 /** A video whose page has no adapter for it is asked again after this, ms: its player may not have been ready yet. */
@@ -9,7 +9,7 @@ const STATE_TTL_MS = 20
 /** How long a seek through the page's player may take to reach the element, ms. */
 const ADAPTER_SEEK_MS = 2000
 
-/** Asks the page's world synchronously (see `src/core/page-media.ts`); undefined if nothing answered. */
+/** Asks the page's world synchronously (see `src/core/page/media-protocol.ts`); undefined if nothing answered. */
 function ask<T>(target: EventTarget, request: MediaRequest): T | undefined {
   let answer: string | undefined
   const listen = (event: Event) => {

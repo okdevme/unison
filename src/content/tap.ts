@@ -1,6 +1,6 @@
-import type { CopyOp, TapRequest } from '@/core/copy'
-import { TAP_REQUEST } from '@/core/copy'
-import { rangesOf, Retainer } from '@/core/retainer'
+import type { CopyOp, TapRequest } from '@/core/copy/protocol'
+import { TAP_REQUEST } from '@/core/copy/protocol'
+import { rangesOf, Retainer } from '@/core/copy/retainer'
 
 const INSTALLED = Symbol.for('unison.tap')
 

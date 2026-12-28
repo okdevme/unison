@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AnchoredClock } from '@/core/anchored-clock'
+import { AnchoredClock } from '@/core/page/anchored-clock'
 
 describe('anchoredClock', () => {
   it('takes the content position from the element, through the last anchor', () => {

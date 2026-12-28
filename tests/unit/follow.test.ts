@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { correction, covers, IN_BEAT, lateInBeat, lateness, MAX_FIX, periodOf } from '@/core/follow'
+import { correction, covers, IN_BEAT, lateInBeat, lateness, MAX_FIX, periodOf } from '@/core/copy/follow'
 
 function ranges(...list: [number, number][]) {
   return {

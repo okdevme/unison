@@ -1,5 +1,5 @@
 import type { ShallowRef } from 'vue'
-import type { Aspect } from '@/core/layout'
+import type { Aspect } from '@/core/layout/layout'
 import { shallowRef } from 'vue'
 
 interface Request<T> {

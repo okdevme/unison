@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { composeIcon, pageTitle, playerTitle } from '@/core/tab-icon'
+import { composeIcon, pageTitle, playerTitle } from '@/core/page/tab-icon'
 
 const UNISON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128"/></svg>'
 const FAVICON = 'data:image/png;base64,iVBORw0KGgo="'

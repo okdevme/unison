@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { PlaybackClock } from '@/core/playback-clock'
+import { PlaybackClock } from '@/core/timing/playback-clock'
 
 /** What Firefox tells of a video that is at `time` (s): moved on every 40 ms. */
 function stepped(time: number, phase = 0): number {

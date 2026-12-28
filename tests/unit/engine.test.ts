@@ -1,7 +1,7 @@
 import type { ApplyCommand, ParticipantRecord, PlaybackReport } from '@/core/types'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { emptySession, SYNC, SyncEngine } from '@/core/engine'
-import { PlaybackClock } from '@/core/playback-clock'
+import { emptySession, SYNC, SyncEngine } from '@/core/sync/engine'
+import { PlaybackClock } from '@/core/timing/playback-clock'
 
 let now = 1_000_000
 const sent: { id: string, command: ApplyCommand }[] = []
