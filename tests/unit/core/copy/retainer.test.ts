@@ -2,7 +2,7 @@ import type { CopyOp } from '@/core/copy/protocol'
 import type { Ranges } from '@/core/copy/retainer'
 import { describe, expect, it } from 'vitest'
 import { Retainer } from '@/core/copy/retainer'
-import { box, bytes, FRAGMENT, INIT } from './media'
+import { box, bytes, FRAGMENT, INIT } from '../../helpers/media'
 
 const TYPE = 'video/mp4; codecs="av01.0.13M.08"'
 const WHOLE = { offset: 0, from: 0, to: Infinity }

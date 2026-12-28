@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { describeInit, SegmentScanner } from '@/core/copy/segments'
-import { box, bytes, el, FRAGMENT, INIT } from './media'
+import { box, bytes, el, FRAGMENT, INIT } from '../../helpers/media'
 
 const EBML = el([0x1A, 0x45, 0xDF, 0xA3], 30)
 const INFO = el([0x15, 0x49, 0xA9, 0x66], 40)

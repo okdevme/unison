@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { Beats } from '@/core/timing/beat'
 import { FramePacer, FrameSchedule, RtpClock } from '@/core/timing/pacing'
 import { FrameStamps } from '@/core/timing/stamps'
-import recording from '../fixtures/arrivals-30fps.json'
-import captured from '../fixtures/arrivals-capture.json'
+import recording from '../../../fixtures/arrivals-30fps.json'
+import captured from '../../../fixtures/arrivals-capture.json'
 
 /** 23.976 fps in microseconds. */
 const FRAME = 1_000_000 / (24_000 / 1001)

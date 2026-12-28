@@ -23,7 +23,7 @@ too: it holds notes for the local machine and user.
 ## Commands
 - Verify: `pnpm lint` (`@antfu/eslint-config`, `pnpm lint:fix` to autofix), `pnpm typecheck` (vue-tsc, needs
   `.wxt/` from `pnpm wxt prepare`/postinstall), then `pnpm test`.
-- Single unit test: `pnpm vitest run tests/unit/engine.test.ts -t "<name>"`.
+- Single unit test: `pnpm vitest run tests/unit/core/sync/engine.test.ts -t "<name>"`.
 - `pnpm test:e2e` builds Chrome first. Playwright runs against `.output/chrome-mv3`, so after code changes
   run `pnpm build:chrome` before `pnpm exec playwright test -g "<name>"`.
 - TypeScript is pinned to 6.0.x: `typescript-eslint` needs `<6.1`, `@vitest/eslint-plugin` needs `>=6`.
@@ -77,8 +77,8 @@ content script (every frame) ── runtime messages ──► background (SyncE
   player. Import with `./` from the same directory or below, otherwise with `@/`. Keep `components`, `composables`,
   `hooks` and `utils` directories out of the top of `src/` for own code: WXT auto-imports from them.
 - `src/core/sync/engine.ts` (`SyncEngine`) is pure: time and side effects come only through its `io`
-  (`now`/`apply`/`changed`). Unit tests drive it by mutating the module-level `now` in `tests/unit/engine.test.ts`.
-  Engine changes need unit tests.
+  (`now`/`apply`/`changed`). Unit tests drive it by mutating the module-level `now` in
+  `tests/unit/core/sync/engine.test.ts`. Engine changes need unit tests.
 - Naming: in code the main video is `anchor` and synced videos are `follower`s. Follower time =
   `timeline − offset`, and `offset === null` means "awaiting offset". In the UI, always say "Main video" /
   "Synced videos", never use reaction/movie wording. "Offset" is internal only: never show it in the UI. Use
@@ -710,6 +710,8 @@ content script (every frame) ── runtime messages ──► background (SyncE
 - The player is always dark (`<html class="dark">` in `src/entrypoints/player/index.html`).
 
 ## Testing quirks
+- Unit tests mirror `src/`: `src/core/sync/engine.ts` is tested by `tests/unit/core/sync/engine.test.ts`. What
+  several of them share is in `tests/unit/helpers/`.
 - e2e (`tests/e2e/sync.spec.ts`, `tests/e2e/player.spec.ts`, `tests/e2e/players.spec.ts`, shared fixtures in
   `tests/e2e/helpers.ts`) launches a persistent Chromium context with the unpacked extension (`channel: 'chromium'`).
   A `Driver` talks to the background through the UI port from the popup page.
