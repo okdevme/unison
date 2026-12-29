@@ -1,6 +1,6 @@
 import type { Browser } from 'wxt/browser'
-import type { Pace } from '@/core/pace'
-import { PaceKeeper } from '@/core/pace'
+import type { Pace } from '@/core/timing/pace'
+import { PaceKeeper } from '@/core/timing/pace'
 
 /**
  * Keeps time for a content script whose page can't (see `ticks` in `src/content/ticks.ts`): it tells the pace, and the

@@ -1,0 +1,162 @@
+import type { TabInfo } from './tabs'
+import type { BindResponse } from '@/core/protocol'
+import type { SyncEngine } from '@/core/sync/engine'
+import type { Candidate, ParticipantRecord, PlaybackReport } from '@/core/types'
+import { matchesDuration, score } from '@/core/sync/candidates'
+import { urlKey } from '@/core/sync/url-key'
+import { sendToFrame } from './tabs'
+
+const RESCAN_MS = 5000
+
+export interface BindingsHost {
+  /** A participant was connected. */
+  connected: () => void
+  /** Something else the UI shows changed. */
+  changed: () => void
+  /** Ask a tab to report its videos again. */
+  rescan: (tabId: number) => Promise<void>
+}
+
+/** Which video in which tab and frame each participant is, and finding it again once it is gone. */
+export class Bindings {
+  private binding = new Set<string>()
+  private rescanned = new Map<number, number>()
+  /** When `tryBindAll` was last called. */
+  lastAttempt = 0
+
+  constructor(
+    private readonly engine: SyncEngine,
+    private readonly tabs: ReadonlyMap<number, TabInfo>,
+    private readonly frames: ReadonlyMap<number, ReadonlyMap<number, Candidate[]>>,
+    private readonly host: BindingsHost,
+  ) {}
+
+  /** A protected video stays known as one while it is disconnected. */
+  noteProtected(id: string, report: PlaybackReport): void {
+    const p = this.engine.get(id)
+    if (p && report.protected && !p.protected) {
+      this.engine.update(id, { protected: true })
+      this.host.changed()
+    }
+  }
+
+  isBoundTo(id: string, tabId: number, frameId: number): boolean {
+    const p = this.engine.get(id)
+    return !!p && p.tabId === tabId && p.frameId === frameId
+  }
+
+  /**
+   * Accept messages from a content script that still holds a binding the background does not consider connected
+   * (service worker restart, page restored from bfcache). Returns whether the participant is connected.
+   */
+  reattach(id: string, tabId: number, frameId: number, report: PlaybackReport | null): boolean {
+    const p = this.engine.get(id)
+    if (!p) {
+      sendToFrame(tabId, frameId, { type: 'unbind', participantId: id })
+      return false
+    }
+    if (this.engine.isConnected(id))
+      return this.isBoundTo(id, tabId, frameId)
+    const tab = this.tabs.get(tabId)
+    if (!tab || urlKey(tab.url) !== p.urlKey || this.tabHostsOther(tabId, id)) {
+      sendToFrame(tabId, frameId, { type: 'unbind', participantId: id })
+      return false
+    }
+    this.engine.update(id, { tabId, frameId })
+    this.engine.connect(id, report, { align: false })
+    this.host.connected()
+    return true
+  }
+
+  /** A frame reported no binding although a participant is believed connected to it (frame was reloaded). */
+  dropStaleBinding(tabId: number, frameId: number): void {
+    for (const p of this.engine.participants) {
+      if (this.isBoundTo(p.id, tabId, frameId) && this.engine.isConnected(p.id))
+        this.disconnect(p.id)
+    }
+  }
+
+  disconnect(id: string): void {
+    this.engine.disconnect(id)
+    this.host.changed()
+    this.tryBindAll()
+  }
+
+  private tabHostsOther(tabId: number, id: string): boolean {
+    return this.engine.participants.some(p => p.id !== id && p.tabId === tabId && this.engine.isConnected(p.id))
+  }
+
+  /** Try to (re)connect every disconnected participant to a matching video. */
+  tryBindAll(): void {
+    const now = Date.now()
+    this.lastAttempt = now
+    for (const p of this.engine.participants) {
+      if (this.engine.isConnected(p.id) || this.binding.has(p.id))
+        continue
+      // Unknown frames (e.g. after a service worker restart): ask the tab to report its videos again.
+      if (p.tabId !== null && !this.frames.has(p.tabId) && now - (this.rescanned.get(p.tabId) ?? 0) > RESCAN_MS) {
+        this.rescanned.set(p.tabId, now)
+        void this.host.rescan(p.tabId)
+      }
+      void this.tryBind(p)
+    }
+  }
+
+  private bindableTabs(p: ParticipantRecord): number[] {
+    const home = p.tabId !== null
+      ? this.tabs.get(p.tabId)
+      : undefined
+    if (p.tabId !== null && home && urlKey(home.url) === p.urlKey)
+      return [p.tabId]
+    const result: number[] = []
+    for (const [tabId, info] of this.tabs) {
+      if (urlKey(info.url) === p.urlKey && !this.tabHostsOther(tabId, p.id))
+        result.push(tabId)
+    }
+    return result
+  }
+
+  private async tryBind(p: ParticipantRecord): Promise<void> {
+    this.binding.add(p.id)
+    try {
+      for (const tabId of this.bindableTabs(p)) {
+        const options: { frameId: number, candidate: Candidate }[] = []
+        for (const [frameId, candidates] of this.frames.get(tabId) ?? []) {
+          for (const candidate of candidates) {
+            if (candidate.readyState >= 1 && !candidate.loadingFirstFrame && matchesDuration(candidate.duration, p.duration)) {
+              options.push({ frameId, candidate })
+            }
+          }
+        }
+        options.sort((a, b) => score(b.candidate) - score(a.candidate))
+        for (const { frameId, candidate } of options) {
+          const response = (await sendToFrame(tabId, frameId, {
+            type: 'bind',
+            participantId: p.id,
+            candidateId: candidate.id,
+          })) as BindResponse | undefined
+          if (!this.engine.get(p.id) || this.engine.isConnected(p.id))
+            return
+          if (!response?.ok)
+            continue
+          const tab = this.tabs.get(tabId)
+          this.engine.update(p.id, {
+            tabId,
+            frameId,
+            candidateId: candidate.id,
+            url: tab?.url ?? p.url,
+            title: tab?.title || p.title,
+            favIconUrl: tab?.favIconUrl ?? p.favIconUrl,
+          })
+          this.engine.connect(p.id, response.report)
+          this.noteProtected(p.id, response.report)
+          this.host.connected()
+          return
+        }
+      }
+    }
+    finally {
+      this.binding.delete(p.id)
+    }
+  }
+}

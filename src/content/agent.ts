@@ -5,11 +5,11 @@ import type { Candidate } from '@/core/types'
 import { browser } from 'wxt/browser'
 import { MIRROR_PORT } from '@/core/protocol'
 import { pagePlayer } from '@/page-player/api'
-import { VideoController } from './controller'
-import { describe, findVideos, signature, videoId } from './detector'
-import { Highlighter } from './highlight'
-import { MirrorSource } from './mirror'
-import { TabLook } from './tab-look'
+import { MirrorSource } from './mirror/source'
+import { Highlighter } from './page/highlight'
+import { TabLook } from './page/tab-look'
+import { VideoController } from './video/controller'
+import { describe, findVideos, signature, videoId } from './video/detector'
 
 const SCAN_INTERVAL_MS = 1500
 

@@ -1,4 +1,4 @@
-import type { BitmapFrame, Hello, RawFrame } from '@/content/relay'
+import type { RawFrame, RelayOutput } from '@/core/pictures/frames'
 
 /**
  * Messages to the relay's worker: the port to the player once the hub handed it over, and the frames, or the port the
@@ -8,9 +8,6 @@ export type RelayInput
   = | { port: MessagePort }
     | { frame: RawFrame }
     | { source: MessagePort }
-
-/** What the player's picture gets through its port: frames, or a port more frames come through (after a hello). */
-export type RelayOutput = RawFrame | BitmapFrame | Hello | { source: MessagePort }
 
 const scope = globalThis as unknown as {
   addEventListener: (type: 'message', listener: (e: MessageEvent<RelayInput>) => void) => void

@@ -1,6 +1,7 @@
-import type { CopyClock } from './copy'
-import type { RawFormat } from './encoding'
-import type { LayoutEntry, Order } from './layout'
+import type { CopyClock } from './copy/protocol'
+import type { Order } from './layout/slots'
+import type { LayoutEntry } from './layout/types'
+import type { RawFormat } from './pictures/encoding'
 import type { ApplyCommand, Candidate, ParticipantStatus, Phase, PlaybackReport, Role, UserEvent } from './types'
 
 // ------------------------------------------------------ content -> background
@@ -34,7 +35,7 @@ export type BackgroundMessage
     | { type: 'close-page-player' }
     /**
      * Sent to a tab's top frame while the Unison Player is open in a page of the tab: title the tab as the player's and
-     * show `icon` (a `data:` URL) as its favicon (see `src/content/tab-look.ts`).
+     * show `icon` (a `data:` URL) as its favicon (see `src/content/page/tab-look.ts`).
      */
     | { type: 'decorate-tab', icon: string }
     /** The player closed: the tab gets the page's own title and favicon back. */

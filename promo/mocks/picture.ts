@@ -1,4 +1,4 @@
-/** Stand-in for `src/player/picture.ts` in the store images: the picture of a mirror is its still. */
+/** Stand-in for `src/player/pictures/picture.ts` in the store images: the picture of a mirror is its still. */
 import type { StillStream } from './mirror'
 import { shallowRef } from 'vue'
 

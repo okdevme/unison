@@ -2,7 +2,7 @@ import type { BrowserContext, Locator, Page } from '@playwright/test'
 import type { Buffer } from 'node:buffer'
 import type { browser as ExtensionApi } from 'wxt/browser'
 import type { Driver } from './helpers'
-import type { PictureCanvas } from '@/player/picture'
+import type { PictureCanvas } from '@/player/pictures/picture'
 import { expect, expectInSync, openVideo, takeBitmaps, test, video } from './helpers'
 
 declare const chrome: typeof ExtensionApi
