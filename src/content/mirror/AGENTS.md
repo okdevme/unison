@@ -5,6 +5,30 @@ with size and subtitles (`src/content/page/subtitles.ts`) and the picture: as fr
 Firefox and Chrome, `docs/agents/frames.md`) where it can, otherwise as a WebRTC offer (`RtcSender`,
 `docs/agents/webrtc.md`). The background is not involved in mirroring.
 
+## Rules
+The reasons and measurements are in the files named; read them before you change the part concerned.
+
+- Never read a picture of a video whose copy the player shows: Firefox then decodes it for good, also in a hidden tab, so
+  everything is decoded twice (`docs/agents/firefox-copies.md`).
+- In Firefox, read videos with `texImage2D(video)` only: `new VideoFrame(video)`, `copyTo` and `createImageBitmap(video)`
+  go through the CPU. In Chrome, upload the very `VideoFrame` that was stamped, not the element: that may have moved on
+  (`docs/agents/frames.md`).
+- In Chrome, when a picture is read, and when its `VideoFrame` is closed, decides whether the player's next page is late.
+  So the player calls for pictures (`RawSender.next`), the tab holds them back as long as the player asks, and it keeps
+  the latest 4 (`KEPT`) ("When tabs read pictures" in `docs/agents/screen-timing.md`).
+- Chrome moves a hidden video on only when it is looked at: look at every tick, also while no picture may be sent ("Hidden
+  videos" in the same file).
+- Take time from `ticks()` (`src/content/ticks.ts`): the page's own timers fire once a second in hidden silent tabs, and
+  the player's are held up by its drawing (`docs/agents/webrtc.md`). Keep other work on the page's main thread short: long
+  tasks skip pictures (`docs/agents/debugging.md`).
+- Frames go through the relay, moved instead of copied. Over the extension port, Firefox keeps each one in memory until a
+  garbage collection. Never post a bitmap to a port still on its way to another process: Chrome's main thread hung for
+  good. Wait for the `hello` (`docs/agents/frames.md`).
+- WebRTC is the fallback only. `captureStream()` is the fallback's own fallback: it repeats and skips pictures. Create and
+  reconfigure encoders rarely, with even sizes: it can kill the page's decoder (`docs/agents/webrtc.md`).
+- Hidden tabs don't play a tone to raise their priority. That worked, and was removed on purpose ("Chrome's priorities" in
+  `docs/agents/screen-timing.md`).
+
 ## Videos from other origins
 Videos loaded from another origin without CORS (Streamable's CDN, in the iframe Blind Wave embeds) can't be read
 (`SecurityError`, the `cross-origin` notice): `src/content/video/cors.ts` probes the server with a CORS `fetch`
