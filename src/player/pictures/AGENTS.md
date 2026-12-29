@@ -11,8 +11,8 @@
   pixel off, the browser scales it once more, which blurs it in wide bands.
 
 ## Rules
-The reasons and measurements are in `docs/agents/screen-timing.md` unless another file is named; read them before you change
-the part concerned.
+The reasons and measurements are in `docs/agents/screen-timing.md` unless another file is named; read them before you
+change the part concerned.
 
 - While videos play, nothing else in the player may change more than needed: each change has the browser put the page
   together once more, on the thread that also decodes videos. No animations, and no steps finer than the playhead's (4 a

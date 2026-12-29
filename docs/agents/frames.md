@@ -126,7 +126,8 @@ Keep WebRTC's separate timing. On Firefox, forcing GPU completion, flushing ever
 didn't reliably improve the screen cadence.
 
 ## Known limitations
-- Pictures it sends go to the player uncompressed, about 1.5 bytes per pixel shown per frame: larger or faster pictures
-  than the byte budget allows (1440p at 24 fps fits, 4K at 24 fps doesn't) are sent smaller. Without WebGL 2 it falls
-  back to `mozCaptureStream`, which silences the element, so the content script plays the captured sound back in the
-  tab.
+- Pictures Firefox sends take 0.75 bytes per pixel shown per frame (`rgtc`), or 1.5 where the player can't show those
+  (`i420`). Larger or faster ones than the byte budget allows are sent smaller: with `rgtc`, 4K fits at 24 fps and 1440p at
+  60, but not 4K at 60; with `i420`, 1440p fits at 24 fps, but not 4K.
+- Without WebGL 2, Firefox falls back to `mozCaptureStream`, which silences the element, so the content script plays the
+  captured sound back in the tab.

@@ -38,7 +38,7 @@ on screen, Chrome's viz `FrameRateDecider` halves the display rate (165 → 82.5
 they arrive.
 
 ## Known limitations
-- Pictures show slightly later than the tabs' sound: about 10 ms to encode, 17 to 30 ms in WebRTC's jitter buffer
+- Over WebRTC, pictures show slightly later than the tabs' sound: about 10 ms to encode, 17 to 30 ms in WebRTC's jitter buffer
   (`jitterBufferTarget = 0` is set; Chrome's `playoutDelayHint = 0` changed nothing) and 15–25 ms of pacing (up to
   50 ms), plus the screen's own delay. Without a hardware encoder, large pictures (4K full screen) can fall below the
   original frame rate, and cost far more: software VP9 for 2560 × 1440 plus 1616 × 848 at 24 fps took each source

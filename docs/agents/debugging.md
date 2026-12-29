@@ -1,8 +1,7 @@
 # Debugging and measuring
 
 ## The hub
-- The hub is exposed as `globalThis.unison` in the service worker, which is handy for driving state in tests.
-- The hub is `globalThis.unison` in the service worker console. Build a session there: candidate ids are in
+- The hub is `globalThis.unison` in the service worker console, and for driving state in tests. Build a session there: candidate ids are in
   `unison.frames` (tab → frame → candidates), then `await unison.add(tabId, frameId, candidateId)`; the first one
   added is the main video.
 - Reloading the extension leaves the session paused: once `unison.engine.isConnected(id)` holds for every
