@@ -1,11 +1,12 @@
 /**
  * Renders scenes from `scenes.ts` to `promo/out/<theme>/<id>.png`, or with `--transparent` without the page's
  * background to `promo/out/<theme>-transparent/<id>.png` (for the README). `--pills` renders each service pill
- * instead, transparent at twice the size, to `promo/out/<theme>-pills/<service id>.png`.
+ * instead, transparent at twice the size, to `promo/out/<theme>-pills/<service id>.png`, and `--badges` each store
+ * badge in the same way, to `promo/out/<theme>-badges/<store id>.png`.
  * `--docs` also copies each render to its folder in `docsFolders` (`scenes.ts`). On its own, `--docs` renders
  * everything `docsFolders` maps, in both themes (or the one given with `--theme`), and copies it there.
- * Ids limit the renders to those scenes and services.
- * Usage: node scripts/render-promo.ts [--theme light] [--transparent | --pills] [--docs] [id...]
+ * Ids limit the renders to those scenes, services and stores.
+ * Usage: node scripts/render-promo.ts [--theme light] [--transparent | --pills | --badges] [--docs] [id...]
  */
 import type { Scene } from '../promo/scenes.ts'
 import { copyFile, mkdir } from 'node:fs/promises'
@@ -29,6 +30,7 @@ const { values, positionals } = parseArgs({
     theme: { type: 'string' },
     transparent: { type: 'boolean', default: false },
     pills: { type: 'boolean', default: false },
+    badges: { type: 'boolean', default: false },
     docs: { type: 'boolean', default: false },
   },
   allowPositionals: true,
@@ -41,9 +43,13 @@ function named(list: Scene[]) {
     : list
 }
 
-const kind: Kind = values.pills
-  ? 'pills'
-  : values.transparent ? 'transparent' : 'opaque'
+/** Kinds that render the parts of one page (`?pills`) instead of scenes, by the attribute with each part's id. */
+const parts: Partial<Record<Kind, string>> = {
+  pills: 'data-service',
+  badges: 'data-store',
+}
+
+const kind: Kind = (['pills', 'badges', 'transparent'] as const).find(kind => values[kind]) ?? 'opaque'
 /** Plain `--docs`: every mapped render, in both themes unless one is given. */
 const docsSuite = values.docs && kind === 'opaque'
 const jobs: Job[] = docsSuite
@@ -129,24 +135,24 @@ async function render(job: Job, scene: Scene) {
   }
 }
 
-/** Renders each service pill on its own, transparent and at twice the size, named by its `data-service`. */
-async function renderPills(job: Job) {
+/** Renders each part of a page (such as a service pill) alone, transparent and at twice the size, named by its id. */
+async function renderParts(job: Job, attribute: string) {
   const page = await browser.newPage({ deviceScaleFactor: 2 })
   try {
-    await page.goto(`${base}?pills&transparent&theme=${job.theme}`)
-    const pills = page.locator('[data-service]')
-    await pills.first().waitFor()
+    await page.goto(`${base}?${job.kind}&transparent&theme=${job.theme}`)
+    const elements = page.locator(`[${attribute}]`)
+    await elements.first().waitFor()
     await page.evaluate(async () => {
       await document.fonts.ready
       await Promise.all([...document.images].map(image => image.decode()))
     })
-    for (const pill of await pills.all()) {
-      const id = (await pill.getAttribute('data-service'))!
+    for (const element of await elements.all()) {
+      const id = (await element.getAttribute(attribute))!
       if (positionals.length && !positionals.includes(id))
         continue
       const file = `${outOf(job)}${id}.png`
-      await pill.screenshot({ path: file, omitBackground: true })
-      const box = await pill.boundingBox()
+      await element.screenshot({ path: file, omitBackground: true })
+      const box = await element.boundingBox()
       console.log(file, `${box!.width}×${box!.height}`)
       await toDocs(job, file, id)
     }
@@ -156,18 +162,21 @@ async function renderPills(job: Job) {
   }
 }
 
-/** Renders the jobs' scenes in parallel, a few at a time (most of each one is waiting), then their pills. */
+/** Renders the jobs' scenes in parallel, a few at a time (most of each one is waiting), then those of parts. */
 async function renderJobs() {
   const queue = jobs
-    .filter(job => job.kind !== 'pills')
+    .filter(job => !parts[job.kind])
     .flatMap(job => scenesOf(job).map(scene => [job, scene] as const))
   const workers = Math.min(queue.length, Math.max(2, availableParallelism()))
   await Promise.all(Array.from({ length: workers }, async () => {
     for (let next = queue.shift(); next; next = queue.shift())
       await render(...next)
   }))
-  for (const job of jobs.filter(job => job.kind === 'pills'))
-    await renderPills(job)
+  for (const job of jobs) {
+    const attribute = parts[job.kind]
+    if (attribute)
+      await renderParts(job, attribute)
+  }
 }
 
 try {

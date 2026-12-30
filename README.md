@@ -41,7 +41,10 @@
 </p>
 
 <p align="center">
-  <a href="https://chromewebstore.google.com/detail/gldhkhpdcagcgfjglipipfighjgjpdgk"><img src="docs/images/chrome-web-store.png" alt="Get Unison on the Chrome Web Store"></a>
+  <a href="https://chromewebstore.google.com/detail/gldhkhpdcagcgfjglipipfighjgjpdgk"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark/stores/chrome-web-store.png">
+    <img src="docs/images/light/stores/chrome-web-store.png" alt="Get Unison on the Chrome Web Store" height="58">
+  </picture></a>
 </p>
 
 <p align="center">
