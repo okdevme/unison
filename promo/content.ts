@@ -1,4 +1,5 @@
 /** Every text and number shown in the store images. Edit here, then run `pnpm promo:render`. */
+import { ChromeWebStoreIcon, FirefoxBrowserIcon } from 'vue3-simple-icons'
 import appleTv from './assets/services/apple-tv.png'
 import disneyPlus from './assets/services/disney-plus.png'
 import hboMax from './assets/services/hbo-max.png'
@@ -108,4 +109,10 @@ export const services = [
   { id: 'disney-plus', name: 'Disney+', icon: disneyPlus },
   { id: 'paramount-plus', name: 'Paramount+', icon: paramountPlus },
   { id: 'apple-tv', name: 'Apple TV', icon: appleTv },
+] as const
+
+/** Stores with a badge. `id` names the badge's file in `--badges` renders. */
+export const stores = [
+  { id: 'chrome-web-store', name: 'Chrome Web Store', icon: ChromeWebStoreIcon },
+  { id: 'firefox-add-ons', name: 'Firefox Add-ons', icon: FirefoxBrowserIcon },
 ] as const
