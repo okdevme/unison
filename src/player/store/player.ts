@@ -86,11 +86,12 @@ function createPlayer() {
 
   /**
    * The video takes no part in the player right now: it doesn't follow the timeline, or its picture can't be shown
-   * here. The player hides it along with the controls and fades it until hovered.
+   * here. The player hides it along with the controls and fades it until hovered, unless it waits for a click.
    */
   function inactive(id: string): boolean {
     const p = byId.value.get(id)
-    return !!p && (isInactive(p.status) || notice(id) !== null)
+    const told = notice(id)
+    return !!p && (isInactive(p.status) || (told !== null && told !== 'blocked'))
   }
 
   const arrangement = createArrangement({

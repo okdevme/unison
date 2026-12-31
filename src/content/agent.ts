@@ -233,7 +233,8 @@ export class Agent {
     if (!force && sig === this.lastSignature)
       return
     this.lastSignature = sig
-    if (!candidates.length)
+    // The bound one goes unseen for a moment when it moves (into the page player).
+    if (!candidates.length && !this.binding)
       return this.leave()
     this.tell({
       candidates,

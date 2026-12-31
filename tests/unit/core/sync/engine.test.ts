@@ -1114,6 +1114,33 @@ describe('joining', () => {
   })
 })
 
+describe('a main video joining the others', () => {
+  it('goes to where they are once it is clicked for, instead of taking them back', () => {
+    const e = syncedPair()
+    e.play()
+    e.onReport('a', report({ time: 100, blocked: true }))
+    for (let i = 0; i < 10; i++) {
+      now += 1000
+      e.onReport('f', report({ time: 71 + i, paused: false }))
+    }
+    expect(e.timelineAt(now)).toBeCloseTo(110)
+
+    e.onEvent('a', {
+      kind: 'play',
+      at: now,
+      time: 100,
+      rate: 1,
+    })
+    expect(last('a')).toMatchObject({ time: 110, paused: false })
+    // Told before its seek.
+    e.onReport('a', report({ time: 100, paused: false }))
+    expect(e.timelineAt(now)).toBeCloseTo(110)
+    now += 300
+    e.onReport('a', report({ time: 110.2, paused: false }))
+    expect(e.timelineAt(now)).toBeCloseTo(110.2)
+  })
+})
+
 describe('no video to play the timeline', () => {
   /** The main video plays at 100 s. */
   function playing() {

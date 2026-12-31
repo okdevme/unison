@@ -128,6 +128,8 @@ export class VideoController {
   private seekAt = 0
   private seekPlaying = false
 
+  /** The page has the video start over at its end (`loop`), as embedded players do. */
+  private readonly loops: boolean
   private expectedDuration: number
   private readonly clock = new PlaybackClock()
   private readonly abort = new AbortController()
@@ -145,6 +147,9 @@ export class VideoController {
       ? duration
       : 0
     this.takeSample()
+    // The timeline ends there: going on at the start would take everyone along.
+    this.loops = video.loop
+    video.loop = false
     const signal = this.abort.signal
     const on = (type: string, fn: () => void) => video.addEventListener(type, fn, { signal })
     on('play', () => this.onPlay())
@@ -213,6 +218,8 @@ export class VideoController {
 
   dispose(): void {
     this.abort.abort()
+    if (this.loops)
+      this.video.loop = true
     this.endSettling()
     this.hold.clear()
     this.rate.dispose()

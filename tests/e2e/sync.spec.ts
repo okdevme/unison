@@ -284,3 +284,18 @@ test('restores a streaming video only after its first frame loads', async ({ con
   await expect.poll(() => video.time(page)).toBeCloseTo(42, 0)
   await expect.poll(() => video.paused(page)).toBe(true)
 })
+
+test('the end of a video that loops in its page is the end', async ({ context, driver }) => {
+  const a = await openVideo(context, 'main', '&loop=1')
+  const id = await driver.add(a)
+  await driver.send({ type: 'seek', time: 118 })
+  await expect.poll(() => video.time(a)).toBeCloseTo(118, 0)
+  await driver.send({ type: 'play' })
+  await expect.poll(async () => (await driver.state())?.finished, { timeout: 10_000 }).toBe(true)
+  await new Promise(r => setTimeout(r, 1000))
+  expect(await video.time(a)).toBeGreaterThan(119)
+  expect(await video.paused(a)).toBe(true)
+  // The page has it back once it is let go of.
+  await driver.send({ type: 'remove', participantId: id })
+  await expect.poll(() => a.evaluate(() => document.querySelector('video')!.loop)).toBe(true)
+})

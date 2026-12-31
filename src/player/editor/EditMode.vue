@@ -57,6 +57,7 @@ useHotkey('Escape', () => (player.mode = 'player'), () => ({ enabled: !menuOpen.
                 :hidden="view.hidden"
                 @wake="player.wake(view.participant!.id)"
                 @unblock="player.send({ type: 'unblock', participantId: view.participant!.id })"
+                @focus="player.send({ type: 'focus', participantId: view.participant!.id })"
                 @reopen="player.send({ type: 'reopen', participantId: view.participant!.id })"
                 @open-page="player.send({ type: 'open-player', participantId: view.participant!.id })"
               />

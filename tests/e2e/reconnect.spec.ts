@@ -59,10 +59,40 @@ test('a video its page loads only once played shows before that, and again after
   expect((await main()).time).toBeLessThan(45)
 })
 
+test('a video to be clicked in its page first is pointed to, and joins once it was', async ({ context, driver, extensionId }) => {
+  const page = await context.newPage()
+  await page.goto(`${FIXTURE}?name=click&click=1`)
+  const start = () => page.locator('#start').click()
+  await driver.add(page)
+  const main = async () => (await driver.state())!.participants[0]
+  await start()
+  await expect.poll(async () => (await main()).time).toBeGreaterThan(1)
+  await driver.send({ type: 'pause' })
+  await driver.send({ type: 'seek', time: 50 })
+  const player = await openPlayer(context, extensionId)
+  await expect.poll(() => framesShown(player), { timeout: 15_000 }).toBeGreaterThan(0)
+
+  await page.reload()
+  await player.bringToFront()
+  await expect(player.getByText('Reconnecting…')).toBeVisible()
+  await player.getByRole('button', { name: 'Go to tab' }).click({ timeout: 15_000 })
+  await expect.poll(async () => (await driver.state())!.activeTab!.title).toBe('Fixture click')
+  await start()
+  await expect.poll(async () => (await main()).status).toBe('synced')
+  await expect.poll(() => page.evaluate(() => {
+    const v = document.querySelector('video')!
+    return [
+      v.paused,
+      Math.round(v.currentTime),
+    ]
+  })).toEqual([true, 50])
+  await expect.poll(() => framesShown(player), { timeout: 15_000 }).toBeGreaterThan(0)
+})
+
 test('a frame that hangs as its tab reloads leaves no video behind', async ({ context, driver }) => {
   const page = await openEmbed(context)
   await driver.subscribe(page)
-  const listed = async () => (await driver.state())!.activeTab!.candidates.map(c => c.frameId)
+  const listed = async () => (await driver.state())?.activeTab?.candidates.map(c => c.frameId) ?? []
   await expect.poll(async () => (await listed()).length).toBe(1)
   const [before] = await listed()
   // Its page gets to run nothing any more, 'pagehide' included.

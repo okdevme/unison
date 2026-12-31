@@ -622,7 +622,9 @@ export class SyncEngine {
     }
 
     if (this.reference()?.id === p.id) {
-      if (!report.paused && !report.seeking) {
+      // Still on its way to where it was sent, to join the others say: they don't go back for it.
+      const underway = now < r.settleUntil && Math.abs(report.time - target) > SYNC.hardDrift
+      if (!report.paused && !report.seeking && !underway) {
         this.session.clock = { ...this.session.clock, time: report.time + p.offset, wall: report.at }
       }
       return

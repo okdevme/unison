@@ -32,6 +32,22 @@
         // load() would load it all the same.
         video.src = src
       }
+      // ?click=1: no video in the element before its button is clicked (YouTube's embeds).
+      if (params.has('click')) {
+        const { src } = video
+        video.removeAttribute('src')
+        video.load()
+        const button = Object.assign(document.createElement('button'), { id: 'start', textContent: 'Play' })
+        Object.assign(button.style, { position: 'absolute', inset: '0', zIndex: '1' })
+        button.addEventListener('click', () => {
+          button.remove()
+          video.src = src
+          video.play()
+        })
+        document.getElementById('player').append(button)
+      }
+      // ?loop=1: starts over at its end, as embedded players do.
+      if (params.has('loop')) video.loop = true
       // ?sound=1: not muted, so that browsers may not let it play without a click.
       if (params.has('sound')) video.muted = false
       // ?preload=none: the page's preload once the video is loaded, as if the user had played it (Streamable's): loading
