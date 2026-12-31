@@ -199,7 +199,7 @@ function highlight(c: CandidateView | null) {
               <ChromeWebStoreIcon />
             </Button>
           </Tip>
-          <Tip v-if="FIREFOX_ADDONS_URL" text="Firefox Add-ons">
+          <Tip text="Firefox Add-ons">
             <Button
               as="a"
               :href="FIREFOX_ADDONS_URL"
