@@ -1,5 +1,6 @@
 import type { Candidate } from '@/core/types'
 import { Media } from './media'
+import { isUnloaded } from './reload'
 
 let nextId = 1
 const ids = new WeakMap<HTMLVideoElement, string>()
@@ -76,6 +77,7 @@ export function describe(video: HTMLVideoElement): Candidate {
     // Seeking a streaming player (YouTube) before its initial frame loads can strand it buffering
     // the old position. Leave metadata-only preloads alone: they may need a seek to load anything.
     loadingFirstFrame: video.readyState === 1 && video.preload === 'auto' && video.currentSrc.startsWith('blob:'),
+    unloaded: isUnloaded(video),
   }
 }
 
@@ -91,6 +93,7 @@ export function signature(candidates: Candidate[]): string {
       c.paused,
       c.readyState >= 1,
       c.loadingFirstFrame,
+      c.unloaded,
     ].join(':'))
     .join('|')
 }

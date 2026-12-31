@@ -1113,3 +1113,90 @@ describe('joining', () => {
     expect(last('f')).toMatchObject({ time: 75, paused: false })
   })
 })
+
+describe('no video to play the timeline', () => {
+  /** The main video plays at 100 s. */
+  function playing() {
+    const e = makeEngine()
+    e.setAnchor(record('a'), { time: 100, paused: false })
+    e.connect('a', report({ time: 100, paused: false }), { align: false })
+    sent.length = 0
+    return e
+  }
+
+  it('stands still while the only video is gone, and goes on from there with it', () => {
+    const e = playing()
+    now += 1000
+    e.disconnect('a')
+    expect(e.waiting).toBe(true)
+    now += 20_000
+    e.tick()
+    expect(e.phase).toBe('playing')
+    expect(e.timelineAt(now)).toBeCloseTo(101)
+
+    e.connect('a', report({ time: 0 }))
+    expect(e.waiting).toBe(false)
+    expect(last('a')).toMatchObject({ time: 101, paused: false })
+    now += 500
+    expect(e.timelineAt(now)).toBeCloseTo(101.5)
+  })
+
+  it('stands still until a video that needs a click gets it', () => {
+    const e = playing()
+    // It is still meant to play while its player settles.
+    e.onReport('a', report({ time: 100, paused: false, blocked: true }))
+    now += 5000
+    e.onReport('a', report({ time: 100, blocked: true }))
+    now += 5000
+    e.tick()
+    expect(e.status(e.get('a')!)).toBe('blocked')
+    expect(e.timelineAt(now)).toBeCloseTo(100)
+
+    e.onEvent('a', {
+      kind: 'play',
+      at: now,
+      time: 100,
+      rate: 1,
+    })
+    e.onReport('a', report({ time: 100, paused: false }))
+    now += 1000
+    expect(e.waiting).toBe(false)
+    expect(e.timelineAt(now)).toBeCloseTo(101)
+  })
+
+  it('goes on with another video, and through a stretch without any', () => {
+    const e = syncedPair()
+    e.play()
+    e.onReport('a', report({ time: 100, paused: false }))
+    e.onReport('f', report({ time: 70, paused: false }))
+    e.disconnect('a')
+    now += 1000
+    e.tick()
+    expect(e.waiting).toBe(false)
+    expect(e.timelineAt(now)).toBeCloseTo(101)
+
+    // The follower starts at 30 s: nothing is to play at -5 s.
+    e.seek(-5)
+    now += 1000
+    e.tick()
+    expect(e.waiting).toBe(false)
+    expect(e.timelineAt(now)).toBeCloseTo(-4)
+  })
+
+  it('can be moved, paused and played meanwhile', () => {
+    const e = playing()
+    e.disconnect('a')
+    e.seek(200)
+    now += 1000
+    expect(e.timelineAt(now)).toBe(200)
+    e.pause()
+    e.tick()
+    expect(e.waiting).toBe(false)
+    e.play()
+    e.tick()
+    now += 1000
+    e.tick()
+    expect(e.waiting).toBe(true)
+    expect(e.timelineAt(now)).toBeCloseTo(200)
+  })
+})

@@ -104,6 +104,11 @@ function extrapolate(report: PlaybackReport, at: number): number {
 
 export class SyncEngine {
   private runtime = new Map<string, Runtime>()
+  /**
+   * The timeline plays, but none of the videos that should be playing now can: their tabs reload, or their browser
+   * doesn't let them play without a click. It stands still until one does, or what they'd have shown would be skipped.
+   */
+  private stranded = false
 
   constructor(
     public session: SessionRecord,
@@ -140,10 +145,15 @@ export class SyncEngine {
     return this.rt(id).last
   }
 
+  /** Playing, but the timeline waits for a video that could play it. */
+  get waiting(): boolean {
+    return this.stranded && this.session.phase === 'playing'
+  }
+
   /** Timeline position at wall time `at`. */
   timelineAt(at: number): number {
     const { clock, phase } = this.session
-    if (phase !== 'playing')
+    if (phase !== 'playing' || this.stranded)
       return clock.time
     return clock.time + ((at - clock.wall) / 1000) * clock.rate
   }
@@ -327,6 +337,7 @@ export class SyncEngine {
     r.interruptedSince = null
     r.correction = 1
     r.holdAt = undefined
+    this.checkStranded()
     if (p.offset !== null && !p.paused && opts.align !== false)
       this.align(p)
   }
@@ -338,6 +349,7 @@ export class SyncEngine {
     r.connected = false
     r.last = null
     r.stallSince = null
+    this.checkStranded()
   }
 
   /**
@@ -575,6 +587,7 @@ export class SyncEngine {
     if (!r.connected)
       return
     r.last = report
+    this.checkStranded()
     if (p.offset === null || p.paused)
       return
 
@@ -660,6 +673,7 @@ export class SyncEngine {
       if (r.connected && r.last && now - r.last.at > SYNC.staleMs)
         this.disconnect(p.id)
     }
+    this.checkStranded()
 
     const phase = this.session.phase
     if (phase === 'playing') {
@@ -738,6 +752,23 @@ export class SyncEngine {
 
   private interruptionExpired(r: Runtime, now: number): boolean {
     return r.interruptedSince !== null && now - r.interruptedSince > SYNC.maxInterruptionMs
+  }
+
+  private checkStranded(): void {
+    const now = this.io.now()
+    const wanted = this.session.phase === 'playing'
+      ? this.session.participants.filter(p => p.offset !== null && !p.paused && this.inRange(p, this.targetAt(p, now)!))
+      : []
+    const stranded = wanted.length > 0 && wanted.every((p) => {
+      const { connected, last } = this.rt(p.id)
+      return !connected || !!last?.blocked
+    })
+    if (stranded === this.stranded)
+      return
+    const time = this.timelineAt(now)
+    this.stranded = stranded
+    this.session.clock = { ...this.session.clock, time, wall: now }
+    this.io.changed()
   }
 
   private setClock(time: number, wall: number, phase: Phase, rate = this.session.clock.rate): void {

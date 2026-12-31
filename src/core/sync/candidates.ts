@@ -3,6 +3,9 @@ import type { Candidate } from '@/core/types'
 /** Videos smaller than this are previews, thumbnails or tracking pixels. */
 const MIN_AREA = 160 * 90
 
+/** Content shorter than the expected one but longer than this is another video rather than an ad, s. */
+export const AD_MAX_DURATION = 180
+
 export function isRelevant(c: Candidate): boolean {
   return c.width * c.height >= MIN_AREA || (c.visible && c.readyState >= 1 && c.duration !== 0)
 }

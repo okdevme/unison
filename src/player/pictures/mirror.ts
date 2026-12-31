@@ -120,7 +120,13 @@ class MirrorSink {
   private connect(): void {
     if (this.closed)
       return
-    const port = connectFrame(this.tabId, this.frameId)
+    let port: Browser.runtime.Port
+    try {
+      port = connectFrame(this.tabId, this.frameId)
+    }
+    catch {
+      return this.reconnect()
+    }
     this.port = port
     // Only a player tab reaches the hub the copy's port comes from.
     const copyToken = !this.host && !!browser.tabs?.connect && showsCopies()

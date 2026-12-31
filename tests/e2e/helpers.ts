@@ -12,15 +12,21 @@ declare const chrome: typeof ExtensionApi
 const extensionPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.output/chrome-mv3')
 export const FIXTURE = 'http://localhost:4517/video.html'
 
-export const test = base.extend<{ context: BrowserContext, extensionId: string, driver: Driver }>({
-  // eslint-disable-next-line no-empty-pattern
-  context: async ({}, use) => {
+export const test = base.extend<{ autoplay: boolean, context: BrowserContext, extensionId: string, driver: Driver }>({
+  /** Pages may play their videos without a click, which browsers don't let them otherwise. */
+  autoplay: [
+    true,
+    { option: true },
+  ],
+  context: async ({ autoplay }, use) => {
     const context = await chromium.launchPersistentContext('', {
       channel: 'chromium',
       args: [
         `--disable-extensions-except=${extensionPath}`,
         `--load-extension=${extensionPath}`,
-        '--autoplay-policy=no-user-gesture-required',
+        ...(autoplay
+          ? ['--autoplay-policy=no-user-gesture-required']
+          : []),
       ],
     })
     // All tests with bitmaps or with packed frames, whatever the machine has: `BITMAPS=0 pnpm exec playwright test`.

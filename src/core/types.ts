@@ -28,6 +28,8 @@ export interface Candidate {
   readyState: number
   /** A streaming player is still loading its initial position. */
   loadingFirstFrame?: boolean
+  /** Its page leaves loading it for later, but it could be loaded (`isUnloaded`). */
+  unloaded?: boolean
 }
 
 /** Periodic playback snapshot sent by a bound content script. */

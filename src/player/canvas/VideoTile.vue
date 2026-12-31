@@ -4,7 +4,7 @@ import type { Rect } from '@/core/layout/geometry'
 import type { ParticipantView } from '@/core/protocol'
 import type { Mirror } from '@/player/pictures/mirror'
 import type { TileNotice } from '@/player/store/notices'
-import { Loader2, MonitorPause, MonitorX, RotateCcw, ShieldOff, SquareArrowOutUpRight } from '@lucide/vue'
+import { Loader2, MonitorPause, MonitorX, MousePointerClick, Play, RotateCcw, ShieldOff, SquareArrowOutUpRight } from '@lucide/vue'
 import { computed, onBeforeUnmount, ref, watch, watchPostEffect } from 'vue'
 import { Button } from '@/components/ui/button'
 import { pictureOnPixels } from '@/core/layout/stage'
@@ -36,7 +36,7 @@ const props = defineProps<{
   inactive?: 'hide' | 'fade' | 'show'
 }>()
 
-const emit = defineEmits<{ wake: [], reopen: [], openPage: [] }>()
+const emit = defineEmits<{ wake: [], reopen: [], openPage: [], unblock: [] }>()
 
 const host = ref<HTMLElement>()
 
@@ -107,9 +107,10 @@ watch([
 }, { immediate: true })
 onBeforeUnmount(() => props.mirror?.show(tile, null))
 
-const NOTICES: Record<TileNotice, { icon: Component, spin?: boolean, text: string, action?: 'reopen' | 'openPage' | 'wake' }> = {
+const NOTICES: Record<TileNotice, { icon: Component, spin?: boolean, text: string, action?: 'reopen' | 'openPage' | 'wake' | 'unblock' }> = {
   'closed': { icon: RotateCcw, text: 'The tab of this video is closed.', action: 'reopen' },
   'reconnecting': { icon: Loader2, spin: true, text: 'Reconnecting…' },
+  'blocked': { icon: MousePointerClick, text: 'The browser needs a click to play this video.', action: 'unblock' },
   // The page can show the video itself: the player opens there.
   'protected': { icon: ShieldOff, text: 'This video is protected: it can only be watched in its tab.', action: 'openPage' },
   'cross-origin': { icon: ShieldOff, text: 'This site doesn\'t let other tabs show its video: it can only be watched in its tab.', action: 'openPage' },
@@ -216,6 +217,10 @@ const captionSize = computed(() => `${Math.min(40, Math.max(11, props.picture.h 
       </p>
       <Button v-if="notice.action === 'wake'" size="sm" variant="secondary" data-no-drag @click.stop="emit('wake')">
         Show picture
+      </Button>
+      <Button v-else-if="notice.action === 'unblock'" size="sm" variant="secondary" data-no-drag @click.stop="emit('unblock')">
+        <Play />
+        Play
       </Button>
       <Button v-else-if="notice.action === 'reopen'" size="sm" variant="secondary" data-no-drag @click.stop="emit('reopen')">
         Open the video

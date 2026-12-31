@@ -1,15 +1,16 @@
 import type { Browser } from 'wxt/browser'
 import type { ContentScriptContext } from 'wxt/utils/content-script-context'
-import type { BackgroundMessage, BindResponse, ContentMessage, MirrorRequest, PollResponse } from '@/core/protocol'
+import type { BackgroundMessage, BindResponse, ContentMessage, FrameVideos, MirrorRequest, PollResponse } from '@/core/protocol'
 import type { Candidate } from '@/core/types'
 import { browser } from 'wxt/browser'
-import { MIRROR_PORT } from '@/core/protocol'
+import { MIRROR_PORT, VIDEOS_PORT } from '@/core/protocol'
 import { pagePlayer } from '@/page-player/api'
 import { MirrorSource } from './mirror/source'
 import { Highlighter } from './page/highlight'
 import { TabLook } from './page/tab-look'
 import { VideoController } from './video/controller'
 import { describe, findVideos, signature, videoId } from './video/detector'
+import { loadFirst } from './video/reload'
 
 const SCAN_INTERVAL_MS = 1500
 
@@ -22,6 +23,8 @@ interface Binding {
 /** Per-frame agent: reports videos found in the frame and drives the one bound to a participant. */
 export class Agent {
   private binding: Binding | null = null
+  /** Open while the background knows of videos in this frame (`VIDEOS_PORT`). */
+  private port: Browser.runtime.Port | null = null
   private lastSignature = ''
   private scanTimer: number | null = null
   private highlighter = new Highlighter()
@@ -36,13 +39,16 @@ export class Agent {
     this.ctx.setInterval(() => this.scan(), SCAN_INTERVAL_MS)
     for (const type of [
       'play',
+      'loadstart',
+      'suspend',
       'loadedmetadata',
       'loadeddata',
       'emptied',
     ]) {
       this.ctx.addEventListener(document, type as keyof DocumentEventMap, () => this.scheduleScan(), { capture: true })
     }
-    this.ctx.addEventListener(window, 'pagehide', () => this.send({ type: 'bye' }))
+    // The page may only be put away (back/forward cache), and tells its videos again once it is back.
+    this.ctx.addEventListener(window, 'pagehide', () => this.leave())
     this.ctx.addEventListener(window, 'pageshow', (e) => {
       if ((e as PageTransitionEvent).persisted)
         this.scan(true)
@@ -65,6 +71,7 @@ export class Agent {
       browser.runtime.onMessage.removeListener(listener)
       browser.runtime.onConnect.removeListener(onConnect)
       this.unbind()
+      this.leave()
       this.highlighter.clear()
       this.tabLook.restore()
     })
@@ -125,6 +132,12 @@ export class Agent {
       case 'rescan':
         this.scan(true)
         return { ok: true }
+      case 'load': {
+        const video = this.findVideo(message.candidateId)
+        if (video)
+          void loadFirst(video)
+        return { ok: !!video }
+      }
       case 'open-page-player': {
         const player = pagePlayer()
         if (this.binding?.participantId !== message.participantId || !player)
@@ -173,9 +186,8 @@ export class Agent {
         if (this.binding?.participantId !== participantId)
           return
         this.unbind()
-        // The background binds again from the candidates it knows: they must tell the new duration first.
+        // Tells the new duration along with the lost binding: the background would bind the video again otherwise.
         this.scan(true)
-        this.send({ type: 'unbound', participantId })
       },
     })
     this.binding = { participantId, candidateId, controller }
@@ -212,27 +224,53 @@ export class Agent {
     if (this.ctx.isInvalid)
       return
     const videos = findVideos()
-    if (this.binding && !this.binding.controller.video.isConnected) {
-      const { participantId } = this.binding
+    if (this.binding && !this.binding.controller.video.isConnected)
       this.unbind()
-      this.send({ type: 'unbound', participantId })
-    }
     const candidates: Candidate[] = videos.map(describe)
     const sig = signature(candidates) + (this.binding
       ? `#${this.binding.participantId}`
       : '')
     if (!force && sig === this.lastSignature)
       return
-    if (!force && !this.lastSignature && !candidates.length)
-      return
     this.lastSignature = sig
-    this.send({
-      type: 'candidates',
+    if (!candidates.length)
+      return this.leave()
+    this.tell({
       candidates,
       bound: this.binding
         ? { participantId: this.binding.participantId, candidateId: this.binding.candidateId }
         : null,
     })
+  }
+
+  private tell(videos: FrameVideos): void {
+    try {
+      this.port ??= this.openPort()
+      this.port.postMessage(videos)
+    }
+    catch {
+      // Closed just now: told over another one by the next scan.
+      this.port = null
+      this.lastSignature = ''
+    }
+  }
+
+  private openPort(): Browser.runtime.Port {
+    const port = browser.runtime.connect({ name: VIDEOS_PORT })
+    // The background went to sleep. It asks for the videos once it needs them: opened again now, the port would
+    // only keep it awake.
+    port.onDisconnect.addListener(() => {
+      void browser.runtime.lastError
+      if (this.port === port)
+        this.port = null
+    })
+    return port
+  }
+
+  /** There are no videos here (any more). */
+  private leave(): void {
+    this.port?.disconnect()
+    this.port = null
   }
 
   private send(message: ContentMessage): void {

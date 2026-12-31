@@ -6,7 +6,7 @@ import { relayMirrorPort } from '@/background/mirror-relay'
 import { loadOffsets, OffsetMemory } from '@/background/offsets'
 import { loadSession, restoreAfterRestart } from '@/background/storage'
 import { serveTicks } from '@/background/ticks'
-import { MIRROR_RELAY_PORT, TICKS_PORT, UI_PORT } from '@/core/protocol'
+import { MIRROR_RELAY_PORT, TICKS_PORT, UI_PORT, VIDEOS_PORT } from '@/core/protocol'
 
 const ALIVE_KEY = 'unison:alive'
 
@@ -42,6 +42,8 @@ export default defineBackground(() => {
       return relayMirrorPort(port)
     if (port.name === TICKS_PORT)
       return serveTicks(port)
+    if (port.name === VIDEOS_PORT)
+      return acceptWhenReady(port, ready, (hub, early) => hub.onFrameConnect(port, early))
     if (port.name !== UI_PORT)
       return
     // A UI waking the service worker sends `subscribe` before the hub has loaded.

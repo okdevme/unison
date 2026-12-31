@@ -1,12 +1,12 @@
 import type { Resume } from './reload'
 import type { ApplyCommand, PlaybackReport, UserEvent, UserEventKind } from '@/core/types'
-import { matchesDuration } from '@/core/sync/candidates'
+import { AD_MAX_DURATION, matchesDuration } from '@/core/sync/candidates'
 import { PlaybackClock } from '@/core/timing/playback-clock'
 import { HoldPoint } from './hold'
 import { Interruptions, inUnisonPlayer } from './interruptions'
 import { Media } from './media'
 import { RateControl } from './rate-control'
-import { loadAgain, redirect } from './reload'
+import { loadAgain, loadFirst, redirect } from './reload'
 
 /** How long an expected media event caused by Unison is waited for, ms. */
 const EXPECT_MS = 2000
@@ -39,8 +39,6 @@ const AFTER_AD_MS = 5000
 const BLOCKED_CHECK_MS = 1500
 /** Players put back their own play state right after they have reached a position, ms. */
 const RESTORE_MS = 800
-/** Content loaded into the element shorter than this, with a duration of its own, is taken for an ad, s. */
-const AD_MAX_DURATION = 180
 /** How long a page's player may take to tell where it moves the content, ms. */
 const PAGE_MOVE_MS = 1500
 /** A seek of Unison's under way that lands this close to a new command's target is not made again, s. */
@@ -209,6 +207,8 @@ export class VideoController {
     }
     for (const type of ['pointerdown', 'keydown', 'touchstart'])
       window.addEventListener(type, press, { capture: true, passive: true, signal })
+    // Its picture, its length and its place are wanted before it is ever played.
+    void loadFirst(video, signal)
   }
 
   dispose(): void {
@@ -380,7 +380,10 @@ export class VideoController {
       return loaded
     this.rate.set(r.rate)
     this.apply({
-      at: r.at,
+      // It wasn't going on meanwhile if the browser doesn't let it play.
+      at: this.blocked
+        ? Date.now()
+        : r.at,
       time: r.time,
       paused: r.paused,
       seekThreshold: 0,

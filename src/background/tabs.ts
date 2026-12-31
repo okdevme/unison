@@ -7,9 +7,17 @@ export interface TabInfo {
   favIconUrl?: string
 }
 
-/** Sends a message to the content script of a frame; undefined if there is none. */
+/** A frame may never answer (its page hangs, or goes away just then): it is given up after this, ms. */
+const ANSWER_MS = 5000
+
+/** Sends a message to the content script of a frame; undefined if there is none, or it doesn't answer. */
 export function sendToFrame(tabId: number, frameId: number, message: BackgroundMessage): Promise<unknown> {
-  return browser.tabs.sendMessage(tabId, message, { frameId }).catch(() => undefined)
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ANSWER_MS)
+    browser.tabs.sendMessage(tabId, message, { frameId })
+      .then(resolve, () => resolve(undefined))
+      .finally(() => clearTimeout(timer))
+  })
 }
 
 /** Brings a tab and its window to the front. */

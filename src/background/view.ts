@@ -78,6 +78,7 @@ export function viewState({ engine, tabs, frames, activeTabId: tabId, hovered, p
   return {
     phase: engine.phase,
     timeline: engine.timelineAt(now),
+    waiting: engine.waiting,
     rate: engine.clock.rate,
     finished: engine.phase === 'paused' && engine.finished,
     participants,
