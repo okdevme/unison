@@ -63,7 +63,10 @@ function duration(c: CandidateView) {
     return 'Live'
   if (c.duration > 0)
     return formatTime(c.duration)
-  return 'Loading…'
+  // Its page loads it once it is played, and Unison once it is added.
+  return c.unloaded
+    ? 'Not loaded yet'
+    : 'Loading…'
 }
 
 function label(index: number) {
