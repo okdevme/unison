@@ -203,6 +203,54 @@ describe('videos of frames', () => {
     expect(main()).toMatchObject({ frameId: 10, candidateId: 'new' })
   })
 
+  it('have their sound again after a reload, before they play', async () => {
+    const old = frame(5, [
+      candidate('old'),
+    ], message => (message.type === 'bind'
+      ? {
+          ok: true,
+          report: report({ volume: 0.2, muted: true }),
+        }
+      : { ok: true }))
+    await add(5, 'old')
+    old.close()
+    // Its page starts over.
+    frame(10, [
+      candidate('new'),
+    ], message => (message.type === 'bind'
+      ? {
+          ok: true,
+          report: report({ volume: 0.51 }),
+        }
+      : { ok: true }))
+    await settle()
+    expect(sentTo(10, 'volume')).toEqual([
+      expect.objectContaining({ participantId: main().id, volume: 0.2, muted: true }),
+    ])
+    const order = sent.filter(([f]) => f === 10).map(([, m]) => m.type)
+    expect(order.indexOf('volume')).toBeLessThan(order.indexOf('apply'))
+    expect(hub.engine.lastReport(main().id)).toMatchObject({ volume: 0.2, muted: true })
+  })
+
+  it('stay muted if their page starts them so', async () => {
+    const old = frame(5, [
+      candidate('old'),
+    ])
+    await add(5, 'old')
+    old.close()
+    frame(10, [
+      candidate('new'),
+    ], message => (message.type === 'bind'
+      ? {
+          ok: true,
+          report: report({ muted: true }),
+        }
+      : { ok: true }))
+    await settle()
+    expect(connected()).toBe(true)
+    expect(sentTo(10, 'volume')).toEqual([])
+  })
+
   it('are loaded to find the video among them, the likeliest first', async () => {
     const old = frame(5, [
       candidate('old'),

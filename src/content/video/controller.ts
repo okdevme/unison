@@ -480,6 +480,8 @@ export class VideoController {
         if ((error as { name?: string } | null)?.name === 'NotAllowedError') {
           this.blocked = true
           this.expect.play = 0
+          // It stays paused: told at once, and the click that plays it is the user's.
+          this.endSettling()
           this.sendReport()
         }
       },

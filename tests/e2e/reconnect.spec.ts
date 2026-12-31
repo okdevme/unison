@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from '@playwright/test'
 import type { PictureCanvas } from '@/player/pictures/picture'
-import { expect, FIXTURE, test } from './helpers'
+import { expect, FIXTURE, openVideo, test } from './helpers'
 
 /** A page with a video like Blind Wave's: in a frame of another site, loaded only once played, from a server with CORS. */
 async function openEmbed(context: BrowserContext, query = '') {
@@ -57,6 +57,27 @@ test('a video its page loads only once played shows before that, and again after
   const shown = await framesShown(player)
   await expect.poll(() => framesShown(player), { timeout: 15_000 }).toBeGreaterThan(shown + 5)
   expect((await main()).time).toBeLessThan(45)
+})
+
+test('the picture of a video comes back while others play and nobody touches the player', async ({ context, driver, extensionId }) => {
+  const a = await openVideo(context, 'main')
+  const b = await openVideo(context, 'second')
+  await driver.add(a)
+  const second = await driver.add(b)
+  await driver.send({ type: 'set-offset', participantId: second, offset: 0 })
+  const player = await openPlayer(context, extensionId)
+  /** The pictures shown, each as whether it is one yet. */
+  const pictures = () => player.evaluate(() => [
+    ...document.querySelectorAll('[data-slot-id]'),
+  ].map(tile => ((tile.querySelector('canvas:not([data-stage])') as PictureCanvas | null)?.framesShown ?? 0) > 0))
+  await expect.poll(pictures, { timeout: 15_000 }).toEqual([true, true])
+  await driver.send({ type: 'play' })
+  // The controls go, and with them the videos that have nothing to show.
+  await expect(player.getByText('Unison Player').locator('..')).toHaveCSS('opacity', '0', { timeout: 10_000 })
+
+  await b.reload()
+  await expect.poll(pictures).toEqual([true])
+  await expect.poll(pictures, { timeout: 15_000 }).toEqual([true, true])
 })
 
 test('a video to be clicked in its page first is pointed to, and joins once it was', async ({ context, driver, extensionId }) => {

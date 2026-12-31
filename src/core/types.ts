@@ -108,6 +108,8 @@ export interface ParticipantRecord {
   paused?: boolean
   /** The video was seen protected (DRM): remembered while it is disconnected. */
   protected?: boolean
+  /** Its sound, given back once it is connected again: pages may start over with their own. */
+  sound?: { volume: number, muted: boolean }
 }
 
 export interface Clock {

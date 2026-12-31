@@ -38,6 +38,8 @@ const MAX_RETRY_MS = 8000
  */
 const GROW_DELAY_MS = 250
 const SHRINK_DELAY_MS = 3000
+/** The size asked for of a video no tile has shown yet. */
+const FIRST_VIEW: Size = { width: 1280, height: 720 }
 
 /** A port to the content script of a frame; through the background where tabs can't be reached (the page player). */
 function connectFrame(tabId: number, frameId: number): Browser.runtime.Port {
@@ -209,7 +211,7 @@ class MirrorSink {
         receiver.jitterBufferTarget = 0
       // Frames that didn't get through the relay come this way instead (Chrome).
       this.stopFrames()
-      this.state.stream = new MediaStream([e.track])
+      this.showing(new MediaStream([e.track]))
     })
     pc.addEventListener('connectionstatechange', () => {
       if (pc.connectionState === 'connected')
@@ -266,7 +268,7 @@ class MirrorSink {
   private newCopy(token: string): NonNullable<MirrorSink['copy']> {
     const relay = relayPort(token)
     const picture = new CopyPicture(() => {
-      this.state.stream = picture
+      this.showing(picture)
       this.delay = RETRY_MS
     }, () => {
       // Its last picture stays until the first the tab sends.
@@ -292,8 +294,14 @@ class MirrorSink {
   private onPicture(): void {
     if (!this.frames || this.state.stream === this.frames)
       return
-    this.state.stream = this.frames
+    this.showing(this.frames)
     this.dropCopy()
+  }
+
+  private showing(stream: NonNullable<Mirror['stream']>): void {
+    this.state.stream = stream
+    // Up to its tiles from now on, if there are any.
+    this.viewChanged()
   }
 
   private dropCopy(): void {
@@ -316,7 +324,7 @@ class MirrorSink {
       this.pc = null
       this.frames = new RawPicture(request => this.post(request), this.host, this.token, () => this.onPicture())
       if (!(this.state.stream instanceof CopyPicture))
-        this.state.stream = this.frames
+        this.showing(this.frames)
       this.delay = RETRY_MS
     }
     return this.frames
@@ -373,12 +381,20 @@ export function useMirrors(
   const sinks = new Map<string, MirrorSink>()
   /** Sizes shown by each tile, by participant id. */
   const views = new Map<string, Map<object, Size>>()
+  /** The size each was shown at last, by participant id. */
+  const lastViews = new Map<string, Size>()
 
-  /** The largest size shown, empty when no tile shows the picture or the player is hidden: the tabs send nothing then. */
+  /**
+   * The largest size shown, empty when no tile shows the picture or the player is hidden: the tabs send nothing then.
+   * Until a video has a picture, one is asked for all the same: its tile is hidden along with the controls for the lack
+   * of it, and neither would ever come.
+   */
   const viewOf = (id: string): Size => {
     let best: Size = { width: 0, height: 0 }
     if (document.hidden)
       return best
+    if (!views.get(id)?.size && !mirrors.get(id)?.stream)
+      return lastViews.get(id) ?? FIRST_VIEW
     for (const size of views.get(id)?.values() ?? []) {
       if (size.width * size.height > best.width * best.height)
         best = size
@@ -408,6 +424,7 @@ export function useMirrors(
         stop(id)
         mirrors.delete(id)
         views.delete(id)
+        lastViews.delete(id)
       }
     }
     for (const p of list) {
@@ -425,10 +442,14 @@ export function useMirrors(
               return
             const shown = views.get(p.id) ?? new Map<object, Size>()
             views.set(p.id, shown)
-            if (view)
+            if (view) {
               shown.set(tile, view)
-            else
+              if (view.width && view.height)
+                lastViews.set(p.id, view)
+            }
+            else {
               shown.delete(tile)
+            }
             sinks.get(p.id)?.viewChanged()
           },
         })

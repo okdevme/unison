@@ -1135,6 +1135,13 @@ describe('a main video joining the others', () => {
     // Told before its seek.
     e.onReport('a', report({ time: 100, paused: false }))
     expect(e.timelineAt(now)).toBeCloseTo(110)
+    e.onEvent('a', {
+      kind: 'started',
+      at: now,
+      time: 100,
+      rate: 1,
+    })
+    expect(e.timelineAt(now)).toBeCloseTo(110)
     now += 300
     e.onReport('a', report({ time: 110.2, paused: false }))
     expect(e.timelineAt(now)).toBeCloseTo(110.2)

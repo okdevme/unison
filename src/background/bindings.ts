@@ -42,7 +42,7 @@ export class Bindings {
     private readonly host: BindingsHost,
   ) {}
 
-  /** Keeps what is to stay known of a video while it is disconnected: that it is protected, and how long it is. */
+  /** Keeps what is to stay known of a video while it is disconnected: that it is protected, its length and its sound. */
   note(id: string, report: PlaybackReport): void {
     const p = this.engine.get(id)
     if (p && report.protected && !p.protected) {
@@ -52,6 +52,32 @@ export class Bindings {
     // Added before its page had loaded it. Something short may be an ad shown first.
     if (p?.duration === 0 && !report.interrupted && report.duration > AD_MAX_DURATION)
       this.engine.update(id, { duration: report.duration })
+    const { volume, muted } = report
+    if (p && (p.sound?.volume !== volume || p.sound.muted !== muted)) {
+      this.engine.update(id, {
+        sound: { volume, muted },
+      })
+    }
+  }
+
+  /**
+   * Gives a video found again the sound it had, and returns the report it is with that. Before it is told to play:
+   * muted, it may without a click. One its page muted stays so: unmuted, it might not.
+   */
+  private restoreSound(p: ParticipantRecord, frame: { tabId: number, frameId: number }, report: PlaybackReport): PlaybackReport {
+    if (!p.sound)
+      return report
+    const volume = p.sound.volume
+    const muted = p.sound.muted || report.muted
+    if (volume === report.volume && muted === report.muted)
+      return report
+    void sendToFrame(frame.tabId, frame.frameId, {
+      type: 'volume',
+      participantId: p.id,
+      volume,
+      muted,
+    })
+    return { ...report, volume, muted }
   }
 
   isBoundTo(id: string, tabId: number, frameId: number): boolean {
@@ -160,6 +186,7 @@ export class Bindings {
             return
           if (!response?.ok)
             continue
+          const report = this.restoreSound(p, { tabId, frameId }, response.report)
           const tab = this.tabs.get(tabId)
           this.engine.update(p.id, {
             tabId,
@@ -169,8 +196,8 @@ export class Bindings {
             title: tab?.title || p.title,
             favIconUrl: tab?.favIconUrl ?? p.favIconUrl,
           })
-          this.engine.connect(p.id, response.report)
-          this.note(p.id, response.report)
+          this.engine.connect(p.id, report)
+          this.note(p.id, report)
           this.host.connected()
           return
         }

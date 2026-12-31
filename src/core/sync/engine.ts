@@ -558,7 +558,7 @@ export class SyncEngine {
       case 'started':
         if (phase !== 'playing')
           break
-        if (this.reference(p.id)?.id === p.id)
+        if (this.reference(p.id)?.id === p.id && !this.underway(p, ev.time, ev.at))
           this.setClock(timeline, ev.at, 'playing')
         this.captureAwaitingFollowers(ev.at)
         break
@@ -622,9 +622,7 @@ export class SyncEngine {
     }
 
     if (this.reference()?.id === p.id) {
-      // Still on its way to where it was sent, to join the others say: they don't go back for it.
-      const underway = now < r.settleUntil && Math.abs(report.time - target) > SYNC.hardDrift
-      if (!report.paused && !report.seeking && !underway) {
+      if (!report.paused && !report.seeking && !this.underway(p, report.time, report.at)) {
         this.session.clock = { ...this.session.clock, time: report.time + p.offset, wall: report.at }
       }
       return
@@ -787,6 +785,12 @@ export class SyncEngine {
     if (command.holdAt !== undefined)
       r.holdAt = command.holdAt
     this.io.apply(p, { ...command, baseRate: this.session.clock.rate })
+  }
+
+  /** Told `time`, `p` is still on its way to where it was sent, to join the others say: they don't go back for it. */
+  private underway(p: ParticipantRecord, time: number, at: number): boolean {
+    const target = this.targetAt(p, at)
+    return target !== null && this.io.now() < this.rt(p.id).settleUntil && Math.abs(time - target) > SYNC.hardDrift
   }
 
   /** Bring a participant to the position and play state the timeline demands. */

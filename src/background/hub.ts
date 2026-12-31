@@ -503,6 +503,7 @@ export class Hub {
       const follower = this.engine.addFollower(record, this.offsets.get(this.engine.anchor.urlKey, record.urlKey))
       this.engine.connect(id, response.report, { align: follower.offset !== null })
     }
+    this.bindings.note(id, response.report)
   }
 
   private removeParticipant(id: string): void {
