@@ -309,6 +309,29 @@ test('a main video added during its ad starts the timeline once it plays', async
   await keepsPlaying(driver, a, 1000)
 })
 
+test('a page that starts its video on its own after an ad starts the timeline, unless another video is paused', async ({ context, driver }) => {
+  const showPreroll = (page: Page) => page.evaluate(() => void (window as unknown as { showPreroll: () => void }).showPreroll())
+  // Paused videos are asked how they are only every few seconds: the ads last longer.
+  const a = await openVideo(context, 'main', '&preroll=6')
+  const anchor = await driver.add(a)
+  await showPreroll(a)
+  await expect.poll(() => status(driver, anchor), { timeout: 10_000 }).toBe('interrupted')
+  await expect.poll(() => video.paused(a), { timeout: 15_000 }).toBe(false)
+  await keepsPlaying(driver, a, 1000)
+
+  await driver.send({ type: 'pause' })
+  const b = await openVideo(context, 'second', '&preroll=6')
+  const follower = await driver.add(b)
+  await driver.send({ type: 'set-offset', participantId: follower, offset: 0 })
+  await expect.poll(async () => (await driver.state())?.participants.find(p => p.id === follower)?.offset).toBe(0)
+  await showPreroll(b)
+  await expect.poll(() => status(driver, follower), { timeout: 10_000 }).toBe('interrupted')
+  await expect.poll(() => status(driver, follower), { timeout: 15_000 }).toBe('synced')
+  await new Promise(r => setTimeout(r, 1500))
+  expect((await driver.state())?.phase).toBe('paused')
+  expect(await video.paused(b)).toBe(true)
+})
+
 test('a video stays synced while its page completes its address, and is found there after a reload', async ({ context, driver }) => {
   const { a, b, follower } = await pair(context, driver, '&rewrite=load')
   await video.play(a)

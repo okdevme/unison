@@ -19,7 +19,7 @@ ahead, slow seeks through another position), `?subs=dom` (with title decoys name
 and a
 rendered style sheet in the box), `?controls=1` (the page's own buttons and keys, through `window.player`, whose
 `time()` is the content's), `?xorigin=1` (video from the other host, localhost ↔ 127.0.0.1, no CORS; `=cors` with
-CORS allowed), `?preload=none` (set once loaded), `?preroll=seconds` (ad in an element over the video), `?rewrite=1`
+CORS allowed), `?preload=none` (set once loaded), `?preroll=seconds` (ad in an element over the video, once played or with `showPreroll()`), `?rewrite=1`
 (completes its address once played; `=load` loads the file from another path too), `?twin=1` (a second video as long as
 the first), `?shadow=ms` (player put into a shadow root later), `?endless=percent` (a slider telling percents),
 `?hides=1` (pauses with its tab, `switchTab(hidden)`), `?remembers=seconds` (loads on `loadVideo()`, then goes where it was

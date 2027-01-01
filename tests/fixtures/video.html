@@ -358,9 +358,12 @@
       }
       // ?preroll=4: an ad of so many seconds, as Google's IMA SDK plays them: in an element of its own over the video,
       // with no label in the page. It pauses the video a moment after that started, and plays it again when it is over.
+      // showPreroll() shows it before the video was played, as pages that start on their own do.
       if (params.has('preroll')) {
         const seconds = Number(params.get('preroll'))
-        video.addEventListener('playing', () => setTimeout(async () => {
+        let shown = false
+        window.showPreroll = async () => {
+          shown = true
           video.pause()
           const bytes = await (await fetch('/clock.webm')).arrayBuffer()
           const ad = Object.assign(document.createElement('video'), { id: 'overlay', muted: true })
@@ -381,7 +384,8 @@
             document.getElementById('player').append(ad)
             ad.play().catch(() => {})
           }, 400)
-        }, 500), { once: true })
+        }
+        video.addEventListener('playing', () => setTimeout(() => shown || window.showPreroll(), 500), { once: true })
       }
       // ?rewrite=1: the page completes its address once the video plays (archive.org).
       if (params.has('rewrite')) {

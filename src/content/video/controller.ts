@@ -169,8 +169,9 @@ export class VideoController {
     })
     const { ad } = this.interruptions
     this.started = !video.paused && !ad
-    // A video bound during its ad waits below it to play.
-    if (video.paused && !(ad && this.interruptions.playing))
+    // A video bound during its ad waits below it to play. One that hasn't played yet may be started by its page, which
+    // may show an ad first.
+    if (video.paused && video.played.length && !(ad && this.interruptions.playing))
       this.stoppedAt = Date.now()
     this.startUp = new StartUp(video, !this.media.adapter)
     const duration = this.media.duration
