@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { urlKey } from '@/core/sync/url-key'
+import { refinesUrl, urlKey } from '@/core/sync/url-key'
 
 describe('urlKey', () => {
   it('reduces YouTube URLs to the video id', () => {
@@ -35,5 +35,25 @@ describe('urlKey', () => {
     expect(urlKey('https://videos.example.org/item/view/123/s1e2?utm_source=x#player')).toBe('https://videos.example.org/item/view/123/s1e2')
     expect(urlKey('https://www.example.com/watch/?id=5&t=10')).toBe('https://example.com/watch?id=5')
     expect(urlKey('https://example.com/watch?id=5')).not.toBe(urlKey('https://example.com/watch?id=6'))
+  })
+})
+
+describe('refinesUrl', () => {
+  const refines = (a: string, b: string) => refinesUrl(urlKey(a), urlKey(b))
+
+  it('knows an address its page completed', () => {
+    expect(refines('https://archive.org/details/X', 'https://archive.org/details/X/file.avi')).toBe(true)
+    expect(refines('https://archive.org/details/X/file.avi', 'https://archive.org/details/X')).toBe(true)
+    expect(refines('https://a.com/video/12', 'https://a.com/video/12-some-title')).toBe(true)
+    expect(refines('https://a.com/play?id=1', 'https://a.com/play?id=1&quality=hd')).toBe(true)
+  })
+
+  it('tells other videos and pages from it', () => {
+    expect(refines('https://a.com/video/12', 'https://a.com/video/123')).toBe(false)
+    expect(refines('https://a.com/video/12', 'https://a.com/video/13')).toBe(false)
+    expect(refines('https://a.com/play?id=1', 'https://a.com/play?id=2')).toBe(false)
+    expect(refines('https://a.com/', 'https://a.com/video/12')).toBe(false)
+    expect(refines('https://a.com/video/12', 'https://b.com/video/12/x')).toBe(false)
+    expect(refines('https://youtu.be/Py8pW0WdXeI', 'https://youtu.be/dQw4w9WgXcQ')).toBe(false)
   })
 })

@@ -15,7 +15,7 @@ import { browser } from 'wxt/browser'
 import { pageTitle } from '@/core/page/tab-icon'
 import { SyncEngine } from '@/core/sync/engine'
 import { urlKey } from '@/core/sync/url-key'
-import { Bindings } from './bindings'
+import { Bindings, placeOf } from './bindings'
 import { Highlights } from './highlights'
 import { OffsetMemory } from './offsets'
 import { Players } from './players'
@@ -144,6 +144,10 @@ export class Hub {
           this.schedulePush()
         }
         break
+      case 'stayed':
+        if (this.bindings.isBoundTo(message.participantId, tabId, frameId))
+          this.bindings.noteAddress(message.participantId)
+        break
     }
   }
 
@@ -211,24 +215,31 @@ export class Hub {
     if (change.url) {
       const key = urlKey(change.url)
       for (const p of this.engine.participants) {
-        if (p.tabId !== tabId || p.urlKey === key)
-          continue
-        if (this.engine.isConnected(p.id)) {
-          sendToFrame(tabId, p.frameId, { type: 'unbind', participantId: p.id })
-          this.engine.disconnect(p.id)
-        }
+        if (p.tabId === tabId)
+          void this.askNavigated(p.id, tabId, p.frameId, !this.bindings.isPageOf(p, key))
       }
       this.bindings.tryBindAll()
     }
     const info = this.tabs.get(tabId)
     if ((change.title || change.favIconUrl) && info) {
       for (const p of this.engine.participants) {
-        if (p.tabId === tabId && this.engine.isConnected(p.id)) {
+        // Not of another page the video goes on in, in a corner.
+        if (p.tabId === tabId && this.engine.isConnected(p.id) && this.bindings.isPageOf(p, urlKey(info.url))) {
           this.engine.update(p.id, { title: info.title || p.title, favIconUrl: info.favIconUrl ?? p.favIconUrl })
         }
       }
     }
     this.schedulePush()
+  }
+
+  /**
+   * A page changed its address. Its frame tells whether it still shows the participant's video: `unbound` once it
+   * doesn't. A page loaded anew has no binding to it.
+   */
+  private async askNavigated(id: string, tabId: number, frameId: number, away: boolean): Promise<void> {
+    const response = await sendToFrame(tabId, frameId, { type: 'navigated', participantId: id, away })
+    if (!(response as { ok?: boolean } | undefined)?.ok && this.engine.isConnected(id) && this.bindings.isBoundTo(id, tabId, frameId))
+      this.bindings.disconnect(id)
   }
 
   onTabRemoved(tabId: number, info: { isWindowClosing: boolean }): void {
@@ -377,7 +388,7 @@ export class Hub {
         const anchor = this.engine.anchor
         this.engine.clearOffset(message.participantId)
         if (p && anchor)
-          this.offsets.forget(anchor.urlKey, p.urlKey)
+          this.offsets.forget(anchor, p)
         break
       }
       case 'nudge':
@@ -466,9 +477,11 @@ export class Hub {
   }
 
   private async add(tabId: number, frameId: number, candidateId: string): Promise<void> {
-    const candidate = this.frames.get(tabId)?.get(frameId)?.find(c => c.id === candidateId)
-    if (!candidate)
+    const candidates = this.frames.get(tabId)?.get(frameId) ?? []
+    const index = candidates.findIndex(c => c.id === candidateId)
+    if (index < 0)
       return
+    const place = placeOf(candidates, index)
     if (this.engine.participants.some(p => p.tabId === tabId))
       return
     this.rememberTab(await browser.tabs.get(tabId))
@@ -492,15 +505,16 @@ export class Hub {
       url: tab.url,
       title: tab.title,
       favIconUrl: tab.favIconUrl,
-      duration: candidate.duration,
+      duration: candidates[index].duration,
+      place,
       protected: response.report.protected || undefined,
     }
     if (!this.engine.anchor) {
-      this.engine.setAnchor(record, { time: response.report.time, paused: response.report.paused })
+      this.engine.setAnchor(record, response.report)
       this.engine.connect(id, response.report, { align: false })
     }
     else {
-      const follower = this.engine.addFollower(record, this.offsets.get(this.engine.anchor.urlKey, record.urlKey))
+      const follower = this.engine.addFollower(record, this.offsets.get(this.engine.anchor, record))
       this.engine.connect(id, response.report, { align: follower.offset !== null })
     }
     this.bindings.note(id, response.report)

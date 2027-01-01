@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from '@playwright/test'
 import type { Driver } from './helpers'
-import { expect, expectInSync, openVideo, test, video } from './helpers'
+import { expect, expectInSync, FIXTURE, openVideo, test, video } from './helpers'
 
 /** A main video and a synced one opened with `query`, started `offset` later. */
 async function pair(context: BrowserContext, driver: Driver, query: string, offset = 0) {
@@ -238,4 +238,122 @@ test('an ad shown over a paused video interrupts nothing', async ({ context, dri
   }
   await video.play(a)
   await expect.poll(() => video.paused(b)).toBe(false)
+})
+
+test('a stream whose timeline tells percents has no length', async ({ context, driver }) => {
+  const { a, b, follower } = await pair(context, driver, '&endless=percent')
+  await video.play(a)
+  await expectInSync(a, b, 0)
+  await new Promise(r => setTimeout(r, 2500))
+  expect((await driver.state())?.participants.find(p => p.id === follower)?.duration).toBe(-1)
+})
+
+test('finds a player its page puts into a shadow root later', async ({ context, driver }) => {
+  const a = await context.newPage()
+  await a.goto(`${FIXTURE}?name=main&shadow=3000`)
+  await driver.subscribe(a)
+  const candidates = async () => (await driver.state())?.activeTab?.candidates.length
+  await expect.poll(candidates).toBe(0)
+  await a.waitForFunction(() => document.querySelector('fixture-player')!.shadowRoot)
+  await expect.poll(candidates, { timeout: 4000 }).toBe(1)
+
+  // Synced as any other.
+  const anchor = await driver.add(a)
+  await a.evaluate(() => (window as unknown as { player: { play: () => void } }).player.play())
+  await expect.poll(async () => (await driver.state())?.phase).toBe('playing')
+  expect(await status(driver, anchor)).toBe('synced')
+})
+
+test('all play on after an ad that comes up over a video just played', async ({ context, driver }) => {
+  const { a, b, follower } = await pair(context, driver, '&preroll=4')
+  await video.play(a)
+  await expect.poll(() => status(driver, follower), { timeout: 10_000 }).toBe('interrupted')
+  await expect.poll(() => video.paused(a)).toBe(true)
+  expect((await driver.state())?.phase).toBe('buffering')
+  // The ad isn't offered as the page's video.
+  await driver.subscribe(b)
+  await expect.poll(async () => (await driver.state())?.activeTab?.candidates.length).toBe(1)
+
+  await expect.poll(() => status(driver, follower), { timeout: 15_000 }).toBe('synced')
+  await expect.poll(() => video.paused(a), { timeout: 10_000 }).toBe(false)
+  await expectInSync(a, b, 0)
+  await keepsPlaying(driver, a, 1000)
+})
+
+test('a pause during an ad stays one when the player starts its video afterwards', async ({ context, driver }) => {
+  const { a, b, follower } = await pair(context, driver, '&preroll=4')
+  await video.play(a)
+  await expect.poll(() => status(driver, follower), { timeout: 10_000 }).toBe('interrupted')
+  await driver.send({ type: 'pause' })
+  await expect.poll(async () => (await driver.state())?.phase).toBe('paused')
+
+  await expect.poll(() => b.evaluate(() => !document.getElementById('overlay')), { timeout: 10_000 }).toBe(true)
+  await new Promise(r => setTimeout(r, 1500))
+  expect((await driver.state())?.phase).toBe('paused')
+  expect(await video.paused(a)).toBe(true)
+  expect(await video.paused(b)).toBe(true)
+})
+
+test('a main video added during its ad starts the timeline once it plays', async ({ context, driver }) => {
+  const a = await openVideo(context, 'main', '&preroll=5')
+  await video.play(a)
+  await a.waitForSelector('#overlay')
+  await new Promise(r => setTimeout(r, 500))
+  const anchor = await driver.add(a)
+  await expect.poll(() => status(driver, anchor)).toBe('interrupted')
+  // The one offered was the page's video, not its ad.
+  expect((await driver.state())?.participants[0].duration).toBe(120)
+
+  await expect.poll(async () => (await driver.state())?.phase, { timeout: 15_000 }).toBe('playing')
+  await expect.poll(() => status(driver, anchor)).toBe('synced')
+  await keepsPlaying(driver, a, 1000)
+})
+
+test('a video stays synced while its page completes its address, and is found there after a reload', async ({ context, driver }) => {
+  const { a, b, follower } = await pair(context, driver, '&rewrite=load')
+  await video.play(a)
+  await expect.poll(() => b.evaluate(() => location.search)).toContain('file=clock.webm')
+  for (let t = 0; t < 4500; t += 250) {
+    expect(await status(driver, follower)).not.toBe('disconnected')
+    await new Promise(r => setTimeout(r, 250))
+  }
+  await expectInSync(a, b, 0)
+
+  await b.reload()
+  await expect.poll(() => status(driver, follower), { timeout: 15_000 }).toBe('synced')
+  await expectInSync(a, b, 0)
+})
+
+test('a video whose page goes on to one as long as it at another address is disconnected', async ({ context, driver }) => {
+  const { a, b, follower } = await pair(context, driver, '&episodes=1')
+  await video.play(a)
+  await expectInSync(a, b, 0)
+  await b.evaluate(async () => {
+    history.pushState(null, '', '?name=next')
+    await new Promise(r => setTimeout(r, 500))
+    await (window as unknown as { nextEpisode: (duration: number) => Promise<void> }).nextEpisode(120)
+  })
+  await expect.poll(() => status(driver, follower)).toBe('disconnected')
+  await new Promise(r => setTimeout(r, 3000))
+  expect(await status(driver, follower)).toBe('disconnected')
+})
+
+test('of several videos as long as each other, the same one is found after a reload', async ({ context, driver }) => {
+  const a = await openVideo(context, 'main', '&twin=1')
+  await driver.subscribe(a)
+  await expect.poll(async () => (await driver.state())?.activeTab?.candidates.length).toBe(2)
+  const twin = (await driver.state())!.activeTab!.candidates.find(c => c.width === 480)!
+  await driver.send({
+    type: 'add',
+    tabId: twin.tabId,
+    frameId: twin.frameId,
+    candidateId: twin.candidateId,
+  })
+  await expect.poll(async () => (await driver.state())?.participants.length).toBe(1)
+  await driver.send({ type: 'seek', time: 42 })
+  const times = () => a.evaluate(() => Array.from(document.querySelectorAll('video')).map(v => Math.round(v.currentTime)))
+  await expect.poll(times).toEqual([0, 42])
+
+  await a.reload()
+  await expect.poll(times, { timeout: 15_000 }).toEqual([0, 42])
 })

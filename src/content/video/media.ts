@@ -105,9 +105,10 @@ export class Media {
   get duration(): number {
     // While the page's player doesn't answer for a moment, its element's duration may be another thing altogether.
     const duration = this.state()?.duration ?? this.lastDuration ?? this.video.duration
-    if (Number.isFinite(duration))
+    // Not for videos yet to load: theirs comes, and the page's timeline may tell of something else until then.
+    if (duration !== Infinity)
       return duration
-    return timelineDuration(this.video) ?? duration
+    return timelineDuration(this.video, this.time) ?? duration
   }
 
   get seeking(): boolean {

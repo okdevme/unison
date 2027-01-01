@@ -1062,6 +1062,130 @@ describe('connection', () => {
   })
 })
 
+describe('ads that start with the video', () => {
+  const ad = (over: Partial<PlaybackReport> = {}) => report({
+    interrupted: true,
+    resumes: true,
+    ...over,
+  })
+
+  it('an ad that paused the video before it could be told lets everyone play on afterwards', () => {
+    const e = syncedPair()
+    e.play()
+    now += 1000
+    // The player pauses the content for its ad, whose label and element follow a moment later.
+    e.onEvent('f', {
+      kind: 'pause',
+      at: now,
+      time: 71,
+      rate: 1,
+    })
+    expect(e.phase).toBe('paused')
+    e.onReport('f', report({ time: 71 }))
+    e.onReport('a', report({ time: 101 }))
+    now += 800
+    e.onReport('f', ad({ time: 71 }))
+    expect(e.phase).toBe('buffering')
+    now += 5000
+    e.onReport('a', report({ time: 101 }))
+    e.onReport('f', report({ time: 71 }))
+    e.tick()
+    expect(e.phase).toBe('playing')
+    expect(last('a')).toMatchObject({ paused: false })
+    expect(last('f')).toMatchObject({ paused: false })
+  })
+
+  it('an ad that came up because the video was paused changes nothing', () => {
+    const e = syncedPair()
+    e.onReport('f', report({ time: 70, interrupted: true }))
+    expect(e.phase).toBe('paused')
+  })
+
+  it('a pause during the ad stays one, also when the player starts the video afterwards', () => {
+    const e = syncedPair()
+    e.onReport('f', ad({ time: 70 }))
+    expect(e.phase).toBe('buffering')
+    e.pause()
+    e.onReport('f', ad({ time: 70 }))
+    expect(e.phase).toBe('paused')
+    sent.length = 0
+    e.onReport('f', report({ time: 70.4, paused: false }))
+    expect(e.phase).toBe('paused')
+    expect(last('f')).toMatchObject({ time: 70, paused: true })
+  })
+
+  it('a video connected during its ad doesn\'t start the others', () => {
+    const e = syncedPair()
+    e.disconnect('f')
+    e.connect('f', ad({ time: 0 }))
+    e.onReport('f', ad({ time: 0 }))
+    expect(e.phase).toBe('paused')
+  })
+
+  it('a main video added during its ad plays on from there, without a pause', () => {
+    const e = makeEngine()
+    e.setAnchor(record('a'), ad({ time: 0 }))
+    e.connect('a', ad({ time: 0 }), { align: false })
+    expect(e.phase).toBe('buffering')
+    now += 10_000
+    e.tick()
+    expect(e.phase).toBe('buffering')
+    e.onReport('a', report({ time: 0.3, paused: false }))
+    e.tick()
+    expect(e.phase).toBe('playing')
+    expect(e.timelineAt(now)).toBeCloseTo(0.3)
+    expect(sent).toEqual([])
+  })
+
+  it('the ad of a main video alone doesn\'t move the timeline', () => {
+    const e = makeEngine()
+    e.setAnchor(record('a'), { time: 50, paused: false })
+    e.connect('a', report({ time: 50, paused: false }), { align: false })
+    e.onReport('a', ad({ time: 50 }))
+    now += 20_000
+    expect(e.timelineAt(now)).toBeCloseTo(50)
+    e.onReport('a', report({ time: 50.2, paused: false }))
+    e.tick()
+    expect(e.phase).toBe('playing')
+    expect(e.timelineAt(now)).toBeCloseTo(50.2)
+    expect(sent).toEqual([])
+  })
+
+  it('a start told as the ad ends counts, though the last report was of the ad', () => {
+    const e = makeEngine()
+    e.setAnchor(record('a'), ad({ time: 0 }))
+    e.connect('a', ad({ time: 0 }), { align: false })
+    e.addFollower(record('f'))
+    e.connect('f', report({ time: 12, paused: false }), { align: false })
+    e.onEvent('a', {
+      kind: 'started',
+      at: now,
+      time: 0.1,
+      rate: 1,
+    })
+    expect(e.phase).toBe('playing')
+    // As when the main video is played while the other one plays already.
+    expect(e.get('f')!.offset).toBeCloseTo(-11.9)
+  })
+
+  it('an awaiting video started behind an ad gets its start time once it plays', () => {
+    const e = makeEngine()
+    e.setAnchor(record('a'), { time: 100, paused: false })
+    e.connect('a', report({ time: 100, paused: false }), { align: false })
+    e.addFollower(record('f'))
+    e.connect('f', ad({ time: 0 }))
+    now += 15_000
+    e.onReport('a', report({ time: 115, paused: false }))
+    e.onEvent('f', {
+      kind: 'started',
+      at: now,
+      time: 0,
+      rate: 1,
+    })
+    expect(e.get('f')!.offset).toBeCloseTo(115)
+  })
+})
+
 describe('long interruptions', () => {
   it('stop holding back the others after a while', () => {
     const e = syncedPair()

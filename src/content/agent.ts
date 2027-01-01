@@ -13,6 +13,15 @@ import { describe, findVideos, signature, videoId } from './video/detector'
 import { loadFirst } from './video/reload'
 
 const SCAN_INTERVAL_MS = 1500
+/** What videos do that may change which ones there are. */
+const SCAN_EVENTS = [
+  'play',
+  'loadstart',
+  'suspend',
+  'loadedmetadata',
+  'loadeddata',
+  'emptied',
+]
 
 interface Binding {
   participantId: string
@@ -37,16 +46,8 @@ export class Agent {
 
   start(): void {
     this.ctx.setInterval(() => this.scan(), SCAN_INTERVAL_MS)
-    for (const type of [
-      'play',
-      'loadstart',
-      'suspend',
-      'loadedmetadata',
-      'loadeddata',
-      'emptied',
-    ]) {
-      this.ctx.addEventListener(document, type as keyof DocumentEventMap, () => this.scheduleScan(), { capture: true })
-    }
+    for (const type of SCAN_EVENTS)
+      this.ctx.addEventListener(document, type as keyof DocumentEventMap, this.onMediaEvent, { capture: true })
     // The page may only be put away (back/forward cache), and tells its videos again once it is back.
     this.ctx.addEventListener(window, 'pagehide', () => this.leave())
     this.ctx.addEventListener(window, 'pageshow', (e) => {
@@ -116,6 +117,11 @@ export class Agent {
         if (this.binding?.participantId !== message.participantId)
           return { ok: false }
         this.binding.controller.setVolume(message.volume, message.muted)
+        return { ok: true }
+      case 'navigated':
+        if (this.binding?.participantId !== message.participantId)
+          return { ok: false }
+        this.binding.controller.navigated(message.away)
         return { ok: true }
       case 'poll':
         if (this.binding?.participantId !== message.participantId)
@@ -189,6 +195,7 @@ export class Agent {
         // Tells the new duration along with the lost binding: the background would bind the video again otherwise.
         this.scan(true)
       },
+      stayed: () => this.send({ type: 'stayed', participantId }),
     })
     this.binding = { participantId, candidateId, controller }
     return {
@@ -207,12 +214,14 @@ export class Agent {
     this.binding = null
   }
 
+  private readonly onMediaEvent = () => this.scheduleScan()
+
   private findVideo(candidateId: string): HTMLVideoElement | null {
     return findVideos().find(v => videoId(v) === candidateId) ?? null
   }
 
   private scheduleScan(): void {
-    if (this.scanTimer !== null)
+    if (this.scanTimer !== null || this.ctx.isInvalid)
       return
     this.scanTimer = this.ctx.setTimeout(() => {
       this.scanTimer = null
@@ -223,7 +232,13 @@ export class Agent {
   private scan(force = false): void {
     if (this.ctx.isInvalid)
       return
-    const videos = findVideos()
+    const videos = findVideos({
+      deep: force,
+      onShadowRoot: (root) => {
+        for (const type of SCAN_EVENTS)
+          root.addEventListener(type, this.onMediaEvent, { capture: true })
+      },
+    })
     if (this.binding && !this.binding.controller.video.isConnected)
       this.unbind()
     const candidates: Candidate[] = videos.map(describe)

@@ -57,6 +57,17 @@ describe('ad labels', () => {
       expect(namesAd(name), name).toBe(false)
   })
 
+  it('does not take a player\'s state without ads for an ad', () => {
+    for (const name of [
+      'avp-player avp-ad-inactive avp-paused',
+      'no-ads',
+      'ads-disabled',
+      'playerNoAd',
+    ])
+      expect(namesAd(name), name).toBe(false)
+    expect(namesAd('no-ads ad-container')).toBe(true)
+  })
+
   it('takes a countdown or a label for what an ad part shows', () => {
     expect(isAdText('Ad1 of 2● 32')).toBe(true)
     expect(isAdText('0:15')).toBe(true)

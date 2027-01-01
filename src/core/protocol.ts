@@ -9,6 +9,8 @@ import type { ApplyCommand, Candidate, ParticipantStatus, Phase, PlaybackReport,
 export type ContentMessage
   = | { type: 'report', participantId: string, report: PlaybackReport }
     | { type: 'event', participantId: string, event: UserEvent, report: PlaybackReport }
+    /** The page's address changed (`navigated`), but it still shows the same video. */
+    | { type: 'stayed', participantId: string }
 
 /**
  * Port a frame holds to the background for as long as it has videos, telling them each time they change. The browser
@@ -32,6 +34,8 @@ export type BackgroundMessage
     /** Set the sound of the video; omitted fields are left as they are. */
     | { type: 'volume', participantId: string, volume?: number, muted?: boolean }
     | { type: 'poll', participantId: string }
+    /** The page's address changed without loading the page anew: `away` from the video's, or back to it. */
+    | { type: 'navigated', participantId: string, away: boolean }
     | { type: 'highlight', candidateId: string | null }
     | { type: 'rescan' }
     /** Load a video its page leaves for later (`Candidate.unloaded`): only then it is known which one it is. */

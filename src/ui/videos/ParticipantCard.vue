@@ -70,7 +70,7 @@ const shield = computed(() => (props.embedded
     </template>
 
     <template #meta>
-      <span class="font-mono tabular-nums">{{ formatTime(p.time) }} / {{ formatTime(p.duration) }}</span>
+      <span class="font-mono tabular-nums">{{ formatTime(p.time) }} / {{ p.duration === -1 ? 'live' : formatTime(p.duration) }}</span>
       <StatusBadge :status="p.status" :offset="p.offset" :duration="p.duration" />
     </template>
 

@@ -1,4 +1,5 @@
 import type { Candidate } from '@/core/types'
+import { adOver, playerRoot } from './interruptions'
 import { Media } from './media'
 import { isUnloaded } from './reload'
 
@@ -16,25 +17,39 @@ export function videoId(video: HTMLVideoElement): string {
 
 /** Shadow roots discovered by the deep scan, re-checked on every light scan. */
 const shadowRoots = new Set<ShadowRoot>()
+/** Those a video was seen in, whose media events are listened to: they don't leave a shadow root. */
+const watched = new WeakSet<ShadowRoot>()
 
+/** Deep scans look at every element of the page: at most one part in this many of its time goes into them. */
+const DEEP_SCAN_SHARE = 500
+
+/** Known roots are looked through again too: players fill theirs late (archive.org, VK). */
 function deepScanShadowRoots(root: Document | ShadowRoot): void {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT)
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const shadow = (node as Element).shadowRoot
-    if (shadow && !shadowRoots.has(shadow)) {
+    if (shadow) {
       shadowRoots.add(shadow)
       deepScanShadowRoots(shadow)
     }
   }
 }
 
-let lastDeepScan = 0
+let nextDeepScan = 0
 
-export function findVideos(): HTMLVideoElement[] {
-  const now = Date.now()
-  if (now - lastDeepScan > 10_000) {
-    lastDeepScan = now
+export interface FindOptions {
+  /** Look for new shadow roots now, however long that took last. */
+  deep?: boolean
+  /** Called for each shadow root a video is first found in. */
+  onShadowRoot?: (root: ShadowRoot) => void
+}
+
+export function findVideos({ deep = false, onShadowRoot }: FindOptions = {}): HTMLVideoElement[] {
+  const start = performance.now()
+  if (deep || start >= nextDeepScan) {
     deepScanShadowRoots(document)
+    const end = performance.now()
+    nextDeepScan = end + (end - start) * DEEP_SCAN_SHARE
   }
   const videos = [
     ...document.getElementsByTagName('video'),
@@ -44,7 +59,12 @@ export function findVideos(): HTMLVideoElement[] {
       shadowRoots.delete(root)
       continue
     }
-    videos.push(...root.querySelectorAll('video'))
+    const inside = root.querySelectorAll('video')
+    videos.push(...inside)
+    if (inside.length && onShadowRoot && !watched.has(root)) {
+      watched.add(root)
+      onShadowRoot(root)
+    }
   }
   return videos
 }
@@ -77,8 +97,31 @@ export function describe(video: HTMLVideoElement): Candidate {
     // Seeking a streaming player (YouTube) before its initial frame loads can strand it buffering
     // the old position. Leave metadata-only preloads alone: they may need a seek to load anything.
     loadingFirstFrame: video.readyState === 1 && video.preload === 'auto' && video.currentSrc.startsWith('blob:'),
+    source: sourceOf(video),
+    ad: isAd(video),
     unloaded: isUnloaded(video),
   }
+}
+
+/** Where the video is loaded from, without what differs each time (signatures); undefined for streams. */
+function sourceOf(video: HTMLVideoElement): string | undefined {
+  try {
+    const url = new URL(video.currentSrc)
+    return /^https?:$/.test(url.protocol)
+      ? url.origin + url.pathname
+      : undefined
+  }
+  catch {
+    return undefined
+  }
+}
+
+/** An ad played in an element of its own, over the video the page is about. */
+function isAd(video: HTMLVideoElement): boolean {
+  if (video.paused && !video.currentTime)
+    return false
+  const root = playerRoot(video)
+  return Array.from(root.querySelectorAll('video')).some(v => v !== video && adOver(v, root) === video)
 }
 
 /** Signature that changes only when a candidate meaningfully changes. */
@@ -93,6 +136,8 @@ export function signature(candidates: Candidate[]): string {
       c.paused,
       c.readyState >= 1,
       c.loadingFirstFrame,
+      c.source,
+      c.ad,
       c.unloaded,
     ].join(':'))
     .join('|')

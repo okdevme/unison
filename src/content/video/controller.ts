@@ -5,6 +5,7 @@ import { PlaybackClock } from '@/core/timing/playback-clock'
 import { HoldPoint } from './hold'
 import { Interruptions, inUnisonPlayer } from './interruptions'
 import { Media } from './media'
+import { Navigation } from './navigation'
 import { RateControl } from './rate-control'
 import { loadAgain, loadFirst, redirect } from './reload'
 
@@ -35,6 +36,8 @@ const COMMAND_ECHO_MS = 150
 const PRESS_MS = 1000
 /** Players start or stop the content on their own when an ad ends: until this after it, that is theirs, ms. */
 const AFTER_AD_MS = 5000
+/** A press this long after an ad was last seen is no longer about the ad (skipping it), ms. */
+const AD_PRESS_MS = 500
 /** A play through a page's player that hasn't started the element by then may have been refused, ms. */
 const BLOCKED_CHECK_MS = 1500
 /** Players put back their own play state right after they have reached a position, ms. */
@@ -49,6 +52,8 @@ export interface ControllerHost {
   event: (event: UserEvent, report: PlaybackReport) => void
   /** The element plays something else now (the next episode): the binding is over. */
   changed: () => void
+  /** The page's address changed, but it still shows the same video. */
+  stayed: () => void
 }
 
 /**
@@ -106,6 +111,15 @@ export class VideoController {
   private selfWilled = false
   /** When the video was last seen interrupted (an ad). */
   private interruptedAt = 0
+  /** See `PlaybackReport.resumes`. */
+  private resumes = false
+  /** When the element last began to play. */
+  private playedAt = 0
+  /** When the video was paused on purpose, by Unison or by a press in the page; null while it is meant to play. */
+  private stoppedAt: number | null = null
+  /** The video has played since it was bound, not only ads. */
+  private started = false
+  private readonly navigation: Navigation
   private settleTimer: ReturnType<typeof setTimeout> | null = null
   /** The element dropped its media: what it loads next may be another video. */
   private reloaded = false
@@ -142,6 +156,16 @@ export class VideoController {
     this.interruptions = new Interruptions(this.media)
     this.rate = new RateControl(video)
     this.hold = new HoldPoint(this.media, () => this.playsOn(), () => this.pauseAtHold())
+    this.navigation = new Navigation(video, {
+      left: () => host.changed(),
+      stayed: () => host.stayed(),
+      interrupted: () => this.interrupted(),
+    })
+    const { ad } = this.interruptions
+    this.started = !video.paused && !ad
+    // A video bound during its ad waits below it to play.
+    if (video.paused && !(ad && this.interruptions.playing))
+      this.stoppedAt = Date.now()
     const duration = this.media.duration
     this.expectedDuration = Number.isFinite(duration)
       ? duration
@@ -185,9 +209,15 @@ export class VideoController {
     })
     on('emptied', () => {
       // Loading the same video again is no other video.
-      if (!this.reloading)
+      if (!this.reloading) {
         this.reloaded = true
+        this.navigation.onDropped()
+      }
       this.sendReport()
+    })
+    on('loadstart', () => {
+      if (!this.reloading)
+        this.navigation.onLoading()
     })
     for (const type of [
       'canplay',
@@ -197,6 +227,8 @@ export class VideoController {
       'loadedmetadata',
     ]) {
       on(type, () => {
+        if (type === 'loadedmetadata')
+          this.navigation.onLoaded()
         if (type === 'durationchange' || type === 'loadedmetadata')
           this.learnDuration()
         if (this.settling)
@@ -223,6 +255,12 @@ export class VideoController {
     this.endSettling()
     this.hold.clear()
     this.rate.dispose()
+    this.navigation.dispose()
+  }
+
+  /** The page's address changed without loading the page anew: `away` from the video's, or back to it. */
+  navigated(away: boolean): void {
+    this.navigation.navigated(away)
   }
 
   snapshot(): PlaybackReport {
@@ -257,6 +295,7 @@ export class VideoController {
           ? -1
           : 0,
       interrupted: this.interrupted(),
+      resumes: this.resumes,
       blocked: this.blocked,
       ended: v.ended,
       rateLocked: this.rate.locked,
@@ -301,6 +340,13 @@ export class VideoController {
       this.rate.base = cmd.baseRate
     if (cmd.rate !== undefined)
       this.rate.command(cmd.rate, cmd.rateFor)
+    if (cmd.paused !== undefined) {
+      this.stoppedAt = cmd.paused
+        ? now
+        : null
+      // Started by Unison, which needs not be told.
+      this.started ||= !cmd.paused
+    }
 
     let acted = false
     // Paused first: players resume a seek made while playing once they have the position (Hulu).
@@ -407,6 +453,7 @@ export class VideoController {
 
   /** Pauses at the hold point: a pause of Unison's, which the player settles in. */
   private pauseAtHold(): void {
+    this.stoppedAt = Date.now()
     this.expect.pause = Date.now() + EXPECT_MS
     this.awaitingStart = false
     this.media.pause()
@@ -444,7 +491,7 @@ export class VideoController {
   sendReport(): void {
     if (this.abort.signal.aborted)
       return
-    if (this.pageSeeked())
+    if (this.pageSeeked() || this.startedAfterAd())
       return
     this.lastReportAt = Date.now()
     this.host.report(this.snapshot())
@@ -454,14 +501,32 @@ export class VideoController {
 
   private interrupted(): boolean {
     const interrupted = this.interruptions.interrupted(this.expectedDuration)
-    if (interrupted)
-      this.interruptedAt = Date.now()
-    return interrupted
+    if (!interrupted) {
+      this.resumes = false
+      return false
+    }
+    this.interruptedAt = Date.now()
+    // Not an ad that came up because the video was paused, unless the user pressed something since.
+    this.resumes ||= this.interruptions.playing && (this.stoppedAt === null || this.lastPressAt > this.stoppedAt)
+    return true
   }
 
   /** The player plays or pauses the content itself as an ad ends. */
   private afterAd(): boolean {
     return !this.interrupted() && Date.now() - this.interruptedAt < AFTER_AD_MS
+      && this.lastPressAt < this.interruptedAt + AD_PRESS_MS
+  }
+
+  /** The video, started behind an ad, plays for the first time: the user's start, told now. */
+  private startedAfterAd(): boolean {
+    const v = this.video
+    if (this.started || v.paused || v.readyState < 3 || this.interrupted())
+      return false
+    this.started = true
+    if (!this.interruptedAt)
+      return false
+    this.emit('started')
+    return true
   }
 
   private intendedPaused(): boolean {
@@ -532,8 +597,13 @@ export class VideoController {
   }
 
   private emit(kind: UserEventKind): void {
-    if (this.abort.signal.aborted || this.interrupted())
+    if (this.abort.signal.aborted)
       return
+    // The engine learns from the report that the video is meant to go on after its ad.
+    if (this.interrupted())
+      return this.sendReport()
+    if (kind === 'started')
+      this.started = true
     const report = this.snapshot()
     this.host.event({
       kind,
@@ -728,6 +798,11 @@ export class VideoController {
 
   private onPlay(): void {
     this.waiting = false
+    // Not one cut short already (`kick`).
+    if (!this.video.paused) {
+      this.playedAt = Date.now()
+      this.stoppedAt = null
+    }
     this.pageSeeked()
     if (this.consume('play') || this.settlingEvent(false) || this.afterAd()) {
       this.takeSample()
@@ -759,13 +834,16 @@ export class VideoController {
     this.pageSeeked()
     // A 'pause' comes from playing: that is the state to settle in, unless one was already being settled in.
     const wasPaused = this.settling?.paused ?? false
+    const pressed = Date.now() - this.lastPressAt < PRESS_MS
+    // Not for the press that played it, which its ad follows at once.
+    if (pressed && this.lastPressAt > this.playedAt)
+      this.stoppedAt = Date.now()
     const ours = this.consume('pause') || this.settlingEvent(true) || this.afterAd()
     this.takeSample()
     if (ours || this.video.ended)
       return this.sendReport()
     // Players pause the element when they start a seek of their own, before it seeks (Netflix), and while they wait
     // for data (Prime Video): part of the seek or of the buffering, unless the user just pressed something.
-    const pressed = Date.now() - this.lastPressAt < PRESS_MS
     if (!this.settling && (this.media.seeking || (this.busy() && !pressed))) {
       this.selfWilled = true
       this.startSettling(wasPaused, false)

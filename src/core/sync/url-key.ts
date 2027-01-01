@@ -69,3 +69,19 @@ export function urlKey(raw: string | undefined): string {
   const path = url.pathname.replace(/\/+$/, '') || '/'
   return `${url.protocol}//${url.host.replace(/^www\./, '')}${path}${query}`
 }
+
+/**
+ * Whether two keys are likely addresses of one video, which its page completed (`…/details/x`, `…/details/x/file.avi`):
+ * the path of one goes on where the other's ends, and parameters they both have are equal.
+ */
+export function refinesUrl(a: string, b: string): boolean {
+  const [x, y] = [a, b].map(key => URL.canParse(key)
+    ? new URL(key)
+    : null)
+  if (!x || !y || x.origin !== y.origin || x.origin === 'null')
+    return false
+  const [short, long] = [x.pathname, y.pathname].sort((p, q) => p.length - q.length)
+  if (short === '/' || !long.startsWith(short) || /^[a-z0-9]/i.test(long.slice(short.length)))
+    return false
+  return [...x.searchParams].every(([name, value]) => (y.searchParams.get(name) ?? value) === value)
+}

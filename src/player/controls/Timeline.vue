@@ -59,7 +59,7 @@ const hover = computed(() => {
     if (p.offset === null)
       return []
     const local = time - p.offset
-    if (local < 0 || (p.duration && local > p.duration))
+    if (local < 0 || (p.duration && p.duration > 0 && local > p.duration))
       return []
     return [
       {

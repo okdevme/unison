@@ -1,12 +1,14 @@
 import type { TabInfo } from './tabs'
 import type { BindResponse } from '@/core/protocol'
 import type { SyncEngine } from '@/core/sync/engine'
-import type { Candidate, ParticipantRecord, PlaybackReport } from '@/core/types'
-import { AD_MAX_DURATION, matchesDuration, score } from '@/core/sync/candidates'
-import { urlKey } from '@/core/sync/url-key'
+import type { Candidate, ParticipantRecord, PlaybackReport, VideoPlace } from '@/core/types'
+import { AD_MAX_DURATION, likeness, matchesDuration, score } from '@/core/sync/candidates'
+import { refinesUrl, urlKey } from '@/core/sync/url-key'
 import { sendToFrame } from './tabs'
 
 const RESCAN_MS = 5000
+/** How long the video in a participant's place may take to load while others as long as it have, ms. */
+const PLACE_WAIT_MS = 4000
 /** A video asked to load that still hasn't is asked again after this, ms. */
 const LOAD_AGAIN_MS = 15_000
 
@@ -15,6 +17,9 @@ interface Found {
   tabId: number
   frameId: number
   candidate: Candidate
+  place: VideoPlace
+  /** How much it looks like the one looked for (`likeness`). */
+  like: number
 }
 
 export interface BindingsHost {
@@ -26,10 +31,18 @@ export interface BindingsHost {
   rescan: (tabId: number) => Promise<void>
 }
 
+/** What tells the candidate at `index` of its frame from others as long as it. */
+export function placeOf(candidates: readonly Candidate[], index: number): VideoPlace {
+  const { width, height, source } = candidates[index]
+  return { index, width, height, source }
+}
+
 /** Which video in which tab and frame each participant is, and finding it again once it is gone. */
 export class Bindings {
   private binding = new Set<string>()
   private rescanned = new Map<number, number>()
+  /** Since when the videos that may be a participant's are not the one in its place. */
+  private misplaced = new Map<string, number>()
   /** When videos were asked to load (`askToLoad`), by candidate id. */
   private asked = new Map<string, number>()
   /** When `tryBindAll` was last called. */
@@ -45,19 +58,39 @@ export class Bindings {
   /** Keeps what is to stay known of a video while it is disconnected: that it is protected, its length and its sound. */
   note(id: string, report: PlaybackReport): void {
     const p = this.engine.get(id)
-    if (p && report.protected && !p.protected) {
+    if (!p)
+      return
+    if (report.protected && !p.protected) {
       this.engine.update(id, { protected: true })
       this.host.changed()
     }
-    // Added before its page had loaded it. Something short may be an ad shown first.
-    if (p?.duration === 0 && !report.interrupted && report.duration > AD_MAX_DURATION)
+    // Added before it was loaded. Shorter ones may be an ad's.
+    if (p.duration <= 0 && !report.interrupted && report.duration > AD_MAX_DURATION)
       this.engine.update(id, { duration: report.duration })
     const { volume, muted } = report
-    if (p && (p.sound?.volume !== volume || p.sound.muted !== muted)) {
+    if (p.sound?.volume !== volume || p.sound.muted !== muted) {
       this.engine.update(id, {
         sound: { volume, muted },
       })
     }
+  }
+
+  /** Whether a page with this key (`urlKey`) is the participant's. */
+  isPageOf(p: ParticipantRecord, key: string): boolean {
+    return key === p.urlKey || (key === p.aliasKey && p.duration !== 0)
+  }
+
+  /** The participant's page changed its address, but shows the same video: remember where else to find it. */
+  noteAddress(id: string): void {
+    const p = this.engine.get(id)
+    const tab = p?.tabId != null
+      ? this.tabs.get(p.tabId)
+      : undefined
+    if (!p || !tab)
+      return
+    const key = urlKey(tab.url)
+    if (key !== p.urlKey && key !== p.aliasKey && refinesUrl(p.urlKey, key))
+      this.engine.update(id, { aliasKey: key })
   }
 
   /**
@@ -103,7 +136,9 @@ export class Bindings {
       return bound
     }
     const tab = this.tabs.get(tabId)
-    if (!tab || urlKey(tab.url) !== p.urlKey || this.tabHostsOther(tabId, id)) {
+    // The frame that had it knows best whether it still does, whatever its page's address is by now.
+    const home = p.tabId === tabId && p.frameId === frameId
+    if (!tab || !(home || this.isPageOf(p, urlKey(tab.url))) || this.tabHostsOther(tabId, id)) {
       sendToFrame(tabId, frameId, { type: 'unbind', participantId: id })
       return false
     }
@@ -151,11 +186,11 @@ export class Bindings {
     const home = p.tabId !== null
       ? this.tabs.get(p.tabId)
       : undefined
-    if (p.tabId !== null && home && urlKey(home.url) === p.urlKey)
+    if (p.tabId !== null && home && this.isPageOf(p, urlKey(home.url)))
       return [p.tabId]
     const result: number[] = []
     for (const [tabId, info] of this.tabs) {
-      if (urlKey(info.url) === p.urlKey && !this.tabHostsOther(tabId, p.id))
+      if (this.isPageOf(p, urlKey(info.url)) && !this.tabHostsOther(tabId, p.id))
         result.push(tabId)
     }
     return result
@@ -167,16 +202,35 @@ export class Bindings {
       const unloaded: Found[] = []
       for (const tabId of this.bindableTabs(p)) {
         const options: Found[] = []
+        /** What the videos that haven't loaded yet look like at best. */
+        let pending = 0
         for (const [frameId, candidates] of this.frames.get(tabId) ?? []) {
-          for (const candidate of candidates) {
+          candidates.forEach((candidate, index) => {
+            const like = likeness(candidate, index, p.place)
+            const found = {
+              tabId,
+              frameId,
+              candidate,
+              place: placeOf(candidates, index),
+              like,
+            }
             if (candidate.unloaded)
-              unloaded.push({ tabId, frameId, candidate })
-            else if (candidate.readyState >= 1 && !candidate.loadingFirstFrame && matchesDuration(candidate.duration, p.duration))
-              options.push({ tabId, frameId, candidate })
-          }
+              unloaded.push(found)
+            if (candidate.readyState < 1)
+              pending = Math.max(pending, like)
+            else if (!candidate.ad && !candidate.loadingFirstFrame && matchesDuration(candidate.duration, p.duration))
+              options.push(found)
+          })
         }
-        options.sort((a, b) => score(b.candidate) - score(a.candidate))
-        for (const { frameId, candidate } of options) {
+        options.sort((a, b) => b.like - a.like || score(b.candidate) - score(a.candidate))
+        // Videos of a page load one after another: not the first one as long as it, if another may be in its place.
+        if (options.length && options[0].like < pending) {
+          const since = this.misplaced.get(p.id) ?? Date.now()
+          this.misplaced.set(p.id, since)
+          if (Date.now() - since < PLACE_WAIT_MS)
+            continue
+        }
+        for (const { frameId, candidate, place } of options) {
           const response = (await sendToFrame(tabId, frameId, {
             type: 'bind',
             participantId: p.id,
@@ -192,11 +246,13 @@ export class Bindings {
             tabId,
             frameId,
             candidateId: candidate.id,
+            place,
             url: tab?.url ?? p.url,
             title: tab?.title || p.title,
             favIconUrl: tab?.favIconUrl ?? p.favIconUrl,
           })
           this.engine.connect(p.id, report)
+          this.misplaced.delete(p.id)
           this.note(p.id, report)
           this.host.connected()
           return
@@ -219,9 +275,13 @@ export class Bindings {
       if (now - at > LOAD_AGAIN_MS)
         this.asked.delete(id)
     }
+    // Its place alone says little while its length isn't known: its size or file must fit too.
+    const sure = ({ like }: Found) => like >= 3
+      ? like
+      : 0
     const [next] = videos
       .filter(v => !this.asked.has(v.candidate.id))
-      .sort((a, b) => score(b.candidate) - score(a.candidate))
+      .sort((a, b) => sure(b) - sure(a) || score(b.candidate) - score(a.candidate))
     if (!next)
       return
     this.asked.set(next.candidate.id, now)

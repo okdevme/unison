@@ -18,6 +18,8 @@ function participant(id: string, role: ParticipantRecord['role'], offset: number
   }
 }
 
+const page = (urlKey: string, aliasKey?: string) => ({ urlKey, aliasKey })
+
 function memory(entries: SavedOffsets = {}) {
   const saves: SavedOffsets[] = []
   let now = 0
@@ -33,9 +35,9 @@ describe('offsetMemory', () => {
       participant('f', 'follower', 30),
       participant('g', 'follower', null),
     ])
-    expect(m.get('a', 'f')).toBe(30)
-    expect(m.get('a', 'g')).toBeNull()
-    expect(m.get('b', 'f')).toBeNull()
+    expect(m.get(page('a'), page('f'))).toBe(30)
+    expect(m.get(page('a'), page('g'))).toBeNull()
+    expect(m.get(page('b'), page('f'))).toBeNull()
     expect(saves).toHaveLength(1)
   })
 
@@ -51,7 +53,7 @@ describe('offsetMemory', () => {
     session[1].offset = 31
     m.remember(session)
     expect(saves).toHaveLength(2)
-    expect(m.get('a', 'f')).toBe(31)
+    expect(m.get(page('a'), page('f'))).toBe(31)
   })
 
   it('forgets cleared pairs', () => {
@@ -60,9 +62,24 @@ describe('offsetMemory', () => {
       participant('a', 'anchor', 0),
       participant('f', 'follower', 30),
     ])
-    m.forget('a', 'f')
-    expect(m.get('a', 'f')).toBeNull()
+    m.forget(page('a'), page('f'))
+    expect(m.get(page('a'), page('f'))).toBeNull()
     expect(Object.keys(saves.at(-1)!)).toHaveLength(0)
+  })
+
+  it('knows a video by either of its addresses', () => {
+    const { m } = memory()
+    const follower = participant('f', 'follower', 30)
+    m.remember([
+      participant('a', 'anchor', 0),
+      { ...follower, aliasKey: 'f2' },
+    ])
+    expect(m.get(page('a'), page('f'))).toBe(30)
+    expect(m.get(page('a'), page('f2'))).toBe(30)
+    expect(m.get(page('a'), page('other', 'f2'))).toBe(30)
+    m.forget(page('a'), page('f', 'f2'))
+    expect(m.get(page('a'), page('f'))).toBeNull()
+    expect(m.get(page('a'), page('f2'))).toBeNull()
   })
 
   it('ignores videos without a URL key', () => {
@@ -83,8 +100,8 @@ describe('offsetMemory', () => {
       participant('f', 'follower', 30),
     ])
     expect(Object.keys(saves.at(-1)!)).toHaveLength(MAX_PAIRS)
-    expect(m.get('a', 'old0')).toBeNull()
-    expect(m.get('a', 'old1')).toBe(1)
-    expect(m.get('a', 'f')).toBe(30)
+    expect(m.get(page('a'), page('old0'))).toBeNull()
+    expect(m.get(page('a'), page('old1'))).toBe(1)
+    expect(m.get(page('a'), page('f'))).toBe(30)
   })
 })

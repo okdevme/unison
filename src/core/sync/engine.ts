@@ -73,6 +73,8 @@ interface Runtime {
   /** Paused by Unison because the timeline is outside of the video. */
   held: boolean
   interruptedSince: number | null
+  /** `PlaybackReport.resumes` of the current interruption. */
+  resumes: boolean
   /** Where the video was last sent, in its own time. */
   sentTime: number | null
   /** The hold point last sent (`ApplyCommand.holdAt`); undefined until one was sent to the connected video. */
@@ -266,13 +268,18 @@ export class SyncEngine {
   // -------------------------------------------------------------- structure
 
   /** Start a new session with an anchor. Replaces any existing session. */
-  setAnchor(record: Omit<ParticipantRecord, 'role' | 'offset'>, state: { time: number, paused: boolean }): ParticipantRecord {
+  setAnchor(record: Omit<ParticipantRecord, 'role' | 'offset'>, state: Pick<PlaybackReport, 'time' | 'paused'> & Partial<PlaybackReport>): ParticipantRecord {
     const now = this.io.now()
     this.runtime.clear()
     const anchor: ParticipantRecord = { ...record, role: 'anchor', offset: 0 }
     this.session = {
       participants: [anchor],
-      phase: state.paused ? 'paused' : 'playing',
+      // Added during its ad: it plays once that is over.
+      phase: state.interrupted && state.resumes
+        ? 'buffering'
+        : state.paused
+          ? 'paused'
+          : 'playing',
       clock: { time: state.time, wall: now, rate: 1 },
     }
     this.io.changed()
@@ -335,6 +342,7 @@ export class SyncEngine {
     r.stallSince = null
     r.mismatchSince = null
     r.interruptedSince = null
+    r.resumes = !!report?.resumes
     r.correction = 1
     r.holdAt = undefined
     this.checkStranded()
@@ -538,7 +546,8 @@ export class SyncEngine {
         this.resumeByUser(p)
       return
     }
-    if (r.last?.interrupted)
+    // A start is told once the ad before it is over, which the last report may not know yet.
+    if (r.last?.interrupted && ev.kind !== 'started')
       return
 
     const timeline = ev.time + p.offset
@@ -556,9 +565,10 @@ export class SyncEngine {
         this.alignAll(p)
         break
       case 'started':
-        if (phase !== 'playing')
+        // Alone, it played on by itself after its ad: nobody else is waited for.
+        if (phase !== 'playing' && !(phase === 'buffering' && this.active().length === 1))
           break
-        if (this.reference(p.id)?.id === p.id && !this.underway(p, ev.time, ev.at))
+        if (phase === 'buffering' || (this.reference(p.id)?.id === p.id && !this.underway(p, ev.time, ev.at)))
           this.setClock(timeline, ev.at, 'playing')
         this.captureAwaitingFollowers(ev.at)
         break
@@ -586,7 +596,10 @@ export class SyncEngine {
     const r = this.rt(id)
     if (!r.connected)
       return
+    const wasInterrupted = !!r.last?.interrupted
+    const resumed = r.resumes
     r.last = report
+    r.resumes = report.interrupted && (resumed || !!report.resumes)
     this.checkStranded()
     if (p.offset === null || p.paused)
       return
@@ -598,9 +611,18 @@ export class SyncEngine {
       r.interruptedSince ??= now
       if (phase === 'playing' && !this.interruptionExpired(r, now))
         this.enterBuffering(now, null)
+      // The ad came first when the video was played, or paused it before it could be told: everyone plays afterwards.
+      // Only as it begins: whoever pauses during the ad means it.
+      else if (phase === 'paused' && r.resumes && !resumed)
+        this.awaitAll(now, this.timelineAt(now))
       return
     }
     r.interruptedSince = null
+    // Players start the content as their ad ends, also if all were paused meanwhile.
+    if (wasInterrupted && phase === 'paused') {
+      this.align(p)
+      return
+    }
 
     const stalled = !report.paused && report.waiting
     if (!stalled)
@@ -711,6 +733,7 @@ export class SyncEngine {
         mismatchSince: null,
         held: false,
         interruptedSince: null,
+        resumes: false,
         sentTime: null,
         holdAt: undefined,
       }
@@ -845,18 +868,32 @@ export class SyncEngine {
   private enterBuffering(now: number, stalled: ParticipantRecord | null): void {
     if (this.session.phase !== 'playing')
       return
-    if (this.active().length < 2)
+    // A video alone waits for its data by itself. Its ads hold the timeline, for others that join meanwhile.
+    if (stalled && this.active().length < 2)
       return
     let time = this.timelineAt(now)
     const last = stalled && this.rt(stalled.id).last
     if (stalled && last && stalled.offset !== null)
       time = Math.min(time, last.time + stalled.offset)
+    this.awaitAll(now, time)
+  }
+
+  /** Everyone waits at `time` until all are ready, then plays. */
+  private awaitAll(now: number, time: number): void {
     this.setClock(time, now, 'buffering')
     this.alignAll()
   }
 
   private tryReleaseBarrier(now: number): void {
     const participants = this.active().filter(p => this.inRange(p, this.targetAt(p, now)!))
+    if (participants.length === 1 && this.playsAgain(participants[0])) {
+      const [p] = participants
+      const last = this.rt(p.id).last!
+      this.rt(p.id).stallSince = null
+      this.setClock(last.time + p.offset!, last.at, 'playing')
+      this.alignAll(p)
+      return
+    }
     let ready = true
     for (const p of participants) {
       const r = this.rt(p.id)
@@ -888,6 +925,13 @@ export class SyncEngine {
     for (const p of participants) this.rt(p.id).stallSince = null
     this.setClock(this.session.clock.time, now, 'playing')
     this.alignAll()
+  }
+
+  /** The video went on by itself, as players do after an ad: with nobody else to wait for, it isn't stopped for that. */
+  private playsAgain(p: ParticipantRecord): boolean {
+    const { last, lastCommandAt } = this.rt(p.id)
+    return !!last && last.at > lastCommandAt && last.readyState >= 3
+      && !last.paused && !last.interrupted && !last.waiting && !last.seeking
   }
 
   /** Start participants whose range was reached, hold those that ran out of it. */

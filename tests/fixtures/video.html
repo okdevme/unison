@@ -177,11 +177,11 @@
       // ?episodes=1: nextEpisode() loads another video into the element, with a duration of its own, as players do
       // when they play the next episode.
       if (params.has('episodes')) {
-        window.nextEpisode = async () => {
+        window.nextEpisode = async (duration = 300) => {
           const bytes = await (await fetch('/clock.webm')).arrayBuffer()
           const source = new MediaSource()
           source.addEventListener('sourceopen', () => {
-            source.duration = 300
+            source.duration = duration
             const buffer = source.addSourceBuffer('video/webm; codecs="vp9"')
             buffer.appendBuffer(bytes)
           }, { once: true })
@@ -356,8 +356,62 @@
             nativePlay.call(video).catch(() => {})
         })
       }
+      // ?preroll=4: an ad of so many seconds, as Google's IMA SDK plays them: in an element of its own over the video,
+      // with no label in the page. It pauses the video a moment after that started, and plays it again when it is over.
+      if (params.has('preroll')) {
+        const seconds = Number(params.get('preroll'))
+        video.addEventListener('playing', () => setTimeout(async () => {
+          video.pause()
+          const bytes = await (await fetch('/clock.webm')).arrayBuffer()
+          const ad = Object.assign(document.createElement('video'), { id: 'overlay', muted: true })
+          Object.assign(ad.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', background: '#000' })
+          const source = new MediaSource()
+          source.addEventListener('sourceopen', () => {
+            const buffer = source.addSourceBuffer('video/webm; codecs="vp9"')
+            buffer.appendWindowEnd = seconds
+            buffer.addEventListener('updateend', () => source.endOfStream(), { once: true })
+            buffer.appendBuffer(bytes)
+          }, { once: true })
+          ad.src = URL.createObjectURL(source)
+          ad.addEventListener('ended', () => {
+            ad.remove()
+            video.play().catch(() => {})
+          }, { once: true })
+          setTimeout(() => {
+            document.getElementById('player').append(ad)
+            ad.play().catch(() => {})
+          }, 400)
+        }, 500), { once: true })
+      }
+      // ?rewrite=1: the page completes its address once the video plays (archive.org).
+      if (params.has('rewrite')) {
+        video.addEventListener('play', () => {
+          const url = new URL(location.href)
+          url.searchParams.set('file', 'clock.webm')
+          history.replaceState(null, '', url)
+          // And loads it again, by another address of it.
+          if (params.get('rewrite') === 'load') {
+            setTimeout(() => {
+              video.src = '/clock.webm?again=1'
+              video.play().catch(() => {})
+            }, 300)
+          }
+        }, { once: true })
+      }
+      // ?twin=1: a second, smaller video as long as the first one.
+      if (params.has('twin')) {
+        const twin = Object.assign(document.createElement('video'), { id: 'twin', src: '/clock.webm', width: 480, height: 270, muted: true, preload: 'auto' })
+        document.body.append(twin)
+      }
+      // ?shadow=1500: the player comes into the page only so many milliseconds later, in a shadow root (archive.org, VK).
+      if (params.has('shadow')) {
+        const player = document.getElementById('player')
+        player.remove()
+        const host = document.body.appendChild(document.createElement('fixture-player'))
+        setTimeout(() => host.attachShadow({ mode: 'open' }).append(player), Number(params.get('shadow')))
+      }
       // ?endless=1: a stream made to look live, with an endless duration (Hulu, Disney+); the page's timeline tells the
-      // length.
+      // length. ?endless=percent: it tells percents only.
       if (params.has('endless')) {
         video.removeAttribute('src')
         video.load()
@@ -374,7 +428,7 @@
             source.duration = Infinity
             const buffer = source.addSourceBuffer('video/webm; codecs="vp9"')
             buffer.addEventListener('updateend', () => {
-              timeline.setAttribute('aria-valuemax', String(Math.floor(buffer.buffered.end(0))))
+              timeline.setAttribute('aria-valuemax', params.get('endless') === 'percent' ? '100' : String(Math.floor(buffer.buffered.end(0))))
               source.setLiveSeekableRange(0, buffer.buffered.end(0))
             }, { once: true })
             buffer.appendBuffer(bytes)
