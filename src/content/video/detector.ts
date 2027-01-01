@@ -20,8 +20,11 @@ const shadowRoots = new Set<ShadowRoot>()
 /** Those a video was seen in, whose media events are listened to: they don't leave a shadow root. */
 const watched = new WeakSet<ShadowRoot>()
 
-/** Deep scans look at every element of the page: at most one part in this many of its time goes into them. */
-const DEEP_SCAN_SHARE = 500
+/**
+ * Deep scans look at every element of the page, which takes 0.3 to 1 ms on YouTube, VK and archive.org: done with every
+ * scan, unless they are slow (at most 1 % of the page's time), but never further apart than this, ms.
+ */
+const MAX_DEEP_SCAN_GAP = 3000
 
 /** Known roots are looked through again too: players fill theirs late (archive.org, VK). */
 function deepScanShadowRoots(root: Document | ShadowRoot): void {
@@ -49,7 +52,7 @@ export function findVideos({ deep = false, onShadowRoot }: FindOptions = {}): HT
   if (deep || start >= nextDeepScan) {
     deepScanShadowRoots(document)
     const end = performance.now()
-    nextDeepScan = end + (end - start) * DEEP_SCAN_SHARE
+    nextDeepScan = end + Math.min(MAX_DEEP_SCAN_GAP, (end - start) * 100)
   }
   const videos = [
     ...document.getElementsByTagName('video'),

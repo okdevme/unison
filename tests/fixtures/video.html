@@ -398,6 +398,27 @@
           }
         }, { once: true })
       }
+      // ?remembers=seconds: a page that loads its video late, puts it where it was left the last time and plays it (VK,
+      // Yahoo).
+      if (params.has('remembers')) {
+        video.removeAttribute('src')
+        video.load()
+        window.loadVideo = () => {
+          video.src = '/clock.webm'
+          video.addEventListener('loadedmetadata', () => (video.currentTime = Number(params.get('remembers'))), { once: true })
+          video.addEventListener('seeked', () => setTimeout(() => video.play(), 600), { once: true })
+        }
+      }
+      // ?hides=1: a page that pauses its video as its tab is hidden and plays it when shown (VK, Rutube, Yahoo). Tabs of
+      // tests are never hidden: switchTab(hidden) does what the browser would.
+      if (params.has('hides')) {
+        let hidden = false
+        document.addEventListener('visibilitychange', () => hidden ? video.pause() : video.play().catch(() => {}))
+        window.switchTab = (to) => {
+          hidden = to
+          document.dispatchEvent(new Event('visibilitychange'))
+        }
+      }
       // ?twin=1: a second, smaller video as long as the first one.
       if (params.has('twin')) {
         const twin = Object.assign(document.createElement('video'), { id: 'twin', src: '/clock.webm', width: 480, height: 270, muted: true, preload: 'auto' })

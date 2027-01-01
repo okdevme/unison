@@ -81,6 +81,8 @@ export interface UserEvent {
   at: number
   time: number
   rate: number
+  /** The page's or the browser's own doing, as the tab is hidden or was just shown (`src/content/video/hidden-tab.ts`). */
+  byTab?: boolean
 }
 
 /** Instruction for a content script to bring its video to a state. */

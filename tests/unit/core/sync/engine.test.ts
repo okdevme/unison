@@ -1215,6 +1215,71 @@ describe('long interruptions', () => {
   })
 })
 
+describe('pages that pause their video with their tab', () => {
+  const event = (kind: 'pause' | 'play', time: number, byTab: boolean) => ({
+    kind,
+    at: now,
+    time,
+    rate: 1,
+    byTab,
+  })
+
+  it('are played again when left, without stopping the others', () => {
+    const e = syncedPair()
+    e.play()
+    now += 1000
+    sent.length = 0
+    e.onEvent('a', event('pause', 101, true))
+    expect(e.phase).toBe('playing')
+    expect(last('a')).toMatchObject({ time: 101, paused: false })
+    expect(last('f')).toBeUndefined()
+    // The user's own, as ever.
+    e.onEvent('a', event('pause', 101, false))
+    expect(e.phase).toBe('paused')
+  })
+
+  it('are asked again a while later if they refuse', () => {
+    const e = syncedPair()
+    e.play()
+    now += 1000
+    sent.length = 0
+    e.onEvent('f', event('pause', 71, true))
+    expect(sent).toHaveLength(1)
+    now += 60
+    e.onEvent('f', event('pause', 71, true))
+    for (let i = 0; i < 7; i++) {
+      now += 200
+      e.onReport('a', report({ time: 101.06 + (i + 1) * 0.2, paused: false }))
+      e.onReport('f', report({ time: 71, paused: true }))
+    }
+    expect(sent).toHaveLength(1)
+    now += 200
+    e.onReport('f', report({ time: 71, paused: true }))
+    expect(sent).toHaveLength(2)
+    expect(last('f')).toMatchObject({ paused: false })
+    expect(e.phase).toBe('playing')
+  })
+
+  it('stay paused when looked at', () => {
+    const e = syncedPair()
+    e.onEvent('f', event('play', 70, true))
+    expect(e.phase).toBe('paused')
+    expect(last('f')).toMatchObject({ time: 70, paused: true })
+    e.onEvent('f', event('play', 70, false))
+    expect(e.phase).toBe('playing')
+  })
+
+  it('do as they like while their video is the only one', () => {
+    const e = makeEngine()
+    e.setAnchor(record('a'), { time: 50, paused: false })
+    e.connect('a', report({ time: 50, paused: false }), { align: false })
+    e.onEvent('a', event('pause', 50, true))
+    expect(e.phase).toBe('paused')
+    e.onEvent('a', event('play', 50, true))
+    expect(e.phase).toBe('playing')
+  })
+})
+
 describe('joining', () => {
   it('play on a lagging video while the timeline runs only aligns that video', () => {
     const e = syncedPair()

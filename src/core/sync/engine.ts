@@ -552,6 +552,18 @@ export class SyncEngine {
 
     const timeline = ev.time + p.offset
     const phase = this.session.phase
+    // Videos play on in hidden tabs, and a paused timeline isn't started by looking at one. A video alone does as its
+    // page likes.
+    if (ev.byTab && this.session.participants.length > 1
+      && ((ev.kind === 'pause' && phase !== 'paused') || (ev.kind === 'play' && phase === 'paused'))) {
+      // Played again where it is: Chrome pauses a video sent elsewhere in a hidden tab once more. One that refuses at
+      // once is asked again by the reports, at their pace.
+      if (ev.kind === 'play')
+        this.align(p)
+      else if (this.io.now() - r.lastCommandAt > SYNC.mismatchGraceMs)
+        this.align(p, { seekThreshold: SYNC.hardDrift })
+      return
+    }
     switch (ev.kind) {
       case 'play':
         r.stallSince = null

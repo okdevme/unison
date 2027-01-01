@@ -2,6 +2,7 @@ import type { Resume } from './reload'
 import type { ApplyCommand, PlaybackReport, UserEvent, UserEventKind } from '@/core/types'
 import { AD_MAX_DURATION, matchesDuration } from '@/core/sync/candidates'
 import { PlaybackClock } from '@/core/timing/playback-clock'
+import { HiddenTab } from './hidden-tab'
 import { HoldPoint } from './hold'
 import { Interruptions, inUnisonPlayer } from './interruptions'
 import { Media } from './media'
@@ -19,6 +20,8 @@ const REPORT_INTERVAL_MS = 500
 /** A player is settled once it has had its data and done nothing for this long, ms. */
 const QUIET_MS = 600
 const SETTLE_CHECK_MS = 200
+/** The same for a player that has just loaded its video for the first time: some begin to play only then, ms. */
+const START_UP_QUIET_MS = 1500
 /** Players stop settling after this, whatever they do, ms. */
 const MAX_SETTLE_MS = 20_000
 /** A seek that has loaded nothing for this long is kicked, ms. */
@@ -120,6 +123,7 @@ export class VideoController {
   /** The video has played since it was bound, not only ads. */
   private started = false
   private readonly navigation: Navigation
+  private readonly tab: HiddenTab
   private settleTimer: ReturnType<typeof setTimeout> | null = null
   /** The element dropped its media: what it loads next may be another video. */
   private reloaded = false
@@ -128,6 +132,13 @@ export class VideoController {
    * commands meanwhile move.
    */
   private reloading: Resume | null = null
+  /**
+   * The video was bound before it had loaded anything: once it has, its player puts it where it likes (where it was left
+   * the last time, the start) and may play it.
+   */
+  private startingUp: boolean
+  /** Where Unison wants it meanwhile. */
+  private wanted: Resume | null = null
   private sample = {
     time: 0,
     at: 0,
@@ -166,6 +177,7 @@ export class VideoController {
     // A video bound during its ad waits below it to play.
     if (video.paused && !(ad && this.interruptions.playing))
       this.stoppedAt = Date.now()
+    this.startingUp = video.readyState < 1 && !this.media.adapter
     const duration = this.media.duration
     this.expectedDuration = Number.isFinite(duration)
       ? duration
@@ -175,6 +187,10 @@ export class VideoController {
     this.loops = video.loop
     video.loop = false
     const signal = this.abort.signal
+    this.tab = new HiddenTab(video, () => {
+      this.expect.pause = Date.now() + EXPECT_MS
+      this.play()
+    }, signal)
     const on = (type: string, fn: () => void) => video.addEventListener(type, fn, { signal })
     on('play', () => this.onPlay())
     on('playing', () => this.onPlaying())
@@ -227,8 +243,10 @@ export class VideoController {
       'loadedmetadata',
     ]) {
       on(type, () => {
-        if (type === 'loadedmetadata')
+        if (type === 'loadedmetadata') {
           this.navigation.onLoaded()
+          this.startUp()
+        }
         if (type === 'durationchange' || type === 'loadedmetadata')
           this.learnDuration()
         if (this.settling)
@@ -336,6 +354,8 @@ export class VideoController {
     if (this.interrupted())
       return
     const now = Date.now()
+    if (this.startingUp)
+      this.want(cmd)
     if (cmd.baseRate !== undefined)
       this.rate.base = cmd.baseRate
     if (cmd.rate !== undefined)
@@ -445,6 +465,46 @@ export class VideoController {
     return loaded
   }
 
+  private want(cmd: ApplyCommand): void {
+    if (this.wanted) {
+      redirect(this.wanted, cmd)
+    }
+    else if (cmd.time !== undefined && cmd.paused !== undefined) {
+      const { time, at, paused, rate = this.video.playbackRate } = cmd
+      this.wanted = { time, at, paused, rate }
+    }
+  }
+
+  /** Whether the player is still putting its video where it likes, which Unison puts right afterwards. */
+  private startsUp(): boolean {
+    // The user does something.
+    if (this.lastPressAt)
+      this.startingUp = false
+    return this.startingUp && !!this.wanted
+  }
+
+  /** The video has loaded for the first time. */
+  private startUp(): void {
+    if (this.startsUp())
+      this.startSettling(this.wanted!.paused, true)
+    else this.startingUp = false
+  }
+
+  /** The player is done: the video goes where Unison wants it. Returns whether it has to. */
+  private endStartUp(): boolean {
+    const { time, at, paused, rate } = this.wanted!
+    this.startingUp = false
+    const before = this.settling?.lastEventAt
+    this.apply({
+      at,
+      time,
+      paused,
+      rate,
+      seekThreshold: paused ? 0.1 : MIN_USER_SEEK,
+    })
+    return this.settling?.lastEventAt !== before
+  }
+
   private playsOn(): boolean {
     const v = this.video
     return !this.abort.signal.aborted && !v.paused && !v.seeking && !this.media.seeking
@@ -535,6 +595,7 @@ export class VideoController {
 
   private play(): void {
     this.expect.play = Date.now() + EXPECT_MS
+    this.tab.onCommand()
     if (this.media.adapter)
       setTimeout(() => this.checkBlocked(), BLOCKED_CHECK_MS)
     this.media.play().then(
@@ -610,6 +671,7 @@ export class VideoController {
       at: report.at,
       time: report.time,
       rate: report.rate,
+      byTab: (kind === 'play' || kind === 'pause') && this.tab.causes(kind, this.lastPressAt),
     }, report)
     this.lastReportAt = report.at
   }
@@ -702,7 +764,7 @@ export class VideoController {
     const pressed = this.lastPressAt > s.since
     const restoring = s.ours && s.ownSeek && Date.now() - s.seekedAt < RESTORE_MS
     const echo = this.selfWilled && s.ours && Date.now() - s.commandAt < COMMAND_ECHO_MS
-    const own = paused === s.paused || this.busy() || restoring
+    const own = paused === s.paused || this.busy() || restoring || this.startsUp()
     if (!pressed && (own || echo)) {
       if (own)
         this.selfWilled = true
@@ -746,8 +808,13 @@ export class VideoController {
       }
       return this.scheduleSettling()
     }
-    if (now - s.lastEventAt < QUIET_MS)
+    if (now - s.lastEventAt < (this.startsUp()
+      ? START_UP_QUIET_MS
+      : QUIET_MS)) {
       return this.scheduleSettling()
+    }
+    if (this.startsUp() && this.endStartUp())
+      return
     // Refused by the autoplay policy: shown as such, not taken for the page's doing.
     if (v.paused === s.paused || (this.blocked && v.paused)) {
       this.endSettling()
@@ -915,7 +982,7 @@ export class VideoController {
       rate: this.video.playbackRate,
     }
     const settling = this.settling
-    if (internal || jump < MIN_USER_SEEK) {
+    if (internal || jump < MIN_USER_SEEK || this.startsUp()) {
       if (settling) {
         settling.lastEventAt = Date.now()
         settling.ownSeek ||= !internal
