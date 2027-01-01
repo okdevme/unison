@@ -409,6 +409,16 @@
           video.addEventListener('seeked', () => setTimeout(() => video.play(), 600), { once: true })
         }
       }
+      // ?restores=seconds: a page that, once reloaded, puts its video where it was left the last time twice, and plays it
+      // (BitChute).
+      if (params.has('restores')) {
+        if (sessionStorage.getItem('left')) {
+          const restore = () => (video.currentTime = Number(params.get('restores')))
+          video.addEventListener('loadedmetadata', () => [300, 1500].forEach(ms => setTimeout(restore, ms)), { once: true })
+          video.addEventListener('loadedmetadata', () => setTimeout(() => video.play(), 2000), { once: true })
+        }
+        sessionStorage.setItem('left', '1')
+      }
       // ?hides=1: a page that pauses its video as its tab is hidden and plays it when shown (VK, Rutube, Yahoo). Tabs of
       // tests are never hidden: switchTab(hidden) does what the browser would.
       if (params.has('hides')) {

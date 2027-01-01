@@ -403,3 +403,19 @@ test('a video added before it has loaded goes where the others are, not where it
   await expect.poll(() => video.paused(a)).toBe(false)
   await expectInSync(a, b, 0)
 })
+
+test('a reloaded page that puts its video where it was left doesn\'t move the others', async ({ context, driver }) => {
+  const { a, b } = await pair(context, driver, '&restores=45')
+  await video.seek(a, 20)
+  await expect.poll(() => video.time(b)).toBeCloseTo(20, 0)
+  // Nothing may be evaluated in the page from here on: that counts as the user's gesture.
+  await b.reload()
+  await expect.poll(async () => (await driver.state())?.participants.every(p => p.status === 'synced')).toBe(true)
+  for (let i = 0; i < 20; i++) {
+    await new Promise(r => setTimeout(r, 200))
+    expect((await driver.state())?.phase).toBe('paused')
+    expect(await video.time(a)).toBeCloseTo(20, 0)
+  }
+  expect(await video.time(b)).toBeCloseTo(20, 0)
+  expect(await video.paused(b)).toBe(true)
+})
