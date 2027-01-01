@@ -22,7 +22,10 @@ where the video was (Disney's clock lags). Commands pause before they seek (Hulu
   pauses the video instead, so those are only played again. Some pages pause their video themselves (Yahoo every 2 s
   while muted, The Independent 60 ms after each play, until the third). Such a pause is sent as `UserEvent.byTab`, and the
   engine plays only that video again, where it is: a seek in a hidden tab makes Chrome pause it once more. Pauses at
-  other times count as the user's (media keys, picture-in-picture), as do those of a page that refuses 5 times in a row.
+  other times count as the user's (media keys, picture-in-picture), as do those of a page that refuses 5 times in a row,
+  each time at once (60 to 200 ms). Timers of hidden tabs run once a second, so watchers pause about 1000 ms after each
+  play: counting those too paused everyone now and then. Media keys don't reach muted videos: once a page pauses one
+  within 3.5 s of its tab being left, it is the page that does so until the tab is shown (Yahoo, every 1 to 4 s).
 - **Starting up** (`start-up.ts`): players put a video they load where it was left the last time, and some play it
   (VK, Yahoo; BitChute three times in 4 s). For videos bound before they loaded anything, and for 10 s in pages nobody
   touched (`userActivation`, new after a reload), that isn't the user's: Unison puts it right afterwards. Until then

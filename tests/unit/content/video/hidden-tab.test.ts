@@ -73,6 +73,7 @@ beforeEach(() => {
 
 afterEach(() => {
   abort.abort()
+  vi.unstubAllEnvs()
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })
@@ -110,6 +111,40 @@ describe('a pause in a hidden tab', () => {
     tab.onCommand()
     vi.advanceTimersByTime(60)
     expect(tab.causes('pause', 0)).toBe(false)
+  })
+
+  it.each(['chrome', 'firefox'])('is the page\'s for a muted video shortly after its tab is left, and from then on (%s)', (browser) => {
+    vi.stubEnv('CHROME', (browser === 'chrome') as never)
+    const { tab } = make()
+    vi.advanceTimersByTime(5000)
+    hide()
+    vi.advanceTimersByTime(2200)
+    expect(tab.causes('pause', 0)).toBe(true)
+    // Yahoo looks at it every 2 s, or whenever timers of a hidden tab run.
+    for (const ms of [1000, 2000, 3000, 4000, 5000]) {
+      tab.onCommand()
+      vi.advanceTimersByTime(ms)
+      expect(tab.causes('pause', 0)).toBe(true)
+    }
+    // Its page left it alone this time: paused in Firefox's picture-in-picture window, which it doesn't tell of.
+    hide(false)
+    vi.advanceTimersByTime(5000)
+    hide()
+    vi.advanceTimersByTime(4000)
+    expect(tab.causes('pause', 0)).toBe(false)
+  })
+
+  it('is never believed of a page that only looks at its video now and then, which plays in between', () => {
+    clicked = false
+    const { tab } = make()
+    hide()
+    vi.advanceTimersByTime(5000)
+    for (let i = 0; i < 20; i++) {
+      tab.onCommand()
+      // Timers of hidden tabs run once a second.
+      vi.advanceTimersByTime(990)
+      expect(tab.causes('pause', 0)).toBe(true)
+    }
   })
 
   it('may come a little later in a page seen pausing its video as it was left', () => {

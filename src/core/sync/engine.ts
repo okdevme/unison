@@ -77,6 +77,8 @@ interface Runtime {
   resumes: boolean
   /** Connected during an ad: it is still to be sent where the others are. */
   joining: boolean
+  /** When it was last played again as its page or browser had paused it because of its tab. */
+  replayedAt: number
   /** Where the video was last sent, in its own time. */
   sentTime: number | null
   /** The hold point last sent (`ApplyCommand.holdAt`); undefined until one was sent to the connected video. */
@@ -558,12 +560,17 @@ export class SyncEngine {
     // page likes.
     if (ev.byTab && this.session.participants.length > 1
       && ((ev.kind === 'pause' && phase !== 'paused') || (ev.kind === 'play' && phase === 'paused'))) {
-      // Played again where it is: Chrome pauses a video sent elsewhere in a hidden tab once more. One that refuses at
-      // once is asked again by the reports, at their pace.
-      if (ev.kind === 'play')
+      if (ev.kind === 'play') {
         this.align(p)
-      else if (this.io.now() - r.lastCommandAt > SYNC.mismatchGraceMs)
+        return
+      }
+      // Played again where it is: a video sent elsewhere in a hidden tab is paused once more, by Chrome or its page. One
+      // that refuses even so is asked again by the reports, at their pace.
+      const now = this.io.now()
+      if (now - r.replayedAt > SYNC.mismatchGraceMs) {
+        r.replayedAt = now
         this.align(p, { seekThreshold: SYNC.hardDrift })
+      }
       return
     }
     // Played or paused where its player put it: everyone stays where they are, and it joins them there.
@@ -758,6 +765,7 @@ export class SyncEngine {
         interruptedSince: null,
         resumes: false,
         joining: false,
+        replayedAt: 0,
         sentTime: null,
         holdAt: undefined,
       }

@@ -2,9 +2,13 @@ import type { UserEventKind } from '@/core/types'
 
 /** Pages that pause their video when their tab is hidden do so within tens of ms, as those that play it when shown, ms. */
 const SWITCH_MS = 500
-/** Players that don't want to play in a hidden tab pause again this soon after they were played (60 to 200 ms), ms. */
+/** Some only look at muted ones, every 2 s (Yahoo), and timers of hidden tabs may come another second later, ms. */
+const LOOK_MS = 3500
+/** Players that don't want to play in a hidden tab pause again this soon after they were played, ms. */
 const REFUSAL_MS = 1000
-/** The same for a page that paused its video as it was hidden: some look again every now and then (Yahoo, every 2 s). */
+/** Most of them do so at once (60 to 200 ms), others look once a second, and the video plays in between, ms. */
+const AT_ONCE_MS = 300
+/** The same for a page that paused its video as it was hidden: some look again every now and then. */
 const WATCHED_REFUSAL_MS = 2500
 /** A player that refuses this often in a row, each time at once, is believed. */
 const MAX_REFUSALS = 5
@@ -35,6 +39,7 @@ export class HiddenTab {
     document.addEventListener('visibilitychange', () => {
       this.switchedAt = Date.now()
       this.refusals = 0
+      this.watched = false
       this.keepPlaying()
     }, { capture: true, signal })
     for (const type of ['playing', 'volumechange'])
@@ -57,17 +62,20 @@ export class HiddenTab {
     // Presses before belong to the switch (Ctrl+Tab).
     if (lastPressAt > this.switchedAt)
       return false
-    if (now - this.switchedAt < SWITCH_MS) {
-      this.watched ||= kind === 'pause' && document.hidden && this.heard
+    const left = kind === 'pause' && document.hidden
+    const silent = left && this.video.muted && !this.inPicture
+    if (now - this.switchedAt < (silent ? LOOK_MS : SWITCH_MS)) {
+      // Otherwise it may have been Chrome.
+      this.watched ||= left && (this.heard || !import.meta.env.CHROME)
       return true
     }
-    if (kind !== 'pause' || !document.hidden || this.inPicture)
+    if (!left || this.inPicture)
       return false
     const refused = now - this.playedAt < (this.watched ? WATCHED_REFUSAL_MS : REFUSAL_MS)
-    this.refusals = now - this.playedAt < REFUSAL_MS
+    this.refusals = now - this.playedAt < AT_ONCE_MS
       ? this.refusals + 1
       : 0
-    return (refused || (import.meta.env.CHROME && !this.heard)) && this.refusals <= MAX_REFUSALS
+    return (refused || (silent && this.watched) || (import.meta.env.CHROME && !this.heard)) && this.refusals <= MAX_REFUSALS
   }
 
   /** Firefox doesn't tell of its picture-in-picture window. */

@@ -1238,6 +1238,28 @@ describe('pages that pause their video with their tab', () => {
     expect(e.phase).toBe('paused')
   })
 
+  it('are played again at once after any other command, as waiting would take a seek, which gets them paused', () => {
+    const e = syncedPair()
+    e.play()
+    now += 5000
+    // Its speed is corrected, and it is paused just then.
+    e.onReport('a', report({ time: 105, paused: false }))
+    e.onReport('f', report({ time: 74.8, paused: false }))
+    expect(last('f')!.rate).toBeGreaterThan(1)
+    now += 300
+    sent.length = 0
+    e.onEvent('f', event('pause', 75.1, true))
+    expect(last('f')).toMatchObject({ paused: false })
+
+    // Sent elsewhere, and paused for it.
+    now += 5000
+    e.seek(200)
+    now += 40
+    sent.length = 0
+    e.onEvent('f', event('pause', 170, true))
+    expect(last('f')).toMatchObject({ paused: false })
+  })
+
   it('are asked again a while later if they refuse', () => {
     const e = syncedPair()
     e.play()
