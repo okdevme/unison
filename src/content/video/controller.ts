@@ -312,6 +312,7 @@ export class VideoController {
           : 0,
       interrupted: this.interrupted(),
       resumes: this.resumes,
+      strayed: this.startUp.moved,
       blocked: this.blocked,
       ended: v.ended,
       rateLocked: this.rate.locked,
@@ -374,6 +375,7 @@ export class VideoController {
       acted = true
     }
     if (cmd.time !== undefined) {
+      this.startUp.moved = false
       const rate = cmd.rate ?? v.playbackRate
       let target = cmd.paused === false
         ? cmd.time + ((now - cmd.at) / 1000) * rate
@@ -470,13 +472,16 @@ export class VideoController {
 
   /**
    * The player put the video elsewhere on its own (`StartUp`): back to where Unison wants it. Returns whether it has to
-   * be moved. While it plays, the engine sees to that.
+   * be moved. While it plays, the engine sees to that, which knows where the others are by now.
    */
   private putBack(): boolean {
     const { wanted, moved } = this.startUp
-    this.startUp.moved = false
-    if (!moved || !wanted?.paused || Math.abs(this.media.time - wanted.time) <= PUT_BACK_MIN)
+    if (!moved || !wanted?.paused)
       return false
+    if (Math.abs(this.media.time - wanted.time) <= PUT_BACK_MIN) {
+      this.startUp.moved = false
+      return false
+    }
     this.apply({ ...wanted, seekThreshold: PUT_BACK_MIN })
     return true
   }
@@ -974,6 +979,7 @@ export class VideoController {
       return this.sendReport()
     }
     // The player settles at the new position, in the play state it had.
+    this.startUp.moved = false
     this.startSettling(this.intendedPaused(), false)
     this.emit('seek')
   }

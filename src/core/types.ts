@@ -61,6 +61,8 @@ export interface PlaybackReport {
   interrupted: boolean
   /** While interrupted: the content is meant to play once that is over, nobody paused it. */
   resumes?: boolean
+  /** The player put the video elsewhere on its own as it started up (`StartUp`), and Unison hasn't put it right yet. */
+  strayed?: boolean
   /** Last play() attempt was rejected by the autoplay policy. */
   blocked: boolean
   ended: boolean

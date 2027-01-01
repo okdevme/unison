@@ -25,7 +25,8 @@ where the video was (Disney's clock lags). Commands pause before they seek (Hulu
   other times count as the user's (media keys, picture-in-picture), as do those of a page that refuses 5 times in a row.
 - **Starting up** (`start-up.ts`): players put a video they load where it was left the last time, and some play it
   (VK, Yahoo; BitChute three times in 4 s). For videos bound before they loaded anything, and for 10 s in pages nobody
-  touched (`userActivation`, new after a reload), that isn't the user's: Unison puts it right afterwards.
+  touched (`userActivation`, new after a reload), that isn't the user's: Unison puts it right afterwards. Until then
+  the reports are `strayed`: the main video's position drives the timeline, and would take everyone along.
 - **Another address** (`navigation.ts`): archive.org completes its address once its video plays, and loads the same file from
   another path; others keep a video in a corner while the user looks around. The hub asks the frame (`navigated`): the
   video stays bound unless its element goes away, is hidden or loads another file. `aliasKey` remembers the other address.

@@ -442,3 +442,39 @@ test('a reloaded page that puts its video where it was left doesn\'t move the ot
   expect(await video.time(b)).toBeCloseTo(20, 0)
   expect(await video.paused(b)).toBe(true)
 })
+
+for (const role of ['main', 'synced'] as const) {
+  // Where it was left the last time, or the start.
+  for (const place of [70, 0]) {
+    test(`a reloaded page that puts its video at ${place} s while all play doesn't take the others along, as the ${role} video`, async ({ context, driver }) => {
+      const a = await openVideo(context, 'main', role === 'main'
+        ? `&restores=${place}`
+        : '')
+      const b = await openVideo(context, 'second', role === 'main'
+        ? ''
+        : `&restores=${place}`)
+      await driver.add(a)
+      const follower = await driver.add(b)
+      await driver.send({ type: 'set-offset', participantId: follower, offset: 0 })
+      await expect.poll(async () => (await driver.state())?.participants.find(p => p.id === follower)?.offset).toBe(0)
+      await driver.send({ type: 'seek', time: 20 })
+      await driver.send({ type: 'play' })
+      await expectInSync(a, b, 0)
+      const [reloaded, other] = role === 'main'
+        ? [a, b]
+        : [b, a]
+      // Nothing may be evaluated in the page from here on: that counts as the user's gesture.
+      await reloaded.reload()
+      // It goes elsewhere twice, 1.5 s after it has loaded the last time.
+      for (let i = 0; i < 25; i++) {
+        await new Promise(r => setTimeout(r, 200))
+        const time = await video.time(other)
+        expect(time).toBeGreaterThan(19)
+        expect(time).toBeLessThan(40)
+      }
+      await expect.poll(async () => (await driver.state())?.participants.every(p => p.status === 'synced')).toBe(true)
+      await expectInSync(a, b, 0)
+      expect((await driver.state())?.phase).toBe('playing')
+    })
+  }
+}

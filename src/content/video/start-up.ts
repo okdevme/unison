@@ -22,7 +22,7 @@ export class StartUp {
   loading: boolean
   /** Where Unison wants the video. */
   wanted: Resume | null = null
-  /** The player has put the video elsewhere since Unison last put it right. */
+  /** The player has put the video elsewhere since Unison, or the user, last moved it (`PlaybackReport.strayed`). */
   moved = false
   private until = Date.now() + UNTOUCHED_MS
 

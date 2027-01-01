@@ -550,7 +550,6 @@ export class SyncEngine {
     if (r.last?.interrupted && ev.kind !== 'started')
       return
 
-    const timeline = ev.time + p.offset
     const phase = this.session.phase
     // Videos play on in hidden tabs, and a paused timeline isn't started by looking at one. A video alone does as its
     // page likes.
@@ -564,6 +563,14 @@ export class SyncEngine {
         this.align(p, { seekThreshold: SYNC.hardDrift })
       return
     }
+    // Played or paused where its player put it: everyone stays where they are, and it joins them there.
+    const strayed = ev.kind !== 'seek' && this.strayed(p)
+    const timeline = strayed
+      ? this.timelineAt(ev.at)
+      : ev.time + p.offset
+    const settled = strayed
+      ? undefined
+      : p
     switch (ev.kind) {
       case 'play':
         r.stallSince = null
@@ -574,7 +581,7 @@ export class SyncEngine {
           break
         }
         this.setClock(timeline, ev.at, 'playing')
-        this.alignAll(p)
+        this.alignAll(settled)
         break
       case 'started':
         // Alone, it played on by itself after its ad: nobody else is waited for.
@@ -587,7 +594,7 @@ export class SyncEngine {
       case 'pause':
         r.stallSince = null
         this.setClock(timeline, ev.at, 'paused')
-        this.alignAll(p)
+        this.alignAll(settled)
         break
       case 'seek':
         r.stallSince = null
@@ -779,10 +786,16 @@ export class SyncEngine {
       const last = r.last
       if (p.offset === null || p.paused || !r.connected || !last)
         return false
-      if (last.interrupted || last.blocked || (last.paused && p.id !== playingId))
+      if (last.interrupted || last.blocked || (last.paused && p.id !== playingId) || this.strayed(p))
         return false
       return this.inRange(p, this.targetAt(p, now)!)
     })
+  }
+
+  /** The video is where its player put it as it started up (`PlaybackReport.strayed`): the others don't go there. */
+  private strayed(p: ParticipantRecord): boolean {
+    const { last } = this.rt(p.id)
+    return !!last?.strayed && Math.abs(last.time - this.targetAt(p, last.at)!) > SYNC.hardDrift
   }
 
   private interruptionExpired(r: Runtime, now: number): boolean {
@@ -885,7 +898,7 @@ export class SyncEngine {
       return
     let time = this.timelineAt(now)
     const last = stalled && this.rt(stalled.id).last
-    if (stalled && last && stalled.offset !== null)
+    if (stalled && last && stalled.offset !== null && !this.strayed(stalled))
       time = Math.min(time, last.time + stalled.offset)
     this.awaitAll(now, time)
   }
@@ -942,7 +955,7 @@ export class SyncEngine {
   /** The video went on by itself, as players do after an ad: with nobody else to wait for, it isn't stopped for that. */
   private playsAgain(p: ParticipantRecord): boolean {
     const { last, lastCommandAt } = this.rt(p.id)
-    return !!last && last.at > lastCommandAt && last.readyState >= 3
+    return !!last && last.at > lastCommandAt && last.readyState >= 3 && !this.strayed(p)
       && !last.paused && !last.interrupted && !last.waiting && !last.seeking
   }
 
