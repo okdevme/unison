@@ -133,6 +133,32 @@ describe('finding a video again', () => {
     expect(await bound()).toBe('first')
   })
 
+  it('has the one that was there loaded first, of several its page leaves unloaded', async () => {
+    const lazy = { readyState: 0, duration: 0, unloaded: true }
+    const videos = [
+      candidate('first', lazy),
+      candidate('second', { ...lazy, width: 480, height: 270 }),
+      candidate('third', lazy),
+    ]
+    const loads = () => sent.flatMap(m => m.type === 'load'
+      ? [m.candidateId]
+      : [])
+    const { engine, bound } = make(videos)
+    engine.update('a', {
+      place: placeOf(videos, 1),
+    })
+    expect(await bound()).toBeNull()
+    expect(loads()).toEqual(['second'])
+    // Also while another one as long as it has loaded already.
+    videos[0] = candidate('first')
+    const again = make(videos)
+    again.engine.update('a', {
+      place: placeOf(videos, 1),
+    })
+    expect(await again.bound()).toBeNull()
+    expect(loads()).toEqual(['second'])
+  })
+
   it('takes no ad for it', async () => {
     const { bound } = make([
       candidate('ad', { duration: 15, ad: true }),

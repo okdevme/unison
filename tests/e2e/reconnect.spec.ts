@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from '@playwright/test'
 import type { PictureCanvas } from '@/player/pictures/picture'
-import { expect, FIXTURE, openVideo, test } from './helpers'
+import { expect, expectInSync, FIXTURE, openVideo, test, video } from './helpers'
 
 /** A page with a video like Blind Wave's: in a frame of another site, loaded only once played, from a server with CORS. */
 async function openEmbed(context: BrowserContext, query = '') {
@@ -129,6 +129,84 @@ test('a frame that hangs as its tab reloads leaves no video behind', async ({ co
   expect(await listed()).toHaveLength(1)
 })
 
+test('of several equally long videos their page loads only once played, the same one is found after a reload', async ({ context, driver }) => {
+  const page = await context.newPage()
+  await page.goto(`${FIXTURE}?name=main&twin=1&lazy=1`)
+  await driver.subscribe(page)
+  await expect.poll(async () => (await driver.state())?.activeTab?.candidates.length).toBe(2)
+  const twin = (await driver.state())!.activeTab!.candidates.find(c => c.width === 480)!
+  await driver.send({
+    type: 'add',
+    tabId: twin.tabId,
+    frameId: twin.frameId,
+    candidateId: twin.candidateId,
+  })
+  await expect.poll(async () => (await driver.state())?.participants[0]?.duration).toBeCloseTo(120, 0)
+  await driver.send({ type: 'seek', time: 42 })
+  const times = () => page.evaluate(() => Array.from(document.querySelectorAll('video')).map(v => Math.round(v.currentTime)))
+  await expect.poll(times).toEqual([0, 42])
+
+  await page.reload()
+  await expect.poll(times, { timeout: 15_000 }).toEqual([0, 42])
+})
+
+test('a page Unison loads the video of that puts it where it was left doesn\'t move the others', async ({ context, driver }) => {
+  const a = await openVideo(context, 'main')
+  const b = await context.newPage()
+  await b.goto(`${FIXTURE}?name=second&lazy=1&restores=45`)
+  await driver.add(a)
+  const second = await driver.add(b)
+  await driver.send({ type: 'set-offset', participantId: second, offset: 0 })
+  await expect.poll(async () => (await driver.state())?.participants.find(p => p.id === second)?.offset).toBe(0)
+  await driver.send({ type: 'seek', time: 20 })
+  await expect.poll(() => video.time(b)).toBeCloseTo(20, 0)
+
+  // Nothing may be evaluated in the page from here on: that counts as the user's gesture.
+  await b.reload()
+  await expect.poll(async () => (await driver.state())?.participants.every(p => p.status === 'synced'), { timeout: 10_000 }).toBe(true)
+  for (let i = 0; i < 20; i++) {
+    await new Promise(r => setTimeout(r, 200))
+    expect((await driver.state())?.phase).toBe('paused')
+    expect(await video.time(a)).toBeCloseTo(20, 0)
+  }
+  expect(await video.time(b)).toBeCloseTo(20, 0)
+  expect(await video.paused(b)).toBe(true)
+})
+
+test('a muted video has its sound settings again after a reload, and plays on as its tab is left', async ({ context, driver }) => {
+  const a = await openVideo(context, 'main')
+  const b = await openVideo(context, 'second', '&hides=1')
+  await driver.add(a)
+  const second = await driver.add(b)
+  const status = async () => (await driver.state())?.participants.find(p => p.id === second)?.status
+  await driver.send({ type: 'set-offset', participantId: second, offset: 0 })
+  await driver.send({
+    type: 'set-volume',
+    participantId: second,
+    volume: 0.3,
+    muted: true,
+  })
+  await driver.send({ type: 'play' })
+  await expectInSync(a, b, 0)
+
+  await b.reload()
+  await expect.poll(status).toBe('disconnected')
+  await expect.poll(status).toBe('synced')
+  await b.evaluate(() => (window as unknown as { switchTab: (hidden: boolean) => void }).switchTab(true))
+  for (let i = 0; i < 10; i++) {
+    await new Promise(r => setTimeout(r, 200))
+    expect((await driver.state())?.phase).not.toBe('paused')
+    expect(await video.paused(a)).toBe(false)
+  }
+  await expectInSync(a, b, 0)
+  // Made to pass for heard, by a volume nobody hears or sees.
+  const sound = await b.evaluate(() => {
+    const { volume, muted } = document.querySelector('video')!
+    return { volume: Math.round(volume * 1000) / 1000, muted }
+  })
+  expect(sound).toEqual({ volume: 0.3, muted: true })
+})
+
 test.describe('where videos play only once clicked', () => {
   test.use({ autoplay: false })
 
@@ -157,5 +235,33 @@ test.describe('where videos play only once clicked', () => {
     await expect.poll(() => inFrame(page, v => v.paused)).toBe(false)
     await expect.poll(async () => (await main()).time).toBeGreaterThan(timeline + 0.5)
     expect((await main()).time).toBeLessThan(timeline + 6)
+  })
+
+  test('a video clicked for that shows an ad first goes on where it was afterwards', async ({ context, driver }) => {
+    const page = await context.newPage()
+    await page.goto(`${FIXTURE}?name=main&sound=1&preroll=5`)
+    await driver.add(page)
+    const main = async () => (await driver.state())!.participants[0]
+    const phase = async () => (await driver.state())!.phase
+    await page.evaluate(() => void document.querySelector('video')!.play())
+    await expect.poll(async () => (await main()).status, { timeout: 10_000 }).toBe('interrupted')
+    await expect.poll(phase, { timeout: 15_000 }).toBe('playing')
+    await expect.poll(async () => (await main()).time).toBeGreaterThan(3)
+
+    await page.reload()
+    await expect.poll(async () => (await main()).status, { timeout: 15_000 }).toBe('blocked')
+    const { timeline } = (await driver.state())!
+    await driver.page.locator('body').click({
+      position: { x: 2, y: 2 },
+    })
+    await driver.send({ type: 'unblock', participantId: (await main()).id })
+    await expect.poll(async () => (await main()).status, { timeout: 10_000 }).toBe('interrupted')
+    expect((await driver.state())!.timeline).toBeLessThan(timeline + 3)
+    await expect.poll(phase, { timeout: 15_000 }).toBe('playing')
+    await expect.poll(async () => (await main()).status).toBe('synced')
+    await page.waitForTimeout(1500)
+    expect(await phase()).toBe('playing')
+    expect((await driver.state())!.timeline).toBeGreaterThan(timeline + 0.5)
+    expect((await driver.state())!.timeline).toBeLessThan(timeline + 12)
   })
 })
