@@ -15,6 +15,26 @@ Adapter players move the content before their element (Netflix pauses, then seek
 jumps as user seeks (on events, reports and polls); while a seek of Unison's is pending it ignores jumps back to
 where the video was (Disney's clock lags). Commands pause before they seek (Hulu resumes seeks made while playing).
 
+## What a page does on its own
+- **Hidden tabs** (`hidden-tab.ts`): videos play on while their tab is hidden. Chrome pauses those that never had sound since
+  they were loaded (muted from the start, usual after an autoplay), and again every 6 to 10 s. Setting volume 1e-6,
+  unmuting and putting both back within one task makes it count as heard, for good; without a click in the page, Chrome
+  pauses the video instead, so those are only played again. Some pages pause their video themselves (Yahoo every 2 s
+  while muted, The Independent 60 ms after each play, until the third). Such a pause is sent as `UserEvent.byTab`, and the
+  engine plays only that video again, where it is: a seek in a hidden tab makes Chrome pause it once more. Pauses at
+  other times count as the user's (media keys, picture-in-picture), as do those of a page that refuses 5 times in a row.
+- **Starting up** (`start-up.ts`): players put a video they load where it was left the last time, and some play it
+  (VK, Yahoo; BitChute three times in 4 s). For videos bound before they loaded anything, and for 10 s in pages nobody
+  touched (`userActivation`, new after a reload), that isn't the user's: Unison puts it right afterwards.
+- **Another address** (`navigation.ts`): archive.org completes its address once its video plays, and loads the same file from
+  another path; others keep a video in a corner while the user looks around. The hub asks the frame (`navigated`): the
+  video stays bound unless its element goes away, is hidden or loads another file. `aliasKey` remembers the other address.
+
+## Finding videos
+Each scan looks into all open shadow roots, known ones too, as players fill theirs late (VK, archive.org): 0.3 to 1 ms.
+Media events don't leave a shadow root, so those with videos are listened to. Of several videos as long as each
+other, `ParticipantRecord.place` (index, size, source) tells which one it was.
+
 ## The end of a video
 Videos ending before the timeline does never reach their end (streaming players close or go on to the next episode
 then): the engine sends them `holdAt` (`SyncEngine.holdPoint`, `SYNC.holdMargin` before the end; null for the
@@ -44,6 +64,9 @@ plays it is then the user's, and it joins the others. That click counts in the p
 (`unblock`), in Firefox only in the tab itself, which is shown then.
 
 ## Ads, subtitles and next episodes
+Ads in an element of their own, in front of the waiting content, count as well (`adOver`: shorter, 3 minutes at most, covering
+60 % of it). An ad often pauses the video before it can be told: `PlaybackReport.resumes` says that the video is meant to go
+on afterwards, and everyone waits for it instead of staying paused.
 Ads: `src/content/video/interruptions.ts` (page adapters, YouTube's `ad-showing`, visible ad labels/countdowns from
 `src/core/page/ad-labels.ts`, shorter duration; not for adapters that tell the content). Labels count only if seen
 with ancestors' opacity (Paramount+ fades its badge's container and keeps it) and while some video in the player plays
@@ -56,6 +79,8 @@ duration that isn't an ad (`ControllerHost.changed`, the agent rescans before `u
 the old candidate).
 
 ## Known limitations
+- A page that loads nothing until its video is played (archive.org) is found again after a reload only once it is played.
+- A muted video in a tab nobody clicked in skips for a moment each time Chrome pauses it.
 - A play or pause in a page with nothing pressed, right after a command of Unison's (within `COMMAND_ECHO_MS`), is
   taken for the player undoing the command once the player was seen acting on its own (Prime Video): such a media
   key press is then undone.
