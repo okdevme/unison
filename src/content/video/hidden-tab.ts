@@ -49,8 +49,8 @@ export class HiddenTab {
   }
 
   /**
-   * Whether a play or pause happening now is the page's or the browser's, about its tab. Media keys work in hidden tabs
-   * too, but only on videos with sound.
+   * Whether a play or pause happening now is the page's or the browser's, about its tab. The user reaches videos in hidden
+   * tabs too: with media keys, those with sound, and in a picture-in-picture window.
    */
   causes(kind: UserEventKind, lastPressAt: number): boolean {
     const now = Date.now()
@@ -61,13 +61,18 @@ export class HiddenTab {
       this.watched ||= kind === 'pause' && document.hidden && this.heard
       return true
     }
-    if (kind !== 'pause' || !document.hidden)
+    if (kind !== 'pause' || !document.hidden || this.inPicture)
       return false
     const refused = now - this.playedAt < (this.watched ? WATCHED_REFUSAL_MS : REFUSAL_MS)
     this.refusals = now - this.playedAt < REFUSAL_MS
       ? this.refusals + 1
       : 0
-    return (refused || !this.heard) && this.refusals <= MAX_REFUSALS
+    return (refused || (import.meta.env.CHROME && !this.heard)) && this.refusals <= MAX_REFUSALS
+  }
+
+  /** Firefox doesn't tell of its picture-in-picture window. */
+  private get inPicture(): boolean {
+    return import.meta.env.CHROME && this.video.matches(':picture-in-picture')
   }
 
   /**

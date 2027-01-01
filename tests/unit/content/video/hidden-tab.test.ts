@@ -7,7 +7,12 @@ class FakeVideo extends EventTarget {
   sounds: [boolean, number][] = []
   /** Chrome pauses a video that gets sound in a page nothing was clicked in. */
   strict = false
+  inPicture = false
   private sound = { muted: true, volume: 1 }
+
+  matches() {
+    return this.inPicture
+  }
 
   get muted() {
     return this.sound.muted
@@ -132,6 +137,15 @@ describe('a pause in a hidden tab', () => {
     }
     video.muted = false
     video.dispatchEvent(new Event('volumechange'))
+    expect(tab.causes('pause', 0)).toBe(false)
+  })
+
+  it('is the user\'s in a picture-in-picture window', () => {
+    clicked = false
+    const { video, tab } = make()
+    hide()
+    vi.advanceTimersByTime(5000)
+    video.inPicture = true
     expect(tab.causes('pause', 0)).toBe(false)
   })
 
