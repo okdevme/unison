@@ -75,6 +75,8 @@ interface Runtime {
   interruptedSince: number | null
   /** `PlaybackReport.resumes` of the current interruption. */
   resumes: boolean
+  /** Connected during an ad: it is still to be sent where the others are. */
+  joining: boolean
   /** Where the video was last sent, in its own time. */
   sentTime: number | null
   /** The hold point last sent (`ApplyCommand.holdAt`); undefined until one was sent to the connected video. */
@@ -346,6 +348,7 @@ export class SyncEngine {
     r.correction = 1
     r.holdAt = undefined
     this.checkStranded()
+    r.joining = !!report?.interrupted && opts.align !== false
     if (p.offset !== null && !p.paused && opts.align !== false)
       this.align(p)
   }
@@ -598,6 +601,7 @@ export class SyncEngine {
         break
       case 'seek':
         r.stallSince = null
+        r.joining = false
         this.setClock(timeline, ev.at, phase)
         this.alignAll(p)
         break
@@ -753,6 +757,7 @@ export class SyncEngine {
         held: false,
         interruptedSince: null,
         resumes: false,
+        joining: false,
         sentTime: null,
         holdAt: undefined,
       }
@@ -792,10 +797,13 @@ export class SyncEngine {
     })
   }
 
-  /** The video is where its player put it as it started up (`PlaybackReport.strayed`): the others don't go there. */
+  /**
+   * The video is where its player put it as it started up (`PlaybackReport.strayed`), or begins after the ad it was
+   * connected during: the others don't go there.
+   */
   private strayed(p: ParticipantRecord): boolean {
-    const { last } = this.rt(p.id)
-    return !!last?.strayed && Math.abs(last.time - this.targetAt(p, last.at)!) > SYNC.hardDrift
+    const { last, joining } = this.rt(p.id)
+    return !!last && (!!last.strayed || joining) && Math.abs(last.time - this.targetAt(p, last.at)!) > SYNC.hardDrift
   }
 
   private interruptionExpired(r: Runtime, now: number): boolean {
@@ -828,8 +836,10 @@ export class SyncEngine {
   private send(p: ParticipantRecord, command: ApplyCommand): void {
     const r = this.rt(p.id)
     r.lastCommandAt = this.io.now()
-    if (command.time !== undefined)
+    if (command.time !== undefined) {
       r.sentTime = command.time
+      r.joining = false
+    }
     if (command.holdAt !== undefined)
       r.holdAt = command.holdAt
     this.io.apply(p, { ...command, baseRate: this.session.clock.rate })

@@ -1346,6 +1346,32 @@ describe('players that put their video elsewhere as they start up', () => {
     expect(e.timelineAt(now)).toBeCloseTo(200)
   })
 
+  it('don\'t take the others along from behind an ad they were connected during', () => {
+    for (const first of ['report', 'event']) {
+      const e = playing()
+      e.disconnect('a')
+      now += 2000
+      e.onReport('f', report({ time: 77, paused: false }))
+      // Its page shows an ad before the video, which Unison can't send anywhere meanwhile.
+      e.connect('a', report({ time: 0, interrupted: true }))
+      expect(last('a')).toBeUndefined()
+      now += 500
+      const started = report({ time: 0.1, paused: false })
+      if (first === 'event') {
+        e.onEvent('a', {
+          kind: 'started',
+          at: now,
+          time: 0.1,
+          rate: 1,
+        })
+      }
+      e.onReport('a', started)
+      expect(e.timelineAt(now)).toBeCloseTo(107.5)
+      expect(last('a')).toMatchObject({ time: 107.5, paused: false })
+      expect(last('f')).toBeUndefined()
+    }
+  })
+
   it.each(['a', 'f'])('don\'t make the others wait for data at their place (%s)', (id) => {
     const e = playing()
     const stalled = () => report({

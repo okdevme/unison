@@ -427,32 +427,43 @@ test('a video added before it has loaded goes where the others are, not where it
   await expectInSync(a, b, 0)
 })
 
-test('a reloaded page that puts its video where it was left doesn\'t move the others', async ({ context, driver }) => {
-  const { a, b } = await pair(context, driver, '&restores=45')
-  await video.seek(a, 20)
-  await expect.poll(() => video.time(b)).toBeCloseTo(20, 0)
-  // Nothing may be evaluated in the page from here on: that counts as the user's gesture.
-  await b.reload()
-  await expect.poll(async () => (await driver.state())?.participants.every(p => p.status === 'synced')).toBe(true)
-  for (let i = 0; i < 20; i++) {
-    await new Promise(r => setTimeout(r, 200))
-    expect((await driver.state())?.phase).toBe('paused')
-    expect(await video.time(a)).toBeCloseTo(20, 0)
-  }
-  expect(await video.time(b)).toBeCloseTo(20, 0)
-  expect(await video.paused(b)).toBe(true)
-})
+for (const [what, query] of [
+  ['puts its video where it was left', '&restores=45'],
+  ['does so telling of no seek', '&restores=45&silent=1'],
+  ['plays its video', '&restores=20'],
+]) {
+  test(`a reloaded page that ${what} doesn't move a paused session`, async ({ context, driver }) => {
+    const { a, b } = await pair(context, driver, query)
+    await video.seek(a, 20)
+    await expect.poll(() => video.time(b)).toBeCloseTo(20, 0)
+    // Nothing may be evaluated in the page from here on: that counts as the user's gesture.
+    await b.reload()
+    await expect.poll(async () => (await driver.state())?.participants.every(p => p.status === 'synced')).toBe(true)
+    for (let i = 0; i < 20; i++) {
+      await new Promise(r => setTimeout(r, 200))
+      expect((await driver.state())?.phase).toBe('paused')
+      expect(await video.time(a)).toBeCloseTo(20, 0)
+    }
+    // Exactly where the others are, not where its page had played it to until then.
+    expect(await video.time(b)).toBeCloseTo(20, 1)
+    expect(await video.paused(b)).toBe(true)
+  })
+}
 
 for (const role of ['main', 'synced'] as const) {
   // Where it was left the last time, or the start.
-  for (const place of [70, 0]) {
-    test(`a reloaded page that puts its video at ${place} s while all play doesn't take the others along, as the ${role} video`, async ({ context, driver }) => {
+  for (const [place, how, query] of [
+    [70, '', ''],
+    [0, '', ''],
+    [70, ', telling of no seek', '&silent=1'],
+  ] as const) {
+    test(`a reloaded page that puts its video at ${place} s while all play doesn't take the others along, as the ${role} video${how}`, async ({ context, driver }) => {
       const a = await openVideo(context, 'main', role === 'main'
-        ? `&restores=${place}`
+        ? `&restores=${place}${query}`
         : '')
       const b = await openVideo(context, 'second', role === 'main'
         ? ''
-        : `&restores=${place}`)
+        : `&restores=${place}${query}`)
       await driver.add(a)
       const follower = await driver.add(b)
       await driver.send({ type: 'set-offset', participantId: follower, offset: 0 })

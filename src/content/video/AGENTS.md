@@ -26,7 +26,11 @@ where the video was (Disney's clock lags). Commands pause before they seek (Hulu
 - **Starting up** (`start-up.ts`): players put a video they load where it was left the last time, and some play it
   (VK, Yahoo; BitChute three times in 4 s). For videos bound before they loaded anything, and for 10 s in pages nobody
   touched (`userActivation`, new after a reload), that isn't the user's: Unison puts it right afterwards. Until then
-  the reports are `strayed`: the main video's position drives the timeline, and would take everyone along.
+  the reports are `strayed`: the main video's position drives the timeline, and would take everyone along. Not every
+  jump comes with a `seeking` (VK's video is at the start once it was paused during its first seek), and a video
+  played for a moment isn't where it was either (Yahoo, 0.6 s).
+- **Bound again during an ad** (Yahoo after a reload): the content begins at its start afterwards, which the engine takes
+  for strayed as well (`Runtime.joining`), until it has sent the video to the others.
 - **Another address** (`navigation.ts`): archive.org completes its address once its video plays, and loads the same file from
   another path; others keep a video in a corner while the user looks around. The hub asks the frame (`navigated`): the
   video stays bound unless its element goes away, is hidden or loads another file. `aliasKey` remembers the other address.
@@ -76,8 +80,8 @@ with ancestors' opacity (Paramount+ fades its badge's container and keeps it) an
 are named "subTitle"/"subtitle" too) and no episode label; their text leaves out transparent copies and style sheets
 (`visibleText`). Native cue rendering of a moved video is hidden in the page player (`NATIVE_CUES`); CDP doesn't
 report `::cue` matches, so it is checked by eye. Next episode: URL change (hub) or a reload of the element with another
-duration that isn't an ad (`ControllerHost.changed`, the agent rescans before `unbound` so the hub doesn't rebind
-the old candidate).
+duration that isn't an ad (`ControllerHost.changed`, the agent tells the new duration along with the lost binding, so
+the hub doesn't rebind the old candidate).
 
 ## Known limitations
 - A page that loads nothing until its video is played (archive.org) is found again after a reload only once it is played.

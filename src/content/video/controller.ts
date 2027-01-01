@@ -178,7 +178,13 @@ export class VideoController {
     this.expectedDuration = Number.isFinite(duration)
       ? duration
       : 0
-    this.takeSample()
+    // Where it is, also if the page is just seeking it: nothing moved it since.
+    this.sample = {
+      time: this.media.time,
+      at: Date.now(),
+      paused: video.paused || this.media.seeking,
+      rate: video.playbackRate,
+    }
     // The timeline ends there: going on at the start would take everyone along.
     this.loops = video.loop
     video.loop = false
@@ -669,8 +675,12 @@ export class VideoController {
       }
       return
     }
+    const time = this.media.time
+    // Without any 'seeking': VK's video is at the start once it was paused during its first seek.
+    if (this.startUp.active && this.jumped(time))
+      this.startUp.moved = true
     this.sample = {
-      time: this.media.time,
+      time,
       at: Date.now(),
       // The page's player tells where it is going until its element gets there.
       paused: v.paused || this.media.seeking,
@@ -852,8 +862,12 @@ export class VideoController {
       this.stoppedAt = null
     }
     this.pageSeeked()
-    if (!this.settling && !this.video.paused && this.startUp.active && this.startUp.wanted!.paused)
-      this.startSettling(true, true)
+    if (!this.video.paused && this.startUp.active && this.startUp.wanted!.paused) {
+      // Playing takes it elsewhere as well.
+      this.startUp.moved = true
+      if (!this.settling)
+        this.startSettling(true, true)
+    }
     if (this.consume('play') || this.settlingEvent(false) || this.afterAd()) {
       this.takeSample()
       return this.sendReport()
@@ -907,6 +921,13 @@ export class VideoController {
     return s.paused
       ? s.time
       : s.time + ((Date.now() - s.at) / 1000) * s.rate
+  }
+
+  /** Whether the content is at `time` by more than playing, or waiting for data. */
+  private jumped(time: number): boolean {
+    const { time: before } = this.sample
+    const now = this.predicted()
+    return time < Math.min(before, now) - MIN_USER_SEEK || time > Math.max(before, now) + MIN_USER_SEEK
   }
 
   /**

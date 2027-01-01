@@ -423,6 +423,9 @@
         }
         sessionStorage.setItem('left', '1')
       }
+      // ?silent=1: where its page puts the video shows by no 'seeking' (VK's, paused as it starts).
+      if (params.has('silent'))
+        window.addEventListener('seeking', event => event.stopImmediatePropagation(), true)
       // ?hides=1: a page that pauses its video as its tab is hidden and plays it when shown (VK, Rutube, Yahoo). Tabs of
       // tests are never hidden: switchTab(hidden) does what the browser would.
       if (params.has('hides')) {
@@ -435,7 +438,7 @@
       }
       // ?twin=1: a second, smaller video as long as the first one.
       if (params.has('twin')) {
-        const twin = Object.assign(document.createElement('video'), { id: 'twin', src: '/clock.webm', width: 480, height: 270, muted: true, preload: 'auto' })
+        const twin = Object.assign(document.createElement('video'), { id: 'twin', width: 480, height: 270, muted: true, preload: params.has('lazy') ? 'none' : 'auto', src: '/clock.webm' })
         document.body.append(twin)
       }
       // ?shadow=1500: the player comes into the page only so many milliseconds later, in a shadow root (archive.org, VK).
