@@ -77,6 +77,8 @@ interface Runtime {
   resumes: boolean
   /** Connected during an ad: it is still to be sent where the others are. */
   joining: boolean
+  /** Told where to be since it was connected. */
+  placed: boolean
   /** When it was last played again as its page or browser had paused it because of its tab. */
   replayedAt: number
   /** Where the video was last sent, in its own time. */
@@ -349,6 +351,7 @@ export class SyncEngine {
     r.resumes = !!report?.resumes
     r.correction = 1
     r.holdAt = undefined
+    r.placed = false
     this.checkStranded()
     r.joining = !!report?.interrupted && opts.align !== false
     if (p.offset !== null && !p.paused && opts.align !== false)
@@ -553,6 +556,9 @@ export class SyncEngine {
     }
     // A start is told once the ad before it is over, which the last report may not know yet.
     if (r.last?.interrupted && ev.kind !== 'started')
+      return
+    // Its page was quicker than the command that takes it to the others.
+    if (ev.early && r.placed)
       return
 
     const phase = this.session.phase
@@ -765,6 +771,7 @@ export class SyncEngine {
         interruptedSince: null,
         resumes: false,
         joining: false,
+        placed: false,
         replayedAt: 0,
         sentTime: null,
         holdAt: undefined,
@@ -810,8 +817,8 @@ export class SyncEngine {
    * connected during: the others don't go there.
    */
   private strayed(p: ParticipantRecord): boolean {
-    const { last, joining } = this.rt(p.id)
-    return !!last && (!!last.strayed || joining) && Math.abs(last.time - this.targetAt(p, last.at)!) > SYNC.hardDrift
+    const { last, joining, placed } = this.rt(p.id)
+    return !!last && ((!!last.strayed && placed) || joining) && Math.abs(last.time - this.targetAt(p, last.at)!) > SYNC.hardDrift
   }
 
   private interruptionExpired(r: Runtime, now: number): boolean {
@@ -847,6 +854,7 @@ export class SyncEngine {
     if (command.time !== undefined) {
       r.sentTime = command.time
       r.joining = false
+      r.placed = true
     }
     if (command.holdAt !== undefined)
       r.holdAt = command.holdAt

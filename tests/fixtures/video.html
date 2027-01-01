@@ -413,6 +413,19 @@
           video.addEventListener('seeked', () => setTimeout(() => video.play(), 600), { once: true })
         }
       }
+      // ?replays=seconds: a page that, once reloaded, plays its video this long after it has loaded.
+      if (params.has('replays') && performance.getEntriesByType('navigation')[0].type === 'reload')
+        video.addEventListener('loadedmetadata', () => setTimeout(() => video.play(), Number(params.get('replays')) * 1000), { once: true })
+      // ?meets=seconds: a page that, once reloaded, puts its video there and plays it just as Unison binds it (turning
+      // `loop` off), before Unison can tell where it is to be.
+      if (params.has('meets') && performance.getEntriesByType('navigation')[0].type === 'reload') {
+        video.loop = true
+        new MutationObserver((_, observer) => {
+          observer.disconnect()
+          video.currentTime = Number(params.get('meets'))
+          video.play()
+        }).observe(video, { attributeFilter: ['loop'] })
+      }
       // ?restores=seconds: a page that, once reloaded, puts its video where it was left the last time twice, and plays it
       // (BitChute).
       if (params.has('restores')) {

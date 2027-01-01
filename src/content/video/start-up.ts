@@ -36,7 +36,21 @@ export class StartUp {
 
   /** What the player does with the position, or to play the video, is its own doing. */
   get active(): boolean {
-    return this.applies && !!this.wanted && (this.loading || (Date.now() < this.until && untouched()))
+    return this.applies && !!this.wanted && (this.loading || this.fresh)
+  }
+
+  /** The same, while Unison hasn't told where the video is to be: only the engine knows whether it is about to. */
+  get early(): boolean {
+    return this.applies && !this.wanted && this.fresh
+  }
+
+  private get fresh(): boolean {
+    return Date.now() < this.until && untouched()
+  }
+
+  /** The video is to be put back where it was wanted, also if the player's time ran out since it moved it. */
+  get putsBack(): boolean {
+    return this.moved && !!this.wanted?.paused && (this.active || untouched())
   }
 
   onCommand(cmd: ApplyCommand): void {

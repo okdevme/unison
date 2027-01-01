@@ -1368,6 +1368,47 @@ describe('players that put their video elsewhere as they start up', () => {
     expect(e.timelineAt(now)).toBeCloseTo(200)
   })
 
+  it('don\'t move the others before the command that sends their video there arrived', () => {
+    const early = (kind: 'seek' | 'play', time: number) => ({
+      kind,
+      at: now,
+      time,
+      rate: 1,
+      early: true,
+    })
+    const e = playing()
+    e.disconnect('a')
+    now += 1000
+    e.onReport('f', report({ time: 76, paused: false }))
+    e.connect('a', report({ time: 0 }))
+    expect(last('a')).toMatchObject({ time: 106, paused: false })
+    e.onEvent('a', early('seek', 400))
+    e.onReport('a', report({ time: 400, paused: false, strayed: true }))
+    expect(e.timelineAt(now)).toBeCloseTo(106)
+    expect(last('f')).toBeUndefined()
+
+    e.pause()
+    e.disconnect('f')
+    e.connect('f', report({ time: 0 }))
+    e.onEvent('f', early('play', 0))
+    expect(e.phase).toBe('paused')
+  })
+
+  it('lead the way as ever where Unison told them nothing yet', () => {
+    const e = makeEngine()
+    e.setAnchor(record('a'), { time: 0, paused: true })
+    e.connect('a', report({ time: 0 }), { align: false })
+    e.onEvent('a', {
+      kind: 'seek',
+      at: now,
+      time: 45,
+      rate: 1,
+      early: true,
+    })
+    e.onReport('a', report({ time: 45, strayed: true }))
+    expect(e.timelineAt(now)).toBeCloseTo(45)
+  })
+
   it('don\'t take the others along from behind an ad they were connected during', () => {
     for (const first of ['report', 'event']) {
       const e = playing()

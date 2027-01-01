@@ -480,10 +480,7 @@ export class VideoController {
    * The player put the video elsewhere on its own (`StartUp`): back to where Unison wants it. Returns whether it has to
    * be moved. While it plays, the engine sees to that, which knows where the others are by now.
    */
-  private putBack(): boolean {
-    const { wanted, moved } = this.startUp
-    if (!moved || !wanted?.paused)
-      return false
+  private putBack(wanted: Resume): boolean {
     if (Math.abs(this.media.time - wanted.time) <= PUT_BACK_MIN) {
       this.startUp.moved = false
       return false
@@ -659,6 +656,7 @@ export class VideoController {
       time: report.time,
       rate: report.rate,
       byTab: (kind === 'play' || kind === 'pause') && this.tab.causes(kind, this.lastPressAt),
+      early: this.startUp.early,
     }, report)
     this.lastReportAt = report.at
   }
@@ -802,9 +800,9 @@ export class VideoController {
     }
     if (now - s.lastEventAt < (this.startUp.loading ? START_UP_QUIET_MS : QUIET_MS))
       return this.scheduleSettling()
-    const startUp = this.startUp.active
+    const { putsBack } = this.startUp
     this.startUp.loading = false
-    if (startUp && this.putBack())
+    if (putsBack && this.putBack(this.startUp.wanted!))
       return
     // Refused by the autoplay policy: shown as such, not taken for the page's doing.
     if (v.paused === s.paused || (this.blocked && v.paused)) {
@@ -1000,7 +998,7 @@ export class VideoController {
       return this.sendReport()
     }
     // The player settles at the new position, in the play state it had.
-    this.startUp.moved = false
+    this.startUp.moved = this.startUp.early
     this.startSettling(this.intendedPaused(), false)
     this.emit('seek')
   }

@@ -31,7 +31,11 @@ where the video was (Disney's clock lags). Commands pause before they seek (Hulu
   touched (`userActivation`, new after a reload), that isn't the user's: Unison puts it right afterwards. Until then
   the reports are `strayed`: the main video's position drives the timeline, and would take everyone along. Not every
   jump comes with a `seeking` (VK's video is at the start once it was paused during its first seek), and a video
-  played for a moment isn't where it was either (Yahoo, 0.6 s).
+  played for a moment isn't where it was either (Yahoo, 0.6 s). It is put back once the player is done, also if the 10 s
+  are over by then (hidden tabs check late: Rutube had played for 3.5 s).
+- **Before Unison's first command** the page may do so as well (BitChute, 5 ms after it was bound): only the engine knows
+  that the video is about to be sent elsewhere, so these events are marked `UserEvent.early`, and it ignores them once it
+  has sent it (`Runtime.placed`). For a video just added they count as ever.
 - **Bound again during an ad** (Yahoo after a reload): the content begins at its start afterwards, which the engine takes
   for strayed as well (`Runtime.joining`), until it has sent the video to the others.
 - **Another address** (`navigation.ts`): archive.org completes its address once its video plays, and loads the same file from

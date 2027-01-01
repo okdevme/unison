@@ -50,6 +50,19 @@ describe('a player starting up', () => {
     expect(startUp.wanted).toMatchObject({ time: 30, paused: false })
   })
 
+  it('is early until then, in a page nobody touched', () => {
+    const { startUp, command } = make(4)
+    expect(startUp.early).toBe(true)
+    clicked = true
+    expect(startUp.early).toBe(false)
+    clicked = false
+    command()
+    expect(startUp.early).toBe(false)
+    const late = make(4).startUp
+    vi.advanceTimersByTime(10_001)
+    expect(late.early).toBe(false)
+  })
+
   it('has some seconds for it after the video loaded, in a page nobody touched', () => {
     const { startUp, command } = make(4)
     command()
@@ -74,6 +87,18 @@ describe('a player starting up', () => {
     expect(startUp.active).toBe(true)
     startUp.loading = false
     expect(startUp.active).toBe(false)
+  })
+
+  it('has what it moved put back after that time as well, unless the user took over', () => {
+    const { startUp, command } = make(4)
+    command()
+    expect(startUp.putsBack).toBe(false)
+    startUp.moved = true
+    vi.advanceTimersByTime(10_001)
+    expect(startUp.active).toBe(false)
+    expect(startUp.putsBack).toBe(true)
+    clicked = true
+    expect(startUp.putsBack).toBe(false)
   })
 
   it('is over once the user presses something', () => {

@@ -431,6 +431,7 @@ for (const [what, query] of [
   ['puts its video where it was left', '&restores=45'],
   ['does so telling of no seek', '&restores=45&silent=1'],
   ['plays its video', '&restores=20'],
+  ['puts its video elsewhere just as it is found again', '&meets=45'],
 ]) {
   test(`a reloaded page that ${what} doesn't move a paused session`, async ({ context, driver }) => {
     const { a, b } = await pair(context, driver, query)
@@ -450,20 +451,36 @@ for (const [what, query] of [
   })
 }
 
+test('a reloaded page that plays its video as its time to start up runs out doesn\'t leave it elsewhere', async ({ context, driver }) => {
+  const { a, b } = await pair(context, driver, '&replays=9.7')
+  await video.seek(a, 20)
+  await expect.poll(() => video.time(b)).toBeCloseTo(20, 0)
+  const loaded = b.waitForEvent('load')
+  await b.reload()
+  await loaded
+  // Nothing may be evaluated in the page until then: that counts as the user's gesture.
+  await new Promise(r => setTimeout(r, 12_500))
+  expect(await video.time(b)).toBeCloseTo(20, 1)
+  expect(await video.paused(b)).toBe(true)
+  expect((await driver.state())?.phase).toBe('paused')
+  expect(await video.time(a)).toBeCloseTo(20, 1)
+})
+
 for (const role of ['main', 'synced'] as const) {
   // Where it was left the last time, or the start.
   for (const [place, how, query] of [
-    [70, '', ''],
-    [0, '', ''],
-    [70, ', telling of no seek', '&silent=1'],
+    [70, '', '&restores=70'],
+    [0, '', '&restores=0'],
+    [70, ', telling of no seek', '&restores=70&silent=1'],
+    [70, ', just as it is found again', '&meets=70'],
   ] as const) {
     test(`a reloaded page that puts its video at ${place} s while all play doesn't take the others along, as the ${role} video${how}`, async ({ context, driver }) => {
       const a = await openVideo(context, 'main', role === 'main'
-        ? `&restores=${place}${query}`
+        ? query
         : '')
       const b = await openVideo(context, 'second', role === 'main'
         ? ''
-        : `&restores=${place}${query}`)
+        : query)
       await driver.add(a)
       const follower = await driver.add(b)
       await driver.send({ type: 'set-offset', participantId: follower, offset: 0 })

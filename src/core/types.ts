@@ -85,6 +85,8 @@ export interface UserEvent {
   rate: number
   /** The page's or the browser's own doing, as the tab is hidden or was just shown (`src/content/video/hidden-tab.ts`). */
   byTab?: boolean
+  /** Before Unison told the video where to be, in a page nobody touched: its player may just start up (`StartUp`). */
+  early?: boolean
 }
 
 /** Instruction for a content script to bring its video to a state. */
