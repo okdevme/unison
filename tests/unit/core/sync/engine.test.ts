@@ -1062,6 +1062,130 @@ describe('connection', () => {
   })
 })
 
+describe('ads that start with the video', () => {
+  const ad = (over: Partial<PlaybackReport> = {}) => report({
+    interrupted: true,
+    resumes: true,
+    ...over,
+  })
+
+  it('an ad that paused the video before it could be told lets everyone play on afterwards', () => {
+    const e = syncedPair()
+    e.play()
+    now += 1000
+    // The player pauses the content for its ad, whose label and element follow a moment later.
+    e.onEvent('f', {
+      kind: 'pause',
+      at: now,
+      time: 71,
+      rate: 1,
+    })
+    expect(e.phase).toBe('paused')
+    e.onReport('f', report({ time: 71 }))
+    e.onReport('a', report({ time: 101 }))
+    now += 800
+    e.onReport('f', ad({ time: 71 }))
+    expect(e.phase).toBe('buffering')
+    now += 5000
+    e.onReport('a', report({ time: 101 }))
+    e.onReport('f', report({ time: 71 }))
+    e.tick()
+    expect(e.phase).toBe('playing')
+    expect(last('a')).toMatchObject({ paused: false })
+    expect(last('f')).toMatchObject({ paused: false })
+  })
+
+  it('an ad that came up because the video was paused changes nothing', () => {
+    const e = syncedPair()
+    e.onReport('f', report({ time: 70, interrupted: true }))
+    expect(e.phase).toBe('paused')
+  })
+
+  it('a pause during the ad stays one, also when the player starts the video afterwards', () => {
+    const e = syncedPair()
+    e.onReport('f', ad({ time: 70 }))
+    expect(e.phase).toBe('buffering')
+    e.pause()
+    e.onReport('f', ad({ time: 70 }))
+    expect(e.phase).toBe('paused')
+    sent.length = 0
+    e.onReport('f', report({ time: 70.4, paused: false }))
+    expect(e.phase).toBe('paused')
+    expect(last('f')).toMatchObject({ time: 70, paused: true })
+  })
+
+  it('a video connected during its ad doesn\'t start the others', () => {
+    const e = syncedPair()
+    e.disconnect('f')
+    e.connect('f', ad({ time: 0 }))
+    e.onReport('f', ad({ time: 0 }))
+    expect(e.phase).toBe('paused')
+  })
+
+  it('a main video added during its ad plays on from there, without a pause', () => {
+    const e = makeEngine()
+    e.setAnchor(record('a'), ad({ time: 0 }))
+    e.connect('a', ad({ time: 0 }), { align: false })
+    expect(e.phase).toBe('buffering')
+    now += 10_000
+    e.tick()
+    expect(e.phase).toBe('buffering')
+    e.onReport('a', report({ time: 0.3, paused: false }))
+    e.tick()
+    expect(e.phase).toBe('playing')
+    expect(e.timelineAt(now)).toBeCloseTo(0.3)
+    expect(sent).toEqual([])
+  })
+
+  it('the ad of a main video alone doesn\'t move the timeline', () => {
+    const e = makeEngine()
+    e.setAnchor(record('a'), { time: 50, paused: false })
+    e.connect('a', report({ time: 50, paused: false }), { align: false })
+    e.onReport('a', ad({ time: 50 }))
+    now += 20_000
+    expect(e.timelineAt(now)).toBeCloseTo(50)
+    e.onReport('a', report({ time: 50.2, paused: false }))
+    e.tick()
+    expect(e.phase).toBe('playing')
+    expect(e.timelineAt(now)).toBeCloseTo(50.2)
+    expect(sent).toEqual([])
+  })
+
+  it('a start told as the ad ends counts, though the last report was of the ad', () => {
+    const e = makeEngine()
+    e.setAnchor(record('a'), ad({ time: 0 }))
+    e.connect('a', ad({ time: 0 }), { align: false })
+    e.addFollower(record('f'))
+    e.connect('f', report({ time: 12, paused: false }), { align: false })
+    e.onEvent('a', {
+      kind: 'started',
+      at: now,
+      time: 0.1,
+      rate: 1,
+    })
+    expect(e.phase).toBe('playing')
+    // As when the main video is played while the other one plays already.
+    expect(e.get('f')!.offset).toBeCloseTo(-11.9)
+  })
+
+  it('an awaiting video started behind an ad gets its start time once it plays', () => {
+    const e = makeEngine()
+    e.setAnchor(record('a'), { time: 100, paused: false })
+    e.connect('a', report({ time: 100, paused: false }), { align: false })
+    e.addFollower(record('f'))
+    e.connect('f', ad({ time: 0 }))
+    now += 15_000
+    e.onReport('a', report({ time: 115, paused: false }))
+    e.onEvent('f', {
+      kind: 'started',
+      at: now,
+      time: 0,
+      rate: 1,
+    })
+    expect(e.get('f')!.offset).toBeCloseTo(115)
+  })
+})
+
 describe('long interruptions', () => {
   it('stop holding back the others after a while', () => {
     const e = syncedPair()
@@ -1091,6 +1215,250 @@ describe('long interruptions', () => {
   })
 })
 
+describe('pages that pause their video with their tab', () => {
+  const event = (kind: 'pause' | 'play', time: number, byTab: boolean) => ({
+    kind,
+    at: now,
+    time,
+    rate: 1,
+    byTab,
+  })
+
+  it('are played again when left, without stopping the others', () => {
+    const e = syncedPair()
+    e.play()
+    now += 1000
+    sent.length = 0
+    e.onEvent('a', event('pause', 101, true))
+    expect(e.phase).toBe('playing')
+    expect(last('a')).toMatchObject({ time: 101, paused: false })
+    expect(last('f')).toBeUndefined()
+    // The user's own, as ever.
+    e.onEvent('a', event('pause', 101, false))
+    expect(e.phase).toBe('paused')
+  })
+
+  it('are played again at once after any other command, as waiting would take a seek, which gets them paused', () => {
+    const e = syncedPair()
+    e.play()
+    now += 5000
+    // Its speed is corrected, and it is paused just then.
+    e.onReport('a', report({ time: 105, paused: false }))
+    e.onReport('f', report({ time: 74.8, paused: false }))
+    expect(last('f')!.rate).toBeGreaterThan(1)
+    now += 300
+    sent.length = 0
+    e.onEvent('f', event('pause', 75.1, true))
+    expect(last('f')).toMatchObject({ paused: false })
+
+    // Sent elsewhere, and paused for it.
+    now += 5000
+    e.seek(200)
+    now += 40
+    sent.length = 0
+    e.onEvent('f', event('pause', 170, true))
+    expect(last('f')).toMatchObject({ paused: false })
+  })
+
+  it('are asked again a while later if they refuse', () => {
+    const e = syncedPair()
+    e.play()
+    now += 1000
+    sent.length = 0
+    e.onEvent('f', event('pause', 71, true))
+    expect(sent).toHaveLength(1)
+    now += 60
+    e.onEvent('f', event('pause', 71, true))
+    for (let i = 0; i < 7; i++) {
+      now += 200
+      e.onReport('a', report({ time: 101.06 + (i + 1) * 0.2, paused: false }))
+      e.onReport('f', report({ time: 71, paused: true }))
+    }
+    expect(sent).toHaveLength(1)
+    now += 200
+    e.onReport('f', report({ time: 71, paused: true }))
+    expect(sent).toHaveLength(2)
+    expect(last('f')).toMatchObject({ paused: false })
+    expect(e.phase).toBe('playing')
+  })
+
+  it('stay paused when looked at', () => {
+    const e = syncedPair()
+    e.onEvent('f', event('play', 70, true))
+    expect(e.phase).toBe('paused')
+    expect(last('f')).toMatchObject({ time: 70, paused: true })
+    e.onEvent('f', event('play', 70, false))
+    expect(e.phase).toBe('playing')
+  })
+
+  it('do as they like while their video is the only one', () => {
+    const e = makeEngine()
+    e.setAnchor(record('a'), { time: 50, paused: false })
+    e.connect('a', report({ time: 50, paused: false }), { align: false })
+    e.onEvent('a', event('pause', 50, true))
+    expect(e.phase).toBe('paused')
+    e.onEvent('a', event('play', 50, true))
+    expect(e.phase).toBe('playing')
+  })
+})
+
+describe('players that put their video elsewhere as they start up', () => {
+  /** Both playing at 105 s of the timeline, `id` about to be put elsewhere by its page. */
+  function playing() {
+    const e = syncedPair()
+    e.play()
+    now += 5000
+    e.onReport('a', report({ time: 105, paused: false }))
+    e.onReport('f', report({ time: 75, paused: false }))
+    sent.length = 0
+    return e
+  }
+
+  it('don\'t move the others, the main video neither: it is sent back', () => {
+    const e = playing()
+    e.onReport('a', report({
+      time: 400,
+      paused: false,
+      seeking: true,
+      strayed: true,
+    }))
+    now += 200
+    e.onReport('a', report({ time: 400.1, paused: false, strayed: true }))
+    e.onReport('f', report({ time: 75.2, paused: false }))
+    expect(e.timelineAt(now)).toBeCloseTo(105.2)
+    expect(last('a')).toMatchObject({ time: 105.2, paused: false })
+    expect(last('f')).toBeUndefined()
+    // Back where it was, the timeline follows it again.
+    now += 1000
+    e.onReport('a', report({ time: 106, paused: false }))
+    expect(e.timelineAt(now)).toBeCloseTo(106)
+  })
+
+  it('don\'t take the others along when they play their video from there', () => {
+    const e = playing()
+    e.onReport('a', report({ time: 400, paused: false, strayed: true }))
+    e.onEvent('a', {
+      kind: 'started',
+      at: now,
+      time: 400,
+      rate: 1,
+    })
+    expect(e.timelineAt(now)).toBeCloseTo(105)
+  })
+
+  it('join the others when paused there, but take them along once the user moves the video', () => {
+    const e = playing()
+    e.onReport('a', report({ time: 400, paused: false, strayed: true }))
+    e.onEvent('a', {
+      kind: 'pause',
+      at: now,
+      time: 400,
+      rate: 1,
+    })
+    expect(e.phase).toBe('paused')
+    expect(e.timelineAt(now)).toBeCloseTo(105)
+    expect(last('a')).toMatchObject({ time: 105, paused: true })
+    expect(last('f')).toMatchObject({ time: 75, paused: true })
+    e.onEvent('a', {
+      kind: 'seek',
+      at: now,
+      time: 200,
+      rate: 1,
+    })
+    expect(e.timelineAt(now)).toBeCloseTo(200)
+  })
+
+  it('don\'t move the others before the command that sends their video there arrived', () => {
+    const early = (kind: 'seek' | 'play', time: number) => ({
+      kind,
+      at: now,
+      time,
+      rate: 1,
+      early: true,
+    })
+    const e = playing()
+    e.disconnect('a')
+    now += 1000
+    e.onReport('f', report({ time: 76, paused: false }))
+    e.connect('a', report({ time: 0 }))
+    expect(last('a')).toMatchObject({ time: 106, paused: false })
+    e.onEvent('a', early('seek', 400))
+    e.onReport('a', report({ time: 400, paused: false, strayed: true }))
+    expect(e.timelineAt(now)).toBeCloseTo(106)
+    expect(last('f')).toBeUndefined()
+
+    e.pause()
+    e.disconnect('f')
+    e.connect('f', report({ time: 0 }))
+    e.onEvent('f', early('play', 0))
+    expect(e.phase).toBe('paused')
+  })
+
+  it('lead the way as ever where Unison told them nothing yet', () => {
+    const e = makeEngine()
+    e.setAnchor(record('a'), { time: 0, paused: true })
+    e.connect('a', report({ time: 0 }), { align: false })
+    e.onEvent('a', {
+      kind: 'seek',
+      at: now,
+      time: 45,
+      rate: 1,
+      early: true,
+    })
+    e.onReport('a', report({ time: 45, strayed: true }))
+    expect(e.timelineAt(now)).toBeCloseTo(45)
+  })
+
+  it('don\'t take the others along from behind an ad they were connected during', () => {
+    for (const first of ['report', 'event']) {
+      const e = playing()
+      e.disconnect('a')
+      now += 2000
+      e.onReport('f', report({ time: 77, paused: false }))
+      // Its page shows an ad before the video, which Unison can't send anywhere meanwhile.
+      e.connect('a', report({ time: 0, interrupted: true }))
+      expect(last('a')).toBeUndefined()
+      now += 500
+      const started = report({ time: 0.1, paused: false })
+      if (first === 'event') {
+        e.onEvent('a', {
+          kind: 'started',
+          at: now,
+          time: 0.1,
+          rate: 1,
+        })
+      }
+      e.onReport('a', started)
+      expect(e.timelineAt(now)).toBeCloseTo(107.5)
+      expect(last('a')).toMatchObject({ time: 107.5, paused: false })
+      expect(last('f')).toBeUndefined()
+    }
+  })
+
+  it.each(['a', 'f'])('don\'t make the others wait for data at their place (%s)', (id) => {
+    const e = playing()
+    const stalled = () => report({
+      time: 0,
+      paused: false,
+      seeking: true,
+      waiting: true,
+      readyState: 1,
+      strayed: true,
+    })
+    e.onReport(id, stalled())
+    now += 500
+    e.onReport(id, stalled())
+    expect(e.phase).toBe('buffering')
+    expect(e.timelineAt(now)).toBeCloseTo(105.5)
+    expect(last(id)).toMatchObject({
+      time: id === 'a'
+        ? 105.5
+        : 75.5,
+      paused: true,
+    })
+  })
+})
+
 describe('joining', () => {
   it('play on a lagging video while the timeline runs only aligns that video', () => {
     const e = syncedPair()
@@ -1111,5 +1479,126 @@ describe('joining', () => {
     expect(e.timelineAt(now)).toBeCloseTo(105)
     expect(last('a')).toBeUndefined()
     expect(last('f')).toMatchObject({ time: 75, paused: false })
+  })
+})
+
+describe('a main video joining the others', () => {
+  it('goes to where they are once it is clicked for, instead of taking them back', () => {
+    const e = syncedPair()
+    e.play()
+    e.onReport('a', report({ time: 100, blocked: true }))
+    for (let i = 0; i < 10; i++) {
+      now += 1000
+      e.onReport('f', report({ time: 71 + i, paused: false }))
+    }
+    expect(e.timelineAt(now)).toBeCloseTo(110)
+
+    e.onEvent('a', {
+      kind: 'play',
+      at: now,
+      time: 100,
+      rate: 1,
+    })
+    expect(last('a')).toMatchObject({ time: 110, paused: false })
+    // Told before its seek.
+    e.onReport('a', report({ time: 100, paused: false }))
+    expect(e.timelineAt(now)).toBeCloseTo(110)
+    e.onEvent('a', {
+      kind: 'started',
+      at: now,
+      time: 100,
+      rate: 1,
+    })
+    expect(e.timelineAt(now)).toBeCloseTo(110)
+    now += 300
+    e.onReport('a', report({ time: 110.2, paused: false }))
+    expect(e.timelineAt(now)).toBeCloseTo(110.2)
+  })
+})
+
+describe('no video to play the timeline', () => {
+  /** The main video plays at 100 s. */
+  function playing() {
+    const e = makeEngine()
+    e.setAnchor(record('a'), { time: 100, paused: false })
+    e.connect('a', report({ time: 100, paused: false }), { align: false })
+    sent.length = 0
+    return e
+  }
+
+  it('stands still while the only video is gone, and goes on from there with it', () => {
+    const e = playing()
+    now += 1000
+    e.disconnect('a')
+    expect(e.waiting).toBe(true)
+    now += 20_000
+    e.tick()
+    expect(e.phase).toBe('playing')
+    expect(e.timelineAt(now)).toBeCloseTo(101)
+
+    e.connect('a', report({ time: 0 }))
+    expect(e.waiting).toBe(false)
+    expect(last('a')).toMatchObject({ time: 101, paused: false })
+    now += 500
+    expect(e.timelineAt(now)).toBeCloseTo(101.5)
+  })
+
+  it('stands still until a video that needs a click gets it', () => {
+    const e = playing()
+    // It is still meant to play while its player settles.
+    e.onReport('a', report({ time: 100, paused: false, blocked: true }))
+    now += 5000
+    e.onReport('a', report({ time: 100, blocked: true }))
+    now += 5000
+    e.tick()
+    expect(e.status(e.get('a')!)).toBe('blocked')
+    expect(e.timelineAt(now)).toBeCloseTo(100)
+
+    e.onEvent('a', {
+      kind: 'play',
+      at: now,
+      time: 100,
+      rate: 1,
+    })
+    e.onReport('a', report({ time: 100, paused: false }))
+    now += 1000
+    expect(e.waiting).toBe(false)
+    expect(e.timelineAt(now)).toBeCloseTo(101)
+  })
+
+  it('goes on with another video, and through a stretch without any', () => {
+    const e = syncedPair()
+    e.play()
+    e.onReport('a', report({ time: 100, paused: false }))
+    e.onReport('f', report({ time: 70, paused: false }))
+    e.disconnect('a')
+    now += 1000
+    e.tick()
+    expect(e.waiting).toBe(false)
+    expect(e.timelineAt(now)).toBeCloseTo(101)
+
+    // The follower starts at 30 s: nothing is to play at -5 s.
+    e.seek(-5)
+    now += 1000
+    e.tick()
+    expect(e.waiting).toBe(false)
+    expect(e.timelineAt(now)).toBeCloseTo(-4)
+  })
+
+  it('can be moved, paused and played meanwhile', () => {
+    const e = playing()
+    e.disconnect('a')
+    e.seek(200)
+    now += 1000
+    expect(e.timelineAt(now)).toBe(200)
+    e.pause()
+    e.tick()
+    expect(e.waiting).toBe(false)
+    e.play()
+    e.tick()
+    now += 1000
+    e.tick()
+    expect(e.waiting).toBe(true)
+    expect(e.timelineAt(now)).toBeCloseTo(200)
   })
 })

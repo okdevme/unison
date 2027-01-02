@@ -30,6 +30,19 @@ function pairKey(anchorKey: string, followerKey: string): string | null {
   return JSON.stringify([anchorKey, followerKey])
 }
 
+/** A video by its addresses. */
+type Video = Pick<ParticipantRecord, 'urlKey' | 'aliasKey'>
+
+/** Keys of a pair, for each of the addresses the two are found at. */
+function pairKeys(anchor: Video, follower: Video): string[] {
+  const addresses = ({ urlKey, aliasKey }: Video) => aliasKey
+    ? [urlKey, aliasKey]
+    : [urlKey]
+  return addresses(anchor)
+    .flatMap(a => addresses(follower).map(f => pairKey(a, f)))
+    .filter(key => key !== null)
+}
+
 /** Last offset set for each main video / synced video pair, identified by their URL keys. */
 export class OffsetMemory {
   constructor(
@@ -38,12 +51,10 @@ export class OffsetMemory {
     private now: () => number = Date.now,
   ) {}
 
-  get(anchorKey: string, followerKey: string): number | null {
-    const key = pairKey(anchorKey, followerKey)
-    const entry = key ? this.entries[key] : undefined
-    return entry && Number.isFinite(entry.offset)
-      ? entry.offset
-      : null
+  get(anchor: Video, follower: Video): number | null {
+    return pairKeys(anchor, follower)
+      .map(key => this.entries[key]?.offset)
+      .find(offset => Number.isFinite(offset)) ?? null
   }
 
   /** Store the current offsets of all synced videos; writes only when something changed. */
@@ -55,25 +66,26 @@ export class OffsetMemory {
     for (const p of participants) {
       if (p.role !== 'follower' || p.offset === null)
         continue
-      const key = pairKey(anchor.urlKey, p.urlKey)
-      if (!key || this.entries[key]?.offset === p.offset)
-        continue
-      this.entries[key] = {
-        offset: p.offset,
-        savedAt: this.now(),
+      for (const key of pairKeys(anchor, p)) {
+        if (this.entries[key]?.offset === p.offset)
+          continue
+        this.entries[key] = {
+          offset: p.offset,
+          savedAt: this.now(),
+        }
+        changed = true
       }
-      changed = true
     }
     if (changed)
       this.commit()
   }
 
-  forget(anchorKey: string, followerKey: string): void {
-    const key = pairKey(anchorKey, followerKey)
-    if (!key || !(key in this.entries))
-      return
-    delete this.entries[key]
-    this.commit()
+  forget(anchor: Video, follower: Video): void {
+    const keys = pairKeys(anchor, follower).filter(key => key in this.entries)
+    for (const key of keys)
+      delete this.entries[key]
+    if (keys.length)
+      this.commit()
   }
 
   private commit(): void {

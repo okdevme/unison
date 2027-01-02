@@ -7,11 +7,21 @@ import type { ApplyCommand, Candidate, ParticipantStatus, Phase, PlaybackReport,
 // ------------------------------------------------------ content -> background
 
 export type ContentMessage
-  = | { type: 'candidates', candidates: Candidate[], bound: { participantId: string, candidateId: string } | null }
-    | { type: 'report', participantId: string, report: PlaybackReport }
+  = | { type: 'report', participantId: string, report: PlaybackReport }
     | { type: 'event', participantId: string, event: UserEvent, report: PlaybackReport }
-    | { type: 'unbound', participantId: string }
-    | { type: 'bye' }
+    /** The page's address changed (`navigated`), but it still shows the same video. */
+    | { type: 'stayed', participantId: string }
+
+/**
+ * Port a frame holds to the background for as long as it has videos, telling them each time they change. The browser
+ * closes it however the frame goes: one that crashes, hangs or is removed never gets to say goodbye itself.
+ */
+export const VIDEOS_PORT = 'unison-videos'
+export interface FrameVideos {
+  candidates: Candidate[]
+  /** The participant one of them is bound to, if any. */
+  bound: { participantId: string, candidateId: string } | null
+}
 
 // ------------------------------------------------------ background -> content
 
@@ -24,8 +34,12 @@ export type BackgroundMessage
     /** Set the sound of the video; omitted fields are left as they are. */
     | { type: 'volume', participantId: string, volume?: number, muted?: boolean }
     | { type: 'poll', participantId: string }
+    /** The page's address changed without loading the page anew: `away` from the video's, or back to it. */
+    | { type: 'navigated', participantId: string, away: boolean }
     | { type: 'highlight', candidateId: string | null }
     | { type: 'rescan' }
+    /** Load a video its page leaves for later (`Candidate.unloaded`): only then it is known which one it is. */
+    | { type: 'load', candidateId: string }
     /**
      * Open the Unison Player in this frame's page, showing the bound video itself in its slot (see `PagePlayer`). The
      * page player script must have been injected into the frame first.
@@ -94,6 +108,8 @@ export interface ActiveTabView {
 export interface ViewState {
   phase: Phase
   timeline: number
+  /** Playing, but the timeline stands still until a video is there to play it again (its tab reloads, say). */
+  waiting: boolean
   /** Timeline playback rate. */
   rate: number
   /** Every video has played to its end. */
@@ -155,6 +171,11 @@ export type UiMessage
     /** A player's answer to `handoff`. */
     | { type: 'player-state', state: PlayerHandoff }
     | { type: 'toggle', participantId: string }
+    /**
+     * Play a video the browser didn't let play by itself, as the user clicked for it. Where a click outside of its page
+     * doesn't count, its tab is shown.
+     */
+    | { type: 'unblock', participantId: string }
     /** Pause a synced video apart from the others, or resume it at the current timeline position. */
     | { type: 'set-paused', participantId: string, paused: boolean }
     /** Set the sound of the video in its tab; omitted fields are left as they are. */

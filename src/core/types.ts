@@ -28,6 +28,21 @@ export interface Candidate {
   readyState: number
   /** A streaming player is still loading its initial position. */
   loadingFirstFrame?: boolean
+  /** Where it is loaded from; unknown for streams (Media Source). */
+  source?: string
+  /** An ad played over the page's actual video. */
+  ad?: boolean
+  /** Its page leaves loading it for later, but it could be loaded (`isUnloaded`). */
+  unloaded?: boolean
+}
+
+/** What a video looked like among the others of its page, to tell it from others as long as it. */
+export interface VideoPlace {
+  /** Its position among the videos of its frame. */
+  index: number
+  width: number
+  height: number
+  source?: string
 }
 
 /** Periodic playback snapshot sent by a bound content script. */
@@ -44,6 +59,10 @@ export interface PlaybackReport {
   duration: number
   /** Non-content playback detected (e.g. an ad). */
   interrupted: boolean
+  /** While interrupted: the content is meant to play once that is over, nobody paused it. */
+  resumes?: boolean
+  /** The player put the video elsewhere on its own as it started up (`StartUp`), and Unison hasn't put it right yet. */
+  strayed?: boolean
   /** Last play() attempt was rejected by the autoplay policy. */
   blocked: boolean
   ended: boolean
@@ -64,6 +83,10 @@ export interface UserEvent {
   at: number
   time: number
   rate: number
+  /** The page's or the browser's own doing, as the tab is hidden or was just shown (`src/content/video/hidden-tab.ts`). */
+  byTab?: boolean
+  /** Before Unison told the video where to be, in a page nobody touched: its player may just start up (`StartUp`). */
+  early?: boolean
 }
 
 /** Instruction for a content script to bring its video to a state. */
@@ -95,17 +118,22 @@ export interface ParticipantRecord {
   frameId: number
   candidateId: string | null
   urlKey: string
+  /** What the page's address became while the video stayed (`refinesUrl`): the same video is found there too. */
+  aliasKey?: string
   url: string
   title: string
   favIconUrl?: string
   /** Content duration captured when added, used to recognise the same video. */
   duration: number
+  place?: VideoPlace
   /** followerTime = timeline - offset. Null while awaiting setup. Anchor is always 0. */
   offset: number | null
   /** A follower paused apart from the timeline: it keeps its offset, but is not synced until resumed. */
   paused?: boolean
   /** The video was seen protected (DRM): remembered while it is disconnected. */
   protected?: boolean
+  /** Its sound, given back once it is connected again: pages may start over with their own. */
+  sound?: { volume: number, muted: boolean }
 }
 
 export interface Clock {

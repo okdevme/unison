@@ -72,7 +72,8 @@ content script (every frame) ── runtime messages ──► background (SyncE
   Seeks, plays and pauses made with the page's own controls are user actions like any other.
 - **Background** (`src/background`, the hub) owns the session, persists it to `storage.local`, polls bound videos,
   and rebinds videos after reloads or navigation. A video is recognised as "the same" by its tab URL (`urlKey`:
-  YouTube video id; elsewhere origin + path + identifying query params) plus its duration.
+  YouTube video id; elsewhere origin + path + identifying query params) plus its duration, and by its place among
+  videos as long as it.
 - **SyncEngine** (`src/core/sync/engine.ts`) keeps a single timeline in main-video time; each synced video maps to it as
   `local = timeline − offset`.
 - **Persistence:** tab reloads and SPA navigation away and back rebind the video and align it. After a service worker

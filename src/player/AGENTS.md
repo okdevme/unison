@@ -7,6 +7,9 @@
   `src/player/store/library.ts`. Both are unit-tested. `order[i]` is the video of slot i (null = empty slot):
   edits of the shown layout remap it by slot id (`remapOrder`), switching layouts keeps the indexes. Auto slots
   have ids `auto:<participantId>`; changing Auto first clones it into a new unsaved layout.
+- Tiles of videos without a picture are hidden along with the controls (`inactive`), except those waiting for a click. No
+  tile, no size to send pictures at: until a video has a picture, `viewOf` (`pictures/mirror.ts`) asks for one all the
+  same. Without that, a reloaded video stayed away until the pointer moved.
 - The player's playhead (`usePlayhead` in `src/player/store/playback.ts`) moves in steps on a timer: by a device pixel of
   a timeline as wide as the window, or a second, and at most 4 times a second, and rests while the controls are hidden
   (`docs/agents/screen-timing.md`; `aria-valuenow` rests with it). Moved in every animation frame, it repainted the

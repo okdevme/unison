@@ -63,6 +63,7 @@ export const pickMain: ViewState = {
   phase: 'paused',
   timeline: 0,
   rate: 1,
+  waiting: false,
   finished: false,
   participants: [],
   activeTab: tab(reaction, REACTION_TAB, offset),
@@ -75,6 +76,7 @@ export const addMovie: ViewState = {
   phase: 'paused',
   timeline: offset,
   rate: 1,
+  waiting: false,
   finished: false,
   participants: [
     anchor(offset),
@@ -89,6 +91,7 @@ export const synced: ViewState = {
   phase: 'playing',
   timeline: syncedAt,
   rate: 1,
+  waiting: false,
   finished: false,
   participants: [
     {

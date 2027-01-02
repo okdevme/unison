@@ -1,25 +1,6 @@
-import type { Browser } from 'wxt/browser'
 import { describe, expect, it, vi } from 'vitest'
 import { acceptWhenReady } from '@/background/early-port'
-
-type Listener = (...args: unknown[]) => void
-
-function fakeEvent() {
-  const listeners = new Set<Listener>()
-  return {
-    addListener: (fn: Listener) => void listeners.add(fn),
-    removeListener: (fn: Listener) => void listeners.delete(fn),
-    hasListeners: () => listeners.size > 0,
-    emit: (...args: unknown[]) => listeners.forEach(fn => fn(...args)),
-  }
-}
-
-function fakePort() {
-  const onMessage = fakeEvent()
-  const onDisconnect = fakeEvent()
-  const port = { name: 'test', onMessage, onDisconnect } as unknown as Browser.runtime.Port
-  return { port, onMessage, onDisconnect }
-}
+import { fakePort } from '../helpers/ports'
 
 function deferred<T>() {
   let resolve!: (value: T) => void

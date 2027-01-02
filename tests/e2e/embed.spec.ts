@@ -107,6 +107,11 @@ test('a protected video is marked, and the player opens in its page unless asked
   // Green while the player is open in its page.
   await expect(panel.getByLabel('Protected video', { exact: true })).toHaveClass(/fill-green-500/)
   await expect.poll(async () => (await accessibleNames(a)).includes('Unison Player')).toBe(true)
+  // The video is out of its page's sight in there, and connected all the same.
+  for (let i = 0; i < 15; i++) {
+    expect((await driver.state())!.participants[0].status).toBe('synced')
+    await a.waitForTimeout(200)
+  }
 
   // One player at a time: the separate tab takes over from the one in the page. The button is left out in the tab of
   // the player, which is active now.

@@ -4,7 +4,7 @@ import type { Rect } from '@/core/layout/geometry'
 import type { ParticipantView } from '@/core/protocol'
 import type { Mirror } from '@/player/pictures/mirror'
 import type { TileNotice } from '@/player/store/notices'
-import { Loader2, MonitorPause, MonitorX, RotateCcw, ShieldOff, SquareArrowOutUpRight } from '@lucide/vue'
+import { Loader2, MonitorPause, MonitorX, MousePointerClick, Play, RotateCcw, ShieldOff, SquareArrowOutUpRight } from '@lucide/vue'
 import { computed, onBeforeUnmount, ref, watch, watchPostEffect } from 'vue'
 import { Button } from '@/components/ui/button'
 import { pictureOnPixels } from '@/core/layout/stage'
@@ -36,7 +36,7 @@ const props = defineProps<{
   inactive?: 'hide' | 'fade' | 'show'
 }>()
 
-const emit = defineEmits<{ wake: [], reopen: [], openPage: [] }>()
+const emit = defineEmits<{ wake: [], reopen: [], openPage: [], unblock: [], focus: [] }>()
 
 const host = ref<HTMLElement>()
 
@@ -107,21 +107,60 @@ watch([
 }, { immediate: true })
 onBeforeUnmount(() => props.mirror?.show(tile, null))
 
-const NOTICES: Record<TileNotice, { icon: Component, spin?: boolean, text: string, action?: 'reopen' | 'openPage' | 'wake' }> = {
+/** Videos not back after this may need something done in their page (embedded players that load once clicked), ms. */
+const LATE_MS = 6000
+
+interface Notice {
+  icon: Component
+  spin?: boolean
+  text: string
+  action?: 'reopen' | 'openPage' | 'wake' | 'unblock' | 'focus'
+  /** Shown instead once it takes longer than `LATE_MS`. */
+  late?: Notice
+}
+
+const LATE: Notice = {
+  icon: Loader2,
+  spin: true,
+  text: 'This takes a while: the video may have to be played in its tab first.',
+  action: 'focus',
+}
+
+const NOTICES: Record<TileNotice, Notice> = {
   'closed': { icon: RotateCcw, text: 'The tab of this video is closed.', action: 'reopen' },
-  'reconnecting': { icon: Loader2, spin: true, text: 'Reconnecting…' },
+  'reconnecting': {
+    icon: Loader2,
+    spin: true,
+    text: 'Reconnecting…',
+    late: LATE,
+  },
+  'blocked': { icon: MousePointerClick, text: 'The browser needs a click to play this video.', action: 'unblock' },
   // The page can show the video itself: the player opens there.
   'protected': { icon: ShieldOff, text: 'This video is protected: it can only be watched in its tab.', action: 'openPage' },
   'cross-origin': { icon: ShieldOff, text: 'This site doesn\'t let other tabs show its video: it can only be watched in its tab.', action: 'openPage' },
   'unsupported': { icon: MonitorX, text: 'This browser can\'t show this video here: it can only be watched in its tab.', action: 'openPage' },
   'frozen': { icon: MonitorPause, text: 'The browser paused this picture while its tab is in the background.', action: 'wake' },
-  'connecting': { icon: Loader2, spin: true, text: 'Connecting…' },
+  'connecting': {
+    icon: Loader2,
+    spin: true,
+    text: 'Connecting…',
+    late: LATE,
+  },
 }
 
 const player = usePlayer()
+const kind = computed(() => player.notice(props.participant.id))
+const late = ref(false)
+watch(kind, (kind, _, onCleanup) => {
+  late.value = false
+  if (!kind || !NOTICES[kind].late)
+    return
+  const timer = setTimeout(() => (late.value = true), LATE_MS)
+  onCleanup(() => clearTimeout(timer))
+}, { immediate: true })
 const notice = computed(() => {
-  const kind = player.notice(props.participant.id)
-  return kind && NOTICES[kind]
+  const notice = kind.value && NOTICES[kind.value]
+  return (late.value && notice?.late) || notice
 })
 
 const inactiveNow = computed(() => props.hidden || player.inactive(props.participant.id))
@@ -216,6 +255,14 @@ const captionSize = computed(() => `${Math.min(40, Math.max(11, props.picture.h 
       </p>
       <Button v-if="notice.action === 'wake'" size="sm" variant="secondary" data-no-drag @click.stop="emit('wake')">
         Show picture
+      </Button>
+      <Button v-else-if="notice.action === 'unblock'" size="sm" variant="secondary" data-no-drag @click.stop="emit('unblock')">
+        <Play />
+        Play
+      </Button>
+      <Button v-else-if="notice.action === 'focus'" size="sm" variant="secondary" data-no-drag @click.stop="emit('focus')">
+        Go to tab
+        <SquareArrowOutUpRight />
       </Button>
       <Button v-else-if="notice.action === 'reopen'" size="sm" variant="secondary" data-no-drag @click.stop="emit('reopen')">
         Open the video

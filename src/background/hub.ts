@@ -6,6 +6,7 @@ import type {
   BackgroundUiMessage,
   BindResponse,
   ContentMessage,
+  FrameVideos,
   PollResponse,
   UiMessage,
 } from '@/core/protocol'
@@ -14,7 +15,7 @@ import { browser } from 'wxt/browser'
 import { pageTitle } from '@/core/page/tab-icon'
 import { SyncEngine } from '@/core/sync/engine'
 import { urlKey } from '@/core/sync/url-key'
-import { Bindings } from './bindings'
+import { Bindings, placeOf } from './bindings'
 import { Highlights } from './highlights'
 import { OffsetMemory } from './offsets'
 import { Players } from './players'
@@ -30,6 +31,8 @@ const BIND_RETRY_MS = 2000
 const PERSIST_PLAYING_MS = 2000
 /** How long a tab is shown to make the browser decode its picture again, ms. */
 const WAKE_MS = 600
+/** How long a video may take to play once clicked for (`unblock`), ms. */
+const UNBLOCK_MS = 700
 
 type Sender = Browser.runtime.MessageSender
 
@@ -39,7 +42,7 @@ export class Hub {
   private readonly players: Players
   private readonly bindings: Bindings
   private readonly highlights = new Highlights()
-  /** Candidates per tab and frame. */
+  /** The videos of each tab's frames, for as long as the frames are there (`onFrameConnect`). */
   private frames = new Map<number, Map<number, Candidate[]>>()
   private tabs = new Map<number, TabInfo>()
   private activeTabs = new Map<number, number>()
@@ -74,6 +77,46 @@ export class Hub {
 
   // ---------------------------------------------------------------- content
 
+  /**
+   * A frame has videos: known until its port closes (see `VIDEOS_PORT`). `early`: messages the port received before the
+   * hub was ready.
+   */
+  onFrameConnect(port: Browser.runtime.Port, early: readonly unknown[] = []): void {
+    const { tab, frameId = 0 } = port.sender ?? {}
+    const tabId = tab?.id
+    if (tabId === undefined)
+      return
+    this.rememberTab(tab!)
+    let told: Candidate[] | null = null
+    const onVideos = (message: unknown) => {
+      const { candidates, bound } = message as FrameVideos
+      told = candidates
+      let byFrame = this.frames.get(tabId)
+      if (!byFrame)
+        this.frames.set(tabId, (byFrame = new Map()))
+      byFrame.set(frameId, candidates)
+      if (bound)
+        this.bindings.reattach(bound.participantId, tabId, frameId, null)
+      else this.bindings.dropStaleBinding(tabId, frameId)
+      this.bindings.tryBindAll()
+      this.schedulePush()
+    }
+    port.onMessage.addListener(onVideos)
+    port.onDisconnect.addListener(() => {
+      // Read, or Chrome logs it: a page put away for later (back/forward cache) closes its ports with an error.
+      void browser.runtime.lastError
+      const byFrame = this.frames.get(tabId)
+      // Another page's by now, if the frame reloaded and told its videos before this port was seen closed.
+      if (!told || byFrame?.get(frameId) !== told)
+        return
+      byFrame.delete(frameId)
+      this.bindings.dropStaleBinding(tabId, frameId)
+      this.schedulePush()
+    })
+    for (const message of early)
+      onVideos(message)
+  }
+
   onContentMessage(message: ContentMessage, sender: Sender): void {
     const tabId = sender.tab?.id
     if (tabId === undefined)
@@ -83,21 +126,9 @@ export class Hub {
       this.rememberTab(sender.tab)
 
     switch (message.type) {
-      case 'candidates': {
-        let byFrame = this.frames.get(tabId)
-        if (!byFrame)
-          this.frames.set(tabId, (byFrame = new Map()))
-        byFrame.set(frameId, message.candidates)
-        if (message.bound)
-          this.bindings.reattach(message.bound.participantId, tabId, frameId, null)
-        else this.bindings.dropStaleBinding(tabId, frameId)
-        this.bindings.tryBindAll()
-        this.schedulePush()
-        break
-      }
       case 'report':
         if (this.bindings.reattach(message.participantId, tabId, frameId, message.report)) {
-          this.bindings.noteProtected(message.participantId, message.report)
+          this.bindings.note(message.participantId, message.report)
           const before = this.engine.lastReport(message.participantId)
           this.engine.onReport(message.participantId, message.report)
           // Periodic pushes only run during playback: show sound changes of a paused video too.
@@ -107,23 +138,15 @@ export class Hub {
         break
       case 'event':
         if (this.bindings.reattach(message.participantId, tabId, frameId, message.report)) {
-          this.bindings.noteProtected(message.participantId, message.report)
+          this.bindings.note(message.participantId, message.report)
           this.engine.onEvent(message.participantId, message.event)
           this.engine.onReport(message.participantId, message.report)
           this.schedulePush()
         }
         break
-      case 'unbound':
+      case 'stayed':
         if (this.bindings.isBoundTo(message.participantId, tabId, frameId))
-          this.bindings.disconnect(message.participantId)
-        break
-      case 'bye':
-        this.frames.get(tabId)?.delete(frameId)
-        for (const p of this.engine.participants) {
-          if (this.bindings.isBoundTo(p.id, tabId, frameId))
-            this.bindings.disconnect(p.id)
-        }
-        this.schedulePush()
+          this.bindings.noteAddress(message.participantId)
         break
     }
   }
@@ -149,7 +172,7 @@ export class Hub {
       .then((response) => {
         const r = response as PollResponse | undefined
         if (r?.ok) {
-          this.bindings.noteProtected(p.id, r.report)
+          this.bindings.note(p.id, r.report)
           this.engine.onReport(p.id, r.report)
         }
         else {
@@ -192,24 +215,31 @@ export class Hub {
     if (change.url) {
       const key = urlKey(change.url)
       for (const p of this.engine.participants) {
-        if (p.tabId !== tabId || p.urlKey === key)
-          continue
-        if (this.engine.isConnected(p.id)) {
-          sendToFrame(tabId, p.frameId, { type: 'unbind', participantId: p.id })
-          this.engine.disconnect(p.id)
-        }
+        if (p.tabId === tabId)
+          void this.askNavigated(p.id, tabId, p.frameId, !this.bindings.isPageOf(p, key))
       }
       this.bindings.tryBindAll()
     }
     const info = this.tabs.get(tabId)
     if ((change.title || change.favIconUrl) && info) {
       for (const p of this.engine.participants) {
-        if (p.tabId === tabId && this.engine.isConnected(p.id)) {
+        // Not of another page the video goes on in, in a corner.
+        if (p.tabId === tabId && this.engine.isConnected(p.id) && this.bindings.isPageOf(p, urlKey(info.url))) {
           this.engine.update(p.id, { title: info.title || p.title, favIconUrl: info.favIconUrl ?? p.favIconUrl })
         }
       }
     }
     this.schedulePush()
+  }
+
+  /**
+   * A page changed its address. Its frame tells whether it still shows the participant's video: `unbound` once it
+   * doesn't. A page loaded anew has no binding to it.
+   */
+  private async askNavigated(id: string, tabId: number, frameId: number, away: boolean): Promise<void> {
+    const response = await sendToFrame(tabId, frameId, { type: 'navigated', participantId: id, away })
+    if (!(response as { ok?: boolean } | undefined)?.ok && this.engine.isConnected(id) && this.bindings.isBoundTo(id, tabId, frameId))
+      this.bindings.disconnect(id)
   }
 
   onTabRemoved(tabId: number, info: { isWindowClosing: boolean }): void {
@@ -260,6 +290,9 @@ export class Hub {
       const tab = await browser.tabs.get(tabId)
       this.rememberTab(tab)
       await browser.tabs.sendMessage(tabId, { type: 'rescan' } satisfies BackgroundMessage)
+      // Answered, without videos: not to be asked over and over (`Bindings.tryBindAll`).
+      if (!this.frames.has(tabId))
+        this.frames.set(tabId, new Map())
     }
     catch {
       // Tab without content script (restricted page, still loading).
@@ -304,6 +337,18 @@ export class Hub {
     }
   }
 
+  /** Play a video whose autoplay the browser blocked: a click in Unison counts in its page in Chrome only. */
+  private async unblock(participantId: string): Promise<void> {
+    const p = this.engine.get(participantId)
+    if (p?.tabId == null || !this.engine.isConnected(p.id))
+      return
+    await sendToFrame(p.tabId, p.frameId, { type: 'toggle', participantId: p.id })
+    await new Promise(resolve => setTimeout(resolve, UNBLOCK_MS))
+    const last = this.engine.lastReport(p.id)
+    if (last?.blocked && last.paused)
+      await focusTab(p.tabId)
+  }
+
   private async onUiMessage(client: UiClient, message: UiMessage): Promise<void> {
     switch (message.type) {
       case 'subscribe': {
@@ -343,7 +388,7 @@ export class Hub {
         const anchor = this.engine.anchor
         this.engine.clearOffset(message.participantId)
         if (p && anchor)
-          this.offsets.forget(anchor.urlKey, p.urlKey)
+          this.offsets.forget(anchor, p)
         break
       }
       case 'nudge':
@@ -396,6 +441,9 @@ export class Hub {
           sendToFrame(p.tabId, p.frameId, { type: 'toggle', participantId: p.id })
         break
       }
+      case 'unblock':
+        await this.unblock(message.participantId)
+        break
       case 'set-paused':
         this.engine.setPaused(message.participantId, message.paused)
         break
@@ -429,9 +477,11 @@ export class Hub {
   }
 
   private async add(tabId: number, frameId: number, candidateId: string): Promise<void> {
-    const candidate = this.frames.get(tabId)?.get(frameId)?.find(c => c.id === candidateId)
-    if (!candidate)
+    const candidates = this.frames.get(tabId)?.get(frameId) ?? []
+    const index = candidates.findIndex(c => c.id === candidateId)
+    if (index < 0)
       return
+    const place = placeOf(candidates, index)
     if (this.engine.participants.some(p => p.tabId === tabId))
       return
     this.rememberTab(await browser.tabs.get(tabId))
@@ -440,8 +490,12 @@ export class Hub {
     const response = (await sendToFrame(tabId, frameId, { type: 'bind', participantId: id, candidateId })) as
       | BindResponse
       | undefined
-    if (!response?.ok)
+    if (!response?.ok) {
+      // Not there any more: the videos the tab does have are shown instead.
+      this.frames.get(tabId)?.delete(frameId)
+      await this.rescan(tabId)
       return
+    }
     const record = {
       id,
       tabId,
@@ -451,17 +505,19 @@ export class Hub {
       url: tab.url,
       title: tab.title,
       favIconUrl: tab.favIconUrl,
-      duration: candidate.duration,
+      duration: candidates[index].duration,
+      place,
       protected: response.report.protected || undefined,
     }
     if (!this.engine.anchor) {
-      this.engine.setAnchor(record, { time: response.report.time, paused: response.report.paused })
+      this.engine.setAnchor(record, response.report)
       this.engine.connect(id, response.report, { align: false })
     }
     else {
-      const follower = this.engine.addFollower(record, this.offsets.get(this.engine.anchor.urlKey, record.urlKey))
+      const follower = this.engine.addFollower(record, this.offsets.get(this.engine.anchor, record))
       this.engine.connect(id, response.report, { align: follower.offset !== null })
     }
+    this.bindings.note(id, response.report)
   }
 
   private removeParticipant(id: string): void {
