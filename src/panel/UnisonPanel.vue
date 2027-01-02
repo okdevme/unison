@@ -16,8 +16,9 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import ButtonGroup from '@/components/ui/button-group/ButtonGroup.vue'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { CHROME_WEB_STORE_URL, FIREFOX_ADDONS_URL, GITHUB_URL } from '@/lib/constants.ts'
+import { CHROME_WEB_STORE_URL, FIREFOX_ADDONS_URL, GITHUB_RELEASE_URL, GITHUB_URL, VERSION } from '@/lib/constants.ts'
 import { cn } from '@/lib/utils'
 import Tip from '@/ui/Tip.vue'
 import VideoList from '@/ui/videos/VideoList.vue'
@@ -193,7 +194,7 @@ function highlight(c: CandidateView | null) {
               target="_blank"
               size="icon-xs"
               variant="ghost"
-              class="text-muted-foreground"
+              class="text-muted-foreground/60"
             >
               <ChromeWebStoreIcon />
             </Button>
@@ -205,23 +206,37 @@ function highlight(c: CandidateView | null) {
               target="_blank"
               size="icon-xs"
               variant="ghost"
-              class="text-muted-foreground"
+              class="text-muted-foreground/60"
             >
               <FirefoxBrowserIcon />
             </Button>
           </Tip>
-          <Tip text="GitHub">
-            <Button
-              as="a"
-              :href="GITHUB_URL"
-              target="_blank"
-              size="icon-xs"
-              variant="ghost"
-              class="text-muted-foreground"
-            >
-              <GitHubIcon />
-            </Button>
-          </Tip>
+          <ButtonGroup>
+            <Tip text="GitHub">
+              <Button
+                as="a"
+                :href="GITHUB_URL"
+                target="_blank"
+                size="icon-xs"
+                variant="ghost"
+                class="text-muted-foreground/60"
+              >
+                <GitHubIcon />
+              </Button>
+            </Tip>
+            <Tip text="Changelog">
+              <Button
+                as="a"
+                :href="GITHUB_RELEASE_URL"
+                target="_blank"
+                size="xs"
+                variant="ghost"
+                class="text-muted-foreground/60 font-normal pl-1"
+              >
+                {{ VERSION }}
+              </Button>
+            </Tip>
+          </ButtonGroup>
         </footer>
       </div>
     </div>
