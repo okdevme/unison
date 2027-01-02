@@ -104,6 +104,11 @@ function extrapolate(report: PlaybackReport, at: number): number {
 
 export class SyncEngine {
   private runtime = new Map<string, Runtime>()
+  /**
+   * The timeline plays, but none of the videos that should be playing now can: their tabs reload, or their browser
+   * doesn't let them play without a click. It stands still until one does, or what they'd have shown would be skipped.
+   */
+  private stranded = false
 
   constructor(
     public session: SessionRecord,
@@ -140,10 +145,15 @@ export class SyncEngine {
     return this.rt(id).last
   }
 
+  /** Playing, but the timeline waits for a video that could play it. */
+  get waiting(): boolean {
+    return this.stranded && this.session.phase === 'playing'
+  }
+
   /** Timeline position at wall time `at`. */
   timelineAt(at: number): number {
     const { clock, phase } = this.session
-    if (phase !== 'playing')
+    if (phase !== 'playing' || this.stranded)
       return clock.time
     return clock.time + ((at - clock.wall) / 1000) * clock.rate
   }
@@ -327,6 +337,7 @@ export class SyncEngine {
     r.interruptedSince = null
     r.correction = 1
     r.holdAt = undefined
+    this.checkStranded()
     if (p.offset !== null && !p.paused && opts.align !== false)
       this.align(p)
   }
@@ -338,6 +349,7 @@ export class SyncEngine {
     r.connected = false
     r.last = null
     r.stallSince = null
+    this.checkStranded()
   }
 
   /**
@@ -546,7 +558,7 @@ export class SyncEngine {
       case 'started':
         if (phase !== 'playing')
           break
-        if (this.reference(p.id)?.id === p.id)
+        if (this.reference(p.id)?.id === p.id && !this.underway(p, ev.time, ev.at))
           this.setClock(timeline, ev.at, 'playing')
         this.captureAwaitingFollowers(ev.at)
         break
@@ -575,6 +587,7 @@ export class SyncEngine {
     if (!r.connected)
       return
     r.last = report
+    this.checkStranded()
     if (p.offset === null || p.paused)
       return
 
@@ -609,7 +622,7 @@ export class SyncEngine {
     }
 
     if (this.reference()?.id === p.id) {
-      if (!report.paused && !report.seeking) {
+      if (!report.paused && !report.seeking && !this.underway(p, report.time, report.at)) {
         this.session.clock = { ...this.session.clock, time: report.time + p.offset, wall: report.at }
       }
       return
@@ -660,6 +673,7 @@ export class SyncEngine {
       if (r.connected && r.last && now - r.last.at > SYNC.staleMs)
         this.disconnect(p.id)
     }
+    this.checkStranded()
 
     const phase = this.session.phase
     if (phase === 'playing') {
@@ -740,6 +754,23 @@ export class SyncEngine {
     return r.interruptedSince !== null && now - r.interruptedSince > SYNC.maxInterruptionMs
   }
 
+  private checkStranded(): void {
+    const now = this.io.now()
+    const wanted = this.session.phase === 'playing'
+      ? this.session.participants.filter(p => p.offset !== null && !p.paused && this.inRange(p, this.targetAt(p, now)!))
+      : []
+    const stranded = wanted.length > 0 && wanted.every((p) => {
+      const { connected, last } = this.rt(p.id)
+      return !connected || !!last?.blocked
+    })
+    if (stranded === this.stranded)
+      return
+    const time = this.timelineAt(now)
+    this.stranded = stranded
+    this.session.clock = { ...this.session.clock, time, wall: now }
+    this.io.changed()
+  }
+
   private setClock(time: number, wall: number, phase: Phase, rate = this.session.clock.rate): void {
     this.session.clock = { time, wall, rate }
     this.session.phase = phase
@@ -754,6 +785,12 @@ export class SyncEngine {
     if (command.holdAt !== undefined)
       r.holdAt = command.holdAt
     this.io.apply(p, { ...command, baseRate: this.session.clock.rate })
+  }
+
+  /** Told `time`, `p` is still on its way to where it was sent, to join the others say: they don't go back for it. */
+  private underway(p: ParticipantRecord, time: number, at: number): boolean {
+    const target = this.targetAt(p, at)
+    return target !== null && this.io.now() < this.rt(p.id).settleUntil && Math.abs(time - target) > SYNC.hardDrift
   }
 
   /** Bring a participant to the position and play state the timeline demands. */

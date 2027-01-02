@@ -21,11 +21,27 @@ then): the engine sends them `holdAt` (`SyncEngine.holdPoint`, `SYNC.holdMargin`
 videos the timeline ends with) with commands, and again from `tick` when the timeline's end moves. The controller
 pauses itself there (`HoldPoint`: timer, plus each `timeupdate`) as a command of its own. From the hold point on, the
 engine treats the video as past its range (status "Finished").
+Embedded players loop their videos (Streamable): `loop` is off while a video is bound, or its start would take everyone
+along.
 
 ## Restoring a video
 When restoring a streaming video with automatic preload, wait for the first frame before seeking
 (`loadingFirstFrame`, `loadeddata`). On Firefox, YouTube could keep fetching only its own resume position
 after an earlier seek and never load Unison's position. Manual adds and metadata-only preloads don't wait.
+
+Embedded players leave loading to the first play (`preload="none"`, `Candidate.unloaded`), so after a reload nothing tells
+which video it is: `Bindings.askToLoad` has them loaded (`src/content/video/reload.ts`), the likeliest first, one at a
+time. Chrome puts off loading in hidden tabs whose frame never played anything, for good: `allowHiddenLoads` plays a muted
+stream there first. `load()` ignores `preload="none"`, setting `src` doesn't.
+
+A frame's videos are known for as long as its port (`VIDEOS_PORT`) is open: frames that hang, crash or are discarded say no
+goodbye, and their videos stayed listed as ghosts. Don't close it because a scan finds nothing: the bound video is out
+of its sight in the page player (closed shadow root).
+
+Pages start over with their own volume: the hub keeps it (`ParticipantRecord.sound`) and gives it back before the video is
+told to play, as a muted one may without a click. Refused (`blocked`), a video ends its settling at once: the click that
+plays it is then the user's, and it joins the others. That click counts in the page when made in the player in Chrome
+(`unblock`), in Firefox only in the tab itself, which is shown then.
 
 ## Ads, subtitles and next episodes
 Ads: `src/content/video/interruptions.ts` (page adapters, YouTube's `ad-showing`, visible ad labels/countdowns from

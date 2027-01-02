@@ -28,6 +28,8 @@ export interface Candidate {
   readyState: number
   /** A streaming player is still loading its initial position. */
   loadingFirstFrame?: boolean
+  /** Its page leaves loading it for later, but it could be loaded (`isUnloaded`). */
+  unloaded?: boolean
 }
 
 /** Periodic playback snapshot sent by a bound content script. */
@@ -106,6 +108,8 @@ export interface ParticipantRecord {
   paused?: boolean
   /** The video was seen protected (DRM): remembered while it is disconnected. */
   protected?: boolean
+  /** Its sound, given back once it is connected again: pages may start over with their own. */
+  sound?: { volume: number, muted: boolean }
 }
 
 export interface Clock {

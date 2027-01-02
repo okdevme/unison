@@ -57,7 +57,7 @@ function usePlayhead(state: () => ViewState | null, span: () => number, hidden: 
       time: s.timeline,
       at: performance.now(),
       rate: s.rate,
-      playing: s.phase === 'playing',
+      playing: s.phase === 'playing' && !s.waiting,
     }
     update()
   })
@@ -78,6 +78,8 @@ export interface PlaybackHost {
 /** The timeline as the player shows it, and what its controls do to it. */
 export function createPlayback({ state, participants, anchor, send, hidden }: PlaybackHost) {
   const phase = computed(() => state.value?.phase ?? 'paused')
+  /** Playing, but no video is there to play the timeline right now. */
+  const waiting = computed(() => state.value?.waiting ?? false)
 
   const rate = computed(() => state.value?.rate ?? 1)
 
@@ -144,6 +146,7 @@ export function createPlayback({ state, participants, anchor, send, hidden }: Pl
 
   return {
     phase,
+    waiting,
     rate,
     finished,
     playhead,

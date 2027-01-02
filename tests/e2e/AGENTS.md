@@ -26,6 +26,10 @@ player is a required feature: the "own controls" tests cover it for each player 
 `node scripts/make-fixture-video.mjs`. It needs only Playwright's Chromium (WebCodecs VP9 plus an inline WebM
 muxer, no ffmpeg).
 
+Like Blind Wave's: `?embed=1` (the video in a frame), `?lazy=1` (loaded once played), `?click=1` (no video before a click
+on the page's button), `?loop=1`, `?sound=1` (not muted). `test.use({ autoplay: false })` has videos play only once
+clicked. What Playwright evaluates in a page counts as a click there: ask the driver, not the page, until the click.
+
 ## Playwright
 - Playwright pages are all visible (its focus emulation keeps every attached page visible), so the background-tab
   picture freeze ("Show picture") is not covered. See `docs/agents/debugging.md` for measuring with hidden tabs.

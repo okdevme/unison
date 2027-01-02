@@ -29,6 +29,7 @@ const overOverlay = ref(false)
 const controls = computed(() => !interacting.value && (
   !idle.value
   || player.phase !== 'playing'
+  || player.waiting
   || overControls.value
   || overOverlay.value
   || menus.value > 0
@@ -94,6 +95,8 @@ function doubleTap() {
           :hidden="view.hidden"
           :inactive="(hovered && controls) || interacting ? 'show' : controls ? 'fade' : 'hide'"
           @wake="player.wake(view.participant!.id)"
+          @unblock="player.send({ type: 'unblock', participantId: view.participant!.id })"
+          @focus="player.send({ type: 'focus', participantId: view.participant!.id })"
           @reopen="player.send({ type: 'reopen', participantId: view.participant!.id })"
           @open-page="player.send({ type: 'open-player', participantId: view.participant!.id })"
         />

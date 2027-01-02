@@ -34,6 +34,16 @@
   `chrome.dom.openOrClosedShadowRoot` (2 to 5 µs a call, more when it throws) asked again for each element on each
   level: `Shadows` asks each element once per search.
 
+## Blind Wave
+- blindwave.com has two players: Streamable frames for full lengths (`preload="none" loop`, a plain MP4, 1080p to 360p,
+  volume 0.51 and not muted on every load) and YouTube embeds for reactions. The embeds ask test profiles to sign in
+  ("confirm you're not a bot"): not tested there. The first episodes of seasons are free.
+- The site changes pages without loading them (Swup): the frame is replaced, the tab stays.
+- What broke there showed only in tabs that were really hidden, and with two videos and nobody touching the player: a
+  single video that is gone, a click and a moved pointer all show the controls, which bring the picture back.
+- Firefox starts no media in a tab that was never shown: activate tabs opened by a script once. Its pictures may be a copy
+  (a `<video>` in the tile), so don't look for canvases only.
+
 ## Pictures on the screen
 - To distinguish a skipped picture from a still scene, encode the frame number as black and white bars and read
   their centres from the screen. On the 165 Hz display with a hidden, muted 3840 × 2160 H.264 source at 60 fps
