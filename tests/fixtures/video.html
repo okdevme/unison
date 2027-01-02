@@ -159,8 +159,11 @@
           tick()
         }
       }
-      // A streaming player can advertise its duration long before it loads its first frame.
+      // ?startup=1: a streaming player can advertise its duration long before it loads its first frame. ?startup=default:
+      // it leaves the element's `preload` to the browser, as YouTube's does.
       if (params.has('startup') && sessionStorage.getItem('delayFrames')) {
+        if (params.get('startup') === 'default')
+          video.removeAttribute('preload')
         const source = new MediaSource()
         source.addEventListener('sourceopen', async () => {
           const bytes = new Uint8Array(await (await fetch('/clock.webm')).arrayBuffer())

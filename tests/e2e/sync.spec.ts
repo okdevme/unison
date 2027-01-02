@@ -264,26 +264,31 @@ for (const [kind, query] of [
   })
 }
 
-test('restores a streaming video only after its first frame loads', async ({ context, driver }) => {
-  const page = await openVideo(context, 'startup', '&startup=1')
-  await driver.add(page)
-  await video.seek(page, 42)
-  await expect.poll(async () => (await driver.state())?.participants[0]?.time).toBeCloseTo(42, 0)
-  await page.evaluate(() => sessionStorage.setItem('delayFrames', '1'))
-  await page.reload()
-  await page.waitForFunction(() => document.querySelector('video')!.readyState === 1 && 'loadFrames' in window)
-  const candidate = async () => (await driver.state())?.activeTab?.candidates[0]
-  await expect.poll(async () => (await candidate())?.readyState).toBe(1)
-  // Wait for another scan with only metadata, giving the hub a full chance to reconnect.
-  await page.evaluate(() => {
-    document.querySelector('video')!.width = 616
+for (const [kind, startup] of [
+  ['preload="auto"', '1'],
+  ['preload left to the browser', 'default'],
+]) {
+  test(`restores a streaming video only after its first frame loads (${kind})`, async ({ context, driver }) => {
+    const page = await openVideo(context, 'startup', `&startup=${startup}`)
+    await driver.add(page)
+    await video.seek(page, 42)
+    await expect.poll(async () => (await driver.state())?.participants[0]?.time).toBeCloseTo(42, 0)
+    await page.evaluate(() => sessionStorage.setItem('delayFrames', '1'))
+    await page.reload()
+    await page.waitForFunction(() => document.querySelector('video')!.readyState === 1 && 'loadFrames' in window)
+    const candidate = async () => (await driver.state())?.activeTab?.candidates[0]
+    await expect.poll(async () => (await candidate())?.readyState).toBe(1)
+    // Wait for another scan with only metadata, giving the hub a full chance to reconnect.
+    await page.evaluate(() => {
+      document.querySelector('video')!.width = 616
+    })
+    await expect.poll(async () => (await candidate())?.width).toBe(616)
+    expect(await video.time(page)).toBe(0)
+    await page.evaluate(() => (window as unknown as { loadFrames: () => void }).loadFrames())
+    await expect.poll(() => video.time(page)).toBeCloseTo(42, 0)
+    await expect.poll(() => video.paused(page)).toBe(true)
   })
-  await expect.poll(async () => (await candidate())?.width).toBe(616)
-  expect(await video.time(page)).toBe(0)
-  await page.evaluate(() => (window as unknown as { loadFrames: () => void }).loadFrames())
-  await expect.poll(() => video.time(page)).toBeCloseTo(42, 0)
-  await expect.poll(() => video.paused(page)).toBe(true)
-})
+}
 
 test('the end of a video that loops in its page is the end', async ({ context, driver }) => {
   const a = await openVideo(context, 'main', '&loop=1')

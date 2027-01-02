@@ -133,6 +133,20 @@ describe('finding a video again', () => {
     expect(await bound()).toBe('first')
   })
 
+  it('waits for the first frame of the one that was there, whatever else has loaded', async () => {
+    const videos = [
+      candidate('first'),
+      candidate('second', { readyState: 1, loadingFirstFrame: true }),
+    ]
+    const { engine, bound } = make(videos)
+    engine.update('a', {
+      place: placeOf(videos, 1),
+    })
+    expect(await bound()).toBeNull()
+    videos[1] = candidate('second')
+    expect(await bound()).toBe('second')
+  })
+
   it('has the one that was there loaded first, of several its page leaves unloaded', async () => {
     const lazy = { readyState: 0, duration: 0, unloaded: true }
     const videos = [

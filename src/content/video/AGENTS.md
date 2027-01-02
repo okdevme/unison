@@ -57,9 +57,11 @@ Embedded players loop their videos (Streamable): `loop` is off while a video is 
 along.
 
 ## Restoring a video
-When restoring a streaming video with automatic preload, wait for the first frame before seeking
-(`loadingFirstFrame`, `loadeddata`). On Firefox, YouTube could keep fetching only its own resume position
-after an earlier seek and never load Unison's position. Manual adds and metadata-only preloads don't wait.
+When restoring a streaming video, wait for its first frame before seeking, 20 s at most (`loadingFirstFrame`,
+`loadeddata`): sent elsewhere earlier, YouTube keeps fetching only its own resume position and never loads Unison's.
+Manual adds and metadata-only preloads don't wait. Ask the `preload` attribute for those, not the property: YouTube sets
+none, which reads as `auto` in Firefox and `metadata` in Chrome, where the wait never applied (Jan 2027: connected with
+only its length known, it got stuck or took long in most reloads; with a first frame, never).
 
 Embedded players leave loading to the first play (`preload="none"`, `Candidate.unloaded`), so after a reload nothing tells
 which video it is: `Bindings.askToLoad` has them loaded (`src/content/video/reload.ts`), the likeliest first, one at a

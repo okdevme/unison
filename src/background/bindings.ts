@@ -216,9 +216,9 @@ export class Bindings {
             }
             if (candidate.unloaded)
               unloaded.push(found)
-            if (candidate.readyState < 1)
+            if (candidate.readyState < 1 || candidate.loadingFirstFrame)
               pending = Math.max(pending, like)
-            else if (!candidate.ad && !candidate.loadingFirstFrame && matchesDuration(candidate.duration, p.duration))
+            else if (!candidate.ad && matchesDuration(candidate.duration, p.duration))
               options.push(found)
           })
         }

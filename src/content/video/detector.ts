@@ -97,13 +97,35 @@ export function describe(video: HTMLVideoElement): Candidate {
     currentTime: media.time,
     paused: video.paused,
     readyState: video.readyState,
-    // Seeking a streaming player (YouTube) before its initial frame loads can strand it buffering
-    // the old position. Leave metadata-only preloads alone: they may need a seek to load anything.
-    loadingFirstFrame: video.readyState === 1 && video.preload === 'auto' && video.currentSrc.startsWith('blob:'),
+    loadingFirstFrame: isLoadingFirstFrame(video),
     source: sourceOf(video),
     ad: isAd(video),
     unloaded: isUnloaded(video),
   }
+}
+
+/** Since when streams have told their length, but shown no frame. */
+const lengthKnownAt = new WeakMap<HTMLVideoElement, number>()
+/**
+ * A stream without a frame this long after it told its length is waiting for something else, ms. YouTube took 8 s on a slow
+ * connection.
+ */
+const FIRST_FRAME_MS = 20_000
+
+/**
+ * Seeking a streaming player (YouTube) before its initial frame loads can strand it buffering the old position. Leave
+ * metadata-only preloads alone: they may need a seek to load anything. Only the attribute tells them: without one,
+ * `preload` is the browser's default, which is `metadata` in Chrome.
+ */
+export function isLoadingFirstFrame(video: HTMLVideoElement): boolean {
+  if (video.readyState !== HTMLMediaElement.HAVE_METADATA || !video.currentSrc.startsWith('blob:')
+    || /^(?:none|metadata)$/i.test(video.getAttribute('preload') ?? '')) {
+    lengthKnownAt.delete(video)
+    return false
+  }
+  const since = lengthKnownAt.get(video) ?? Date.now()
+  lengthKnownAt.set(video, since)
+  return Date.now() - since < FIRST_FRAME_MS
 }
 
 /** Where the video is loaded from, without what differs each time (signatures); undefined for streams. */
